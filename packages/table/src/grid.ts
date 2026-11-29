@@ -140,28 +140,53 @@ export function cellBounds(m: GridMap, x: number, y: number): Rect {
   return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
 }
 
-const clampCell = (m: GridMap, x: number, y: number): Point => ({ x: Math.max(0, Math.min(columns(m) - 1, x)), y: Math.max(0, Math.min(rows(m) - 1, y)) });
-
 /** The cell under a point in image pixels, clamped to the map's cells. */
 export function cellAt(m: GridMap, px: number, py: number): Point {
+  return cellLocator(m)(px, py);
+}
+
+/**
+ * `cellAt` for one map, with the grid's measurements worked out once: for code that looks up many points, such as
+ * sight lines. Gives exactly what `cellAt` gives.
+ */
+export function cellLocator(m: GridMap): (px: number, py: number) => Point {
+  const cols = columns(m);
+  const index = cellIndexLocator(m);
+  return (px, py) => {
+    const i = index(px, py);
+    return { x: i % cols, y: Math.floor(i / cols) };
+  };
+}
+
+/** Like `cellLocator`, as a row-major index, and making no objects: for the innermost loops. */
+export function cellIndexLocator(m: GridMap): (px: number, py: number) => number {
+  const cols = columns(m);
+  const rws = rows(m);
+  const clamp = (x: number, y: number) => Math.max(0, Math.min(rws - 1, y)) * cols + Math.max(0, Math.min(cols - 1, x));
   if (!isHex(m)) {
     const { size, offsetX, offsetY } = m.grid;
-    return clampCell(m, px < offsetX ? 0 : Math.floor((px - offsetX) / size), py < offsetY ? 0 : Math.floor((py - offsetY) / size));
+    return (px, py) => clamp(px < offsetX ? 0 : Math.floor((px - offsetX) / size), py < offsetY ? 0 : Math.floor((py - offsetY) / size));
   }
   const f = frame(m);
-  const p = fromMap(f, { x: px, y: py });
-  // Pixel to axial coordinates, rounded in cube coordinates, then back to offset rows.
-  const du = p.u - f.ou - f.s / 2;
-  const dv = p.v - f.ov - f.r;
-  const q = ((SQRT3 / 3) * du - dv / 3) / f.r;
-  const r = ((2 / 3) * dv) / f.r;
-  let [rq, rr, rs] = [Math.round(q), Math.round(r), Math.round(-q - r)];
-  const [eq, er, es] = [Math.abs(rq - q), Math.abs(rr - r), Math.abs(rs + q + r)];
-  if (eq > er && eq > es) rq = -rr - rs;
-  else if (er > es) rr = -rq - rs;
-  const cu = rq + (rr - (rr & 1)) / 2;
-  const cell = toMap(f, cu, rr);
-  return clampCell(m, cell.x, cell.y);
+  return (px, py) => {
+    const pu = f.swap ? py : px;
+    const pv = f.swap ? px : py;
+    // Pixel to axial coordinates, rounded in cube coordinates, then back to offset rows.
+    const du = pu - f.ou - f.s / 2;
+    const dv = pv - f.ov - f.r;
+    const q = ((SQRT3 / 3) * du - dv / 3) / f.r;
+    const r = ((2 / 3) * dv) / f.r;
+    let rq = Math.round(q);
+    let rr = Math.round(r);
+    const rs = Math.round(-q - r);
+    const eq = Math.abs(rq - q);
+    const er = Math.abs(rr - r);
+    const es = Math.abs(rs + q + r);
+    if (eq > er && eq > es) rq = -rr - rs;
+    else if (er > es) rr = -rq - rs;
+    const cu = rq + (rr - (rr & 1)) / 2;
+    return f.swap ? clamp(rr, cu) : clamp(cu, rr);
+  };
 }
 
 const axial = (m: GridMap, c: Point) => {
@@ -191,6 +216,81 @@ export function gridPath(m: GridMap): string {
     for (let x = 0; x < columns(m); x++) parts.push(polygonPath(cellPolygon(m, x, y)));
   }
   return parts.join("");
+}
+
+/**
+ * One SVG path covering a set of cells (row-major indexes), for fog and darkness. Neighbouring cells along a row
+ * (along a column for hexes in columns) are merged into one outline, so a big area is a few hundred edges rather
+ * than six per cell; the area covered is the same as drawing every `cellPolygon`. Squares at the map's edges
+ * include the margin, as in `cellRect`.
+ */
+export function cellsPath(m: GridMap, cells: Iterable<number>): string {
+  const cols = columns(m);
+  const total = cols * rows(m);
+  const parts: string[] = [];
+  if (!isHex(m)) {
+    const sorted = [...new Set(cells)].filter((i) => i >= 0 && i < total).sort((a, b) => a - b);
+    for (let k = 0; k < sorted.length; ) {
+      const start = sorted[k]!;
+      let end = start;
+      while (k + 1 < sorted.length && sorted[k + 1] === end + 1 && (end + 1) % cols !== 0) end = sorted[++k]!;
+      k++;
+      const y = Math.floor(start / cols);
+      const a = cellRect(m, start % cols, y);
+      const b = cellRect(m, end % cols, y);
+      parts.push(polygonPath([{ x: a.x, y: a.y }, { x: b.x + b.w, y: a.y }, { x: b.x + b.w, y: a.y + a.h }, { x: a.x, y: a.y + a.h }]));
+    }
+    return parts.join("");
+  }
+  // Hexes: runs along u in the hex frame (a row of hexes in rows, a column of hexes in columns).
+  const f = frame(m);
+  const runs = new Map<number, number[]>();
+  for (const i of new Set(cells)) {
+    if (i < 0 || i >= total) continue;
+    const { u, v } = fromMap(f, { x: i % cols, y: Math.floor(i / cols) });
+    if (!runs.has(v)) runs.set(v, []);
+    runs.get(v)!.push(u);
+  }
+  const corner = (cu: number, cv: number, deg: number) => {
+    const c = hexCentre(f, cu, cv);
+    const a = (deg * Math.PI) / 180;
+    return toMap(f, c.u + f.r * Math.cos(a), c.v + f.r * Math.sin(a));
+  };
+  for (const cv of [...runs.keys()].sort((a, b) => a - b)) {
+    const us = runs.get(cv)!.sort((a, b) => a - b);
+    for (let k = 0; k < us.length; ) {
+      const start = us[k]!;
+      let end = start;
+      while (k + 1 < us.length && us[k + 1] === end + 1) end = us[++k]!;
+      k++;
+      // Upper left, then the top and upper right corner of each hex, the lower right of the last, then back
+      // along the bottom: neighbours in a run share their side, so it is left out.
+      const pts: Point[] = [corner(start, cv, 210)];
+      for (let u = start; u <= end; u++) pts.push(corner(u, cv, -90), corner(u, cv, -30));
+      pts.push(corner(end, cv, 30));
+      for (let u = end; u >= start; u--) pts.push(corner(u, cv, 90), corner(u, cv, 150));
+      parts.push(polygonPath(pts));
+    }
+  }
+  return parts.join("");
+}
+
+/**
+ * `gridPath` cut into blocks of `block` by `block` cells: the same outlines, as several paths, so a renderer can
+ * skip the blocks outside what it is drawing instead of walking every cell's outline for each part of the screen.
+ */
+export function gridPaths(m: GridMap, block = 8): string[] {
+  const out: string[] = [];
+  for (let by = 0; by < rows(m); by += block) {
+    for (let bx = 0; bx < columns(m); bx += block) {
+      const parts: string[] = [];
+      for (let y = by; y < Math.min(rows(m), by + block); y++) {
+        for (let x = bx; x < Math.min(columns(m), bx + block); x++) parts.push(polygonPath(cellPolygon(m, x, y)));
+      }
+      out.push(parts.join(""));
+    }
+  }
+  return out;
 }
 
 export const polygonPath = (pts: Point[]) => `M${pts.map((p) => `${round(p.x)} ${round(p.y)}`).join("L")}Z`;

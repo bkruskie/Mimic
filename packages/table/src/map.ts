@@ -4,7 +4,7 @@
  * only if one of its squares is revealed, and every unrevealed square inside it is painted over before it leaves
  * the DM's device. These functions decide what is allowed; the app does the pixel work.
  */
-import { cellAt, cellBounds, cellCentre, cellDistance, cellPolygon, columns, GRID_KINDS, isGridless, rows, tokenCell, type Grid, type GridKind, type Point, type Rect } from "./grid.js";
+import { cellBounds, cellCentre, cellDistance, cellIndexLocator, cellLocator, cellPolygon, columns, GRID_KINDS, isGridless, rows, tokenCell, type Grid, type GridKind, type Point, type Rect } from "./grid.js";
 import type { HostCampaign } from "./host.js";
 
 export { cellRect, columns, rows } from "./grid.js";
@@ -121,18 +121,33 @@ const overlap = (a: Rect, b: Rect): Rect | null => {
   return r > x && bot > y ? { x, y, w: r - x, h: bot - y } : null;
 };
 
+const tileRect = (m: Pick<MapScene, "width" | "height">, tx: number, ty: number): Rect => ({ x: tx * TILE_SIZE, y: ty * TILE_SIZE, w: Math.min(TILE_SIZE, m.width - tx * TILE_SIZE), h: Math.min(TILE_SIZE, m.height - ty * TILE_SIZE) });
+
+/** The cells that could overlap a rectangle: every cell under it, and two more all round (hexes and margins). */
+function cellRange(m: MapScene, r: Rect): { x0: number; x1: number; y0: number; y1: number } {
+  const at = cellLocator(m);
+  const corners = [at(r.x, r.y), at(r.x + r.w, r.y), at(r.x, r.y + r.h), at(r.x + r.w, r.y + r.h)];
+  return {
+    x0: Math.max(0, Math.min(...corners.map((c) => c.x)) - 2),
+    x1: Math.min(columns(m) - 1, Math.max(...corners.map((c) => c.x)) + 2),
+    y0: Math.max(0, Math.min(...corners.map((c) => c.y)) - 2),
+    y1: Math.min(rows(m) - 1, Math.max(...corners.map((c) => c.y)) + 2),
+  };
+}
+
 /**
  * For one tile: whether it may be sent at all, and the outlines (in tile pixels) of the revealed cells in it.
  * Everything else in the tile is painted over before it is sent, including any margin outside every cell.
  * `version` lists the revealed cells inside the tile, so a reveal change means a fresh tile.
  */
 export function tilePlan(m: MapScene, tx: number, ty: number): { send: boolean; keep: Point[][]; version: string } {
-  const tile: Rect = { x: tx * TILE_SIZE, y: ty * TILE_SIZE, w: Math.min(TILE_SIZE, m.width - tx * TILE_SIZE), h: Math.min(TILE_SIZE, m.height - ty * TILE_SIZE) };
+  const tile = tileRect(m, tx, ty);
   const keep: Point[][] = [];
   const open: number[] = [];
   const shown = new Set(m.revealed);
-  for (let y = 0; y < rows(m); y++) {
-    for (let x = 0; x < columns(m); x++) {
+  const { x0, x1, y0, y1 } = cellRange(m, tile);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
       if (!shown.has(cellIndex(m, x, y)) || !overlap(cellBounds(m, x, y), tile)) continue;
       open.push(cellIndex(m, x, y));
       keep.push(cellPolygon(m, x, y).map((p) => ({ x: p.x - tile.x, y: p.y - tile.y })));
@@ -141,31 +156,71 @@ export function tilePlan(m: MapScene, tx: number, ty: number): { send: boolean; 
   return { send: open.length > 0, keep, version: open.join(".") };
 }
 
-export function publicMap(m: MapScene, viewer: string | null, activeTokenId: string | null = null): PublicMap {
-  const tiles: PublicMap["tiles"] = [];
-  for (let ty = 0; ty < tileRows(m); ty++) {
-    for (let tx = 0; tx < tileColumns(m); tx++) {
-      const plan = tilePlan(m, tx, ty);
-      if (plan.send) tiles.push({ tx, ty, version: plan.version });
+/**
+ * The tiles a reveal lets through, with their versions: what `tilePlan` says for every tile, worked out in one pass
+ * over the revealed cells. Kept per revealed list (maps are never changed in place), so every audience of a change
+ * shares one answer.
+ */
+const tileCache = new WeakMap<readonly number[], { key: string; tiles: PublicMap["tiles"] }>();
+function sentTiles(m: MapScene): PublicMap["tiles"] {
+  const key = `${m.width}x${m.height}:${m.grid.size}:${m.grid.offsetX}:${m.grid.offsetY}:${m.grid.kind ?? "square"}`;
+  const hit = tileCache.get(m.revealed);
+  if (hit && hit.key === key) return hit.tiles.map((t) => ({ ...t }));
+  const cols = columns(m);
+  const total = cols * rows(m);
+  const tcols = tileColumns(m);
+  const trows = tileRows(m);
+  const open: number[][] = Array.from({ length: tcols * trows }, () => []);
+  // Ascending order, as tilePlan walks the cells row by row.
+  for (const i of [...new Set(m.revealed)].filter((i) => Number.isInteger(i) && i >= 0 && i < total).sort((a, b) => a - b)) {
+    const b = cellBounds(m, i % cols, Math.floor(i / cols));
+    for (let ty = Math.max(0, Math.floor(b.y / TILE_SIZE)); ty <= Math.min(trows - 1, Math.floor((b.y + b.h) / TILE_SIZE)); ty++) {
+      for (let tx = Math.max(0, Math.floor(b.x / TILE_SIZE)); tx <= Math.min(tcols - 1, Math.floor((b.x + b.w) / TILE_SIZE)); tx++) {
+        if (overlap(b, tileRect(m, tx, ty))) open[ty * tcols + tx]!.push(i);
+      }
     }
   }
-  // On a dark map, what the party sees now: revealed squares that light or darkvision reaches.
-  const revealedSet = new Set(m.revealed);
-  const seen = m.dark ? partyVision(m).filter((i) => revealedSet.has(i)).sort((a, b) => a - b) : null;
+  const tiles: PublicMap["tiles"] = [];
+  for (let ty = 0; ty < trows; ty++) {
+    for (let tx = 0; tx < tcols; tx++) {
+      const cells = open[ty * tcols + tx]!;
+      if (cells.length) tiles.push({ tx, ty, version: cells.join(".") });
+    }
+  }
+  tileCache.set(m.revealed, { key, tiles });
+  return tiles.map((t) => ({ ...t }));
+}
+
+/** What every audience of one map shares: the tiles and, on a dark map, the squares seen now. Kept per map. */
+const viewCache = new WeakMap<MapScene, { revealed: Set<number>; seen: number[] | null }>();
+
+export function publicMap(m: MapScene, viewer: string | null, activeTokenId: string | null = null): PublicMap {
+  const tiles = sentTiles(m);
+  let shared = viewCache.get(m);
+  if (!shared) {
+    const revealed = new Set(m.revealed);
+    // On a dark map, what the party sees now: revealed squares that light or darkvision reaches.
+    const seen = m.dark ? partyVision(m).filter((i) => revealed.has(i)).sort((a, b) => a - b) : null;
+    shared = { revealed, seen };
+    viewCache.set(m, shared);
+  }
+  const { revealed } = shared;
+  const seen = shared.seen ? [...shared.seen] : null;
   const seenSet = seen ? new Set(seen) : null;
+  const cols = columns(m);
+  const shown = (x: number, y: number) => revealed.has(y * cols + x);
   // Tokens on revealed squares (on a dark map, squares seen now), never hidden ones; a player always sees their own
   // token, and the party sees each other.
   const tokens = m.tokens.filter((t) => {
     if (viewer !== null && t.memberId === viewer) return true;
     if (t.hidden) return false;
     const { x, y } = tokenCell(t);
-    if (!isRevealed(m, x, y)) return false;
+    if (!shown(x, y)) return false;
     return !seenSet || t.memberId !== null || seenSet.has(cellIndex(m, x, y));
   });
-  const cols = columns(m);
   const doors = (m.doors ?? [])
     .map((d) => ({ x: d.index % cols, y: Math.floor(d.index / cols), open: d.open }))
-    .filter((d) => isRevealed(m, d.x, d.y));
+    .filter((d) => shown(d.x, d.y));
   return {
     id: m.id,
     name: m.name,
@@ -176,7 +231,7 @@ export function publicMap(m: MapScene, viewer: string | null, activeTokenId: str
     tokens,
     doors,
     activeTokenId: activeTokenId && tokens.some((t) => t.id === activeTokenId) ? activeTokenId : null,
-    pins: (m.pins ?? []).filter((p) => p.layer === "players" && isRevealed(m, p.x, p.y)).map(({ id, x, y, label }) => ({ id, x, y, label })),
+    pins: (m.pins ?? []).filter((p) => p.layer === "players" && shown(p.x, p.y)).map(({ id, x, y, label }) => ({ id, x, y, label })),
     seen,
   };
 }
@@ -269,23 +324,67 @@ export function distanceFeet(a: Point, b: Point, m?: Pick<MapScene, "width" | "h
   return Math.round(steps * FEET_PER_SQUARE);
 }
 
-const blocks = (m: MapScene, i: number) => (m.walls ?? []).includes(i) || (m.doors ?? []).some((d) => d.index === i && !d.open);
-
-/**
- * Whether square `to` can be seen from square `from`: a straight line between their centres, sampled finely, must
- * not pass through a wall square or a closed door. The squares at either end don't block (you see the wall itself).
+/*
+ * Sight is worked out often: on every move while exploring, and on every change on a dark map, for each audience.
+ * What it depends on is cached per map geometry (size, grid, walls and doors): which squares block sight, what each
+ * light reaches, and what each party token sees from where it stands. Maps are never changed in place (every
+ * change makes new arrays), so the walls and doors arrays identify the geometry. Moving one token then costs that
+ * token's sight, not the whole party's, and a move back to a square seen from before costs nothing.
  */
-export function canSee(m: MapScene, from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+interface Geometry {
+  key: string;
+  cols: number;
+  rows: number;
+  /** 1 where a wall or a closed door stands. */
+  block: Uint8Array;
+  at: (px: number, py: number) => number;
+  /** Cells seen or lit from a cell, by the cell, the reach and what else the answer depends on. */
+  sight: Map<string, number[]>;
+  /** Lit squares for a set of lights, with an id that stands for that set. */
+  lit: Map<string, { id: number; cells: Set<number> }>;
+}
+const SIGHT_CACHE_LIMIT = 2000;
+const NONE: readonly never[] = [];
+const geometries = new WeakMap<object, WeakMap<object, Geometry>>();
+let litIds = 0;
+
+function geometry(m: MapScene): Geometry {
+  const walls = m.walls ?? NONE;
+  const doors = m.doors ?? NONE;
+  const key = `${m.width}x${m.height}:${m.grid.size}:${m.grid.offsetX}:${m.grid.offsetY}:${m.grid.kind ?? "square"}`;
+  let byDoors = geometries.get(walls);
+  if (!byDoors) geometries.set(walls, (byDoors = new WeakMap()));
+  const hit = byDoors.get(doors);
+  if (hit && hit.key === key) return hit;
   const cols = columns(m);
+  const rws = rows(m);
+  const block = new Uint8Array(cols * rws);
+  for (const i of walls) if (i >= 0 && i < block.length) block[i] = 1;
+  for (const d of doors) if (!d.open && d.index >= 0 && d.index < block.length) block[d.index] = 1;
+  const g: Geometry = { key, cols, rows: rws, block, at: cellIndexLocator(m), sight: new Map(), lit: new Map() };
+  byDoors.set(doors, g);
+  return g;
+}
+
+const remember = <T>(cache: Map<string, T>, key: string, value: T): T => {
+  if (cache.size >= SIGHT_CACHE_LIMIT) cache.clear();
+  cache.set(key, value);
+  return value;
+};
+
+function sees(m: MapScene, g: Geometry, from: Point, to: Point): boolean {
+  const { cols, block } = g;
   if ((m.grid.kind ?? "square") !== "square") {
     // Hexes: sample the line between the two centres in pixels, four samples per cell crossed.
     const a = cellCentre(m, from.x, from.y);
     const b = cellCentre(m, to.x, to.y);
     const n = Math.max(1, cellDistance(m, from, to) * 4);
+    const start = from.y * cols + from.x;
+    const end = to.y * cols + to.x;
     for (let s = 1; s < n; s++) {
-      const c = cellAt(m, a.x + ((b.x - a.x) * s) / n, a.y + ((b.y - a.y) * s) / n);
-      if ((c.x === from.x && c.y === from.y) || (c.x === to.x && c.y === to.y)) continue;
-      if (blocks(m, c.y * cols + c.x)) return false;
+      const c = g.at(a.x + ((b.x - a.x) * s) / n, a.y + ((b.y - a.y) * s) / n);
+      if (c === start || c === end) continue;
+      if (block[c]) return false;
     }
     return true;
   }
@@ -295,9 +394,51 @@ export function canSee(m: MapScene, from: { x: number; y: number }, to: { x: num
     const x = Math.floor(from.x + 0.5 + (to.x - from.x) * t);
     const y = Math.floor(from.y + 0.5 + (to.y - from.y) * t);
     if ((x === from.x && y === from.y) || (x === to.x && y === to.y)) continue;
-    if (blocks(m, y * cols + x)) return false;
+    if (block[y * cols + x]) return false;
   }
   return true;
+}
+
+/**
+ * Whether square `to` can be seen from square `from`: a straight line between their centres, sampled finely, must
+ * not pass through a wall square or a closed door. The squares at either end don't block (you see the wall itself).
+ */
+export function canSee(m: MapScene, from: { x: number; y: number }, to: { x: number; y: number }): boolean {
+  return sees(m, geometry(m), from, to);
+}
+
+/**
+ * Cells within `reach` of a cell, as row-major indexes in ascending order. A step to a neighbour changes a cell's
+ * column and row by at most one on every grid, so every cell within reach is inside this box.
+ */
+function* around(g: Geometry, c: Point, reach: number): Generator<number> {
+  const r = Math.ceil(reach);
+  for (let y = Math.max(0, c.y - r); y <= Math.min(g.rows - 1, c.y + r); y++) {
+    for (let x = Math.max(0, c.x - r); x <= Math.min(g.cols - 1, c.x + r); x++) yield y * g.cols + x;
+  }
+}
+
+/** The squares one light lights: within its reach and in sight of it. */
+function lightReach(m: MapScene, g: Geometry, l: { x: number; y: number; radius: number }): number[] {
+  const key = `light:${l.x},${l.y},${l.radius}`;
+  const hit = g.sight.get(key);
+  if (hit) return hit;
+  const out: number[] = [];
+  for (const i of around(g, l, l.radius)) {
+    const to = { x: i % g.cols, y: Math.floor(i / g.cols) };
+    if (cellDistance(m, l, to) <= l.radius && sees(m, g, l, to)) out.push(i);
+  }
+  return remember(g.sight, key, out);
+}
+
+function lit(m: MapScene, g: Geometry): { id: number; cells: Set<number> } {
+  const sources = [...(m.lights ?? []), ...m.tokens.filter((t) => (t.light ?? 0) > 0).map((t) => ({ ...tokenCell(t), radius: t.light! }))];
+  const key = sources.map((l) => `${l.x},${l.y},${l.radius}`).join(";");
+  const hit = g.lit.get(key);
+  if (hit) return hit;
+  const cells = new Set<number>();
+  for (const l of sources) for (const i of lightReach(m, g, l)) cells.add(i);
+  return remember(g.lit, key, { id: ++litIds, cells });
 }
 
 /**
@@ -305,46 +446,42 @@ export function canSee(m: MapScene, from: { x: number; y: number }, to: { x: num
  * not behind a wall or closed door from it.
  */
 export function litCells(m: MapScene): Set<number> {
-  const cols = columns(m);
-  const sources = [...(m.lights ?? []), ...m.tokens.filter((t) => (t.light ?? 0) > 0).map((t) => ({ ...tokenCell(t), radius: t.light! }))];
-  const out = new Set<number>();
-  for (const l of sources) {
-    const r = Math.ceil(l.radius);
-    for (let y = Math.max(0, l.y - r * 2); y <= Math.min(rows(m) - 1, l.y + r * 2); y++) {
-      for (let x = Math.max(0, l.x - r * 2); x <= Math.min(cols - 1, l.x + r * 2); x++) {
-        const i = y * cols + x;
-        if (out.has(i) || cellDistance(m, l, { x, y }) > l.radius) continue;
-        if (canSee(m, l, { x, y })) out.add(i);
-      }
-    }
-  }
-  return out;
+  return new Set(lit(m, geometry(m)).cells);
 }
 
 /**
- * Squares the party's tokens can see, within `radius` squares (or the whole map when radius is 0). On a dark map a
- * square must also be lit, or within the token's darkvision.
+ * Squares the party's tokens can see, within `radius` squares (or the whole map when radius is 0), in ascending
+ * order. On a dark map a square must also be lit, or within the token's darkvision.
  */
 export function partyVision(m: MapScene): number[] {
-  const cols = columns(m);
+  const g = geometry(m);
   const radius = m.explore?.radius ?? 0;
-  const lit = m.dark ? litCells(m) : null;
+  const light = m.dark ? lit(m, g) : null;
   const out = new Set<number>();
   for (const token of m.tokens.filter((x) => x.memberId)) {
-    const t = tokenCell(token);
-    const dark = token.darkvision ?? 0;
-    for (let y = 0; y < rows(m); y++) {
-      for (let x = 0; x < cols; x++) {
-        const i = y * cols + x;
-        if (out.has(i)) continue;
-        const d = cellDistance(m, t, { x, y });
-        if (radius && d > radius) continue;
-        if (lit && !lit.has(i) && d > dark) continue;
-        if (canSee(m, t, { x, y })) out.add(i);
-      }
-    }
+    for (const i of tokenSight(m, g, tokenCell(token), radius, light, token.darkvision ?? 0)) out.add(i);
   }
-  return [...out];
+  return [...out].sort((a, b) => a - b);
+}
+
+/** What one party token sees from a square. */
+function tokenSight(m: MapScene, g: Geometry, t: Point, radius: number, light: { id: number; cells: Set<number> } | null, dark: number): number[] {
+  const key = `token:${t.x},${t.y},${radius},${light ? `${light.id},${dark}` : "day"}`;
+  const hit = g.sight.get(key);
+  if (hit) return hit;
+  // Where to look: every square within the sight radius; on a dark map, only lit squares and those in darkvision.
+  let candidates: Iterable<number>;
+  if (light) candidates = [...new Set([...light.cells, ...around(g, t, dark)])].sort((a, b) => a - b);
+  else candidates = radius ? around(g, t, radius) : Array.from({ length: g.cols * g.rows }, (_, i) => i);
+  const out: number[] = [];
+  for (const i of candidates) {
+    const to = { x: i % g.cols, y: Math.floor(i / g.cols) };
+    const d = cellDistance(m, t, to);
+    if (radius && d > radius) continue;
+    if (light && !light.cells.has(i) && d > dark) continue;
+    if (sees(m, g, t, to)) out.push(i);
+  }
+  return remember(g.sight, key, out);
 }
 
 /** With exploration on, adds what the party can now see to the revealed squares. Nothing is hidden again. */
@@ -352,7 +489,8 @@ export function explore(c: HostCampaign, mapId: string): HostCampaign {
   const m = (c.maps ?? []).find((s) => s.id === mapId);
   if (!m?.explore?.on) return c;
   const seen = partyVision(m);
-  if (seen.every((i) => m.revealed.includes(i))) return c;
+  const revealed = new Set(m.revealed);
+  if (seen.every((i) => revealed.has(i))) return c;
   return withMap(c, mapId, (s) => ({ ...s, revealed: [...new Set([...s.revealed, ...seen])].sort((a, b) => a - b) }));
 }
 

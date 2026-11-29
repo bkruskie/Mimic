@@ -1049,7 +1049,7 @@ try {
   await cabin.page.mouse.move(nb.x + 400 * nk, nb.y + 500 * nk, { steps: 6 });
   await cabin.page.mouse.up();
   await eventually(async () => (await cabin.page.locator(".ruler-label").innerText()).trim() === "25 ft", "with no grid, the ruler measures a straight line: 300 by 400 pixels is 25 feet");
-  check((await cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay > path, .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
+  check((await cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay > path:not(.fog):not(.darkness), .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
   await dana.context.close();
 
   await cabin.context.close();
