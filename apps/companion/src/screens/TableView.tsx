@@ -5,10 +5,11 @@
  * away, and the layout is remembered on this device. A phone on its side gives the map the whole screen under a
  * one-line bar; the same panel slides in over the map from the right and starts folded away.
  */
-import { controls } from "@mimicbox/table";
+import { PLAYER_TEMPLATE_LIMIT, controls, tokensInTemplate, type TemplateSpec } from "@mimicbox/table";
 import type { Character, DerivedSheet } from "@mimicbox/ruleset-dnd5e";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { MapView } from "../components/MapView";
+import { TemplateTools } from "../components/TemplateTools";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 
 export { useWideTable };
@@ -44,7 +45,8 @@ export function TableView({
   onRollInitiative: () => void;
 }) {
   const table = useTable();
-  const [tool, setTool] = useState<"view" | "measure">("view");
+  const [tool, setTool] = useState<"view" | "measure" | "template">("view");
+  const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "cone", size: 15 });
   const beside = usePanelLayout("mimicbox:table-layout", PANEL_TABS, { open: true, width: 320, tab: "party" });
   // Over the map, the panel is remembered on its own and starts folded, so the map comes first.
   const over = usePanelLayout("mimicbox:table-layout-sideways", PANEL_TABS, { open: false, width: 300, tab: "party" });
@@ -61,7 +63,20 @@ export function TableView({
       <button className="chip" aria-pressed={tool === "measure"} onClick={() => setTool("measure")} title="Drag between two points to measure.">
         Measure
       </button>
+      <button className="chip" aria-pressed={tool === "template"} onClick={() => setTool("template")} title="Place a spell's area on the map for everyone to see.">
+        Templates
+      </button>
     </div>
+  );
+  const templates = table.map?.templates;
+  const mine = (templates ?? []).filter((t) => t.mine).length;
+  const full = mine >= PLAYER_TEMPLATE_LIMIT ? `You have ${PLAYER_TEMPLATE_LIMIT} templates on the map. Remove one to place another.` : null;
+  const templateRows = useMemo(
+    () =>
+      table.map
+        ? (templates ?? []).map((t) => ({ id: t.id, label: t.label, spec: t, covers: tokensInTemplate(table.map!, t, table.map!.tokens).map((k) => k.name), canRemove: t.mine }))
+        : [],
+    [templates, table.map],
   );
 
   return (
@@ -111,6 +126,7 @@ export function TableView({
           {table.map ? (
             <>
               {!wide && tools}
+              {tool === "template" && <TemplateTools spec={templateSpec} onSpec={setTemplateSpec} rows={templateRows} onRemove={table.removeTemplate} full={full} />}
               <MapView
                 fit={wide ? "contain" : "width"}
                 tool={tool}
@@ -125,6 +141,9 @@ export function TableView({
                 onDoor={tool === "view" ? (x, y) => table.toggleDoor(x, y) : undefined}
                 canMove={(t) => table.memberId !== null && controls(t, table.memberId)}
                 onMove={(t, x, y) => table.moveToken(t.id, x, y)}
+                templates={templates}
+                templateSpec={templateSpec}
+                onTemplate={tool === "template" && !full ? table.placeTemplate : undefined}
               />
             </>
           ) : (

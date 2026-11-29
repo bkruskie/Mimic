@@ -22,6 +22,7 @@ import {
 import { parseEffect, type Effect } from "./effects.js";
 import { columns, isGridless, rows } from "./grid.js";
 import { activeMap, explore, isFigure, saveToken, setRevealed, type Figure, type MapScene } from "./map.js";
+import { clearTemplates, parseTemplatePlacement, placeTemplate, removeTemplate, type TemplatePlacement } from "./templates.js";
 import { PROTOCOL_VERSION, messageSize, type HostMessage, type SharedRoll } from "./protocol.js";
 import { ROLL_LOG_LIMIT, SEEN_COMMANDS_LIMIT, setHandoutRevealed, type HostCampaign, type HostResult } from "./host.js";
 
@@ -64,7 +65,13 @@ export type CoDmCommand =
   | { c: "move"; mapId: string; tokenId: string; x: number; y: number }
   | { c: "reveal"; mapId: string; cells: { x: number; y: number }[]; revealed: boolean }
   | { c: "door"; mapId: string; x: number; y: number }
-  | { c: "effect"; userId: string; effect: Effect };
+  | { c: "effect"; userId: string; effect: Effect }
+  /** An area template on the map in play; with dmOnly, only the DM and co-DMs see it. */
+  | { c: "template"; mapId: string; template: TemplatePlacement; dmOnly: boolean }
+  /** Takes any template off the map in play. */
+  | { c: "template-remove"; mapId: string; id: string }
+  /** "Clear templates" on the map in play. */
+  | { c: "templates-clear"; mapId: string };
 
 /** A creature joining a fight. The host gives it its own id. */
 export interface NewFighter {
@@ -141,6 +148,7 @@ export function coDmView(c: HostCampaign, coDmId: string, connected: ReadonlySet
     encounters: c.encounters ?? [],
     maps: c.maps ?? [],
     activeMapId: c.activeMapId ?? null,
+    templates: c.templates ?? [],
     sessions: c.sessions ?? [],
     scenes: c.scenes ?? [],
     currentSceneId: c.currentSceneId ?? null,
@@ -239,6 +247,14 @@ function parseCommand(x: unknown): CoDmCommand | null {
       const effect = parseEffect(x.effect);
       return id(x.userId) && effect ? { c: "effect", userId: x.userId, effect } : null;
     }
+    case "template": {
+      const template = parseTemplatePlacement(x.template);
+      return id(x.mapId) && template && typeof x.dmOnly === "boolean" ? { c: "template", mapId: x.mapId, template, dmOnly: x.dmOnly } : null;
+    }
+    case "template-remove":
+      return id(x.mapId) && id(x.id) ? { c: "template-remove", mapId: x.mapId, id: x.id } : null;
+    case "templates-clear":
+      return id(x.mapId) ? { c: "templates-clear", mapId: x.mapId } : null;
     default:
       return null;
   }
@@ -417,6 +433,13 @@ function applyCoDmCommand(
       const next = { ...m, doors: (m.doors ?? []).map((d) => (d.index === i ? { ...d, open: !d.open } : d)) };
       return ok(explore({ ...c, maps: (c.maps ?? []).map((x) => (x.id === m.id ? next : x)) }, m.id));
     }
+    case "template":
+      // On the map in play only: a command from a co-DM still looking at the last map is refused.
+      return inPlay(cmd.mapId) ? ok(placeTemplate(c, { kind: "codm", id: me.userId }, cmd.template, ctx.newId, { dmOnly: cmd.dmOnly }) ?? c) : null;
+    case "template-remove":
+      return inPlay(cmd.mapId) ? ok(removeTemplate(c, { kind: "codm", id: me.userId }, cmd.id) ?? c) : null;
+    case "templates-clear":
+      return inPlay(cmd.mapId) ? ok(clearTemplates(c)) : null;
     case "effect":
       return c.members[cmd.userId] && ctx.connected.has(cmd.userId) ? { campaign: c, effect: { to: cmd.userId, effect: cmd.effect } } : null;
   }

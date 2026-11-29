@@ -33,6 +33,7 @@ import {
   revokeCoDm,
   parsePlayerMessage,
   placePin,
+  placeTemplate,
   playerView,
   saveEncounter,
   saveAdventure,
@@ -122,6 +123,9 @@ function everySecret(): HostCampaign {
   c = setCreatureCondition(c, "gull", "Prone", 7);
   c = setDark(c, "docks", true);
   c = toggleLight(c, "docks", { id: "SECRET-light", x: 2, y: 2, radius: 3 });
+  // Area templates: one only the DM sees, and Alice's fireball over the fog, where the lurker and the treasure pin are.
+  c = placeTemplate(c, { kind: "dm" }, { shape: "cube", size: 20, origin: { x: 500, y: 100 }, toward: { x: 900, y: 100 } }, () => "SECRET-dm-template", { dmOnly: true })!;
+  c = handlePlayerMessage(c, "alice", { t: "template", v, commandId: "fireball", template: { shape: "sphere", size: 20, origin: { x: 900, y: 400 }, toward: { x: 900, y: 400 } } }, content, newId).campaign;
   return c;
 }
 
@@ -150,6 +154,24 @@ describe("a whole campaign's secrets", () => {
     expect(alice).toContain("A ferrywoman.");
   });
 
+  it("stay secret under area templates: a template carries its shape and its placer's name, and nothing it covers", () => {
+    const c = everySecret();
+    expect(c.templates).toHaveLength(2);
+    for (const text of wire(c)) {
+      const view = JSON.parse(text) as unknown;
+      const maps = (Array.isArray(view) ? view.find((m: { t: string }) => m.t === "map").map : (view as { map: unknown }).map) as { templates: Record<string, unknown>[] };
+      // Only Alice's, with nothing in it but where it is, what it is and whose it is.
+      expect(maps.templates).toHaveLength(1);
+      expect(Object.keys(maps.templates[0]!).sort()).toEqual(["id", "label", "mine", "origin", "shape", "size", "toward"]);
+      expect(maps.templates[0]!.label).toBe("Alice");
+    }
+    // Only Alice may remove it.
+    const [alice, bob, display] = wire(c);
+    expect(alice).toContain('"mine":true');
+    expect(bob).not.toContain('"mine":true');
+    expect(display).not.toContain('"mine":true');
+  });
+
   it("stay secret while scene art is up: the art goes to the display only", () => {
     const c = showArt(everySecret(), "SECRET-art");
     const [alice, bob, display] = wire(c);
@@ -161,7 +183,7 @@ describe("a whole campaign's secrets", () => {
 
   it("have no message a player can send to ask for them", () => {
     // Pictures and tiles are only ever pushed by the host; there is no request a guessed id could go in.
-    for (const t of ["image", "tile", "map", "world", "handouts", "encounter", "scene", "session", "art", "sync"]) {
+    for (const t of ["image", "tile", "map", "world", "handouts", "encounter", "scene", "session", "art", "sync", "templates"]) {
       expect(parsePlayerMessage({ t, v, commandId: "c1", id: "SECRET-handout-image" })).toBeNull();
     }
   });
@@ -306,6 +328,8 @@ describe("the co-DM door", () => {
     }
     // The co-DM sees the DM's secrets, so the view is real.
     expect(JSON.stringify(coDmView(c, "sam", new Set()))).toContain("SECRET villain's plan");
+    // Templates only the DM sees are for the DM's side, co-DMs included.
+    expect(JSON.stringify(coDmView(c, "sam", new Set()))).toContain("SECRET-dm-template");
   });
 
   it("gives a revoked co-DM nothing new and takes none of their commands", () => {

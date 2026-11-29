@@ -27,6 +27,8 @@ import {
   type PublicHandout,
   type SharedRoll,
   type TableLink,
+  type TemplatePlacement,
+  isPublicTemplate,
 } from "@mimicbox/table";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newId } from "@mimicbox/ruleset-dnd5e";
@@ -66,6 +68,10 @@ interface TableState {
   moveToken: (tokenId: string, x: number, y: number) => void;
   /** Opens or closes a door next to this player's token. */
   toggleDoor: (x: number, y: number) => void;
+  /** Places an area template on the map in play, for everyone to see; the DM's answer brings it. */
+  placeTemplate: (t: TemplatePlacement) => void;
+  /** Takes one of this player's own templates off the map. */
+  removeTemplate: (id: string) => void;
   join: (seat: Seat) => Promise<void>;
   /** Joins on the DM's network from the DM's code; returns the reply code to show the DM. */
   joinOnNetwork: (dmCode: string, characterId: string, playerName: string) => Promise<string>;
@@ -253,7 +259,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
           if (fresh.length) toast(fresh.length === 1 ? `New in your journal: ${fresh[0]!.title}` : `${fresh.length} new journal entries`);
         }
         else if (m.t === "map") {
-          setMap(m.map);
+          // Templates are drawn from their numbers: any that aren't well formed are left out.
+          setMap(m.map && { ...m.map, templates: (m.map.templates ?? []).filter(isPublicTemplate) });
           // Keep only tiles of the current versions; older ones show squares that have changed.
           const keep = new Set((m.map?.tiles ?? []).map((t) => `${m.map!.id}:${t.tx}:${t.ty}:${t.version}`));
           setTileStore((prev) => new Map([...prev].filter(([k]) => keep.has(k))));
@@ -390,6 +397,15 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const toggleDoor = useCallback((x: number, y: number) => enqueue({ t: "door", v: PROTOCOL_VERSION, commandId: newId(), x, y }), [enqueue]);
+  const placeTemplate = useCallback((template: TemplatePlacement) => enqueue({ t: "template", v: PROTOCOL_VERSION, commandId: newId(), template }), [enqueue]);
+  const removeTemplate = useCallback(
+    (id: string) => {
+      // Off the map here at once; the DM's answer confirms it.
+      setMap((m) => (m ? { ...m, templates: (m.templates ?? []).filter((t) => t.id !== id) } : m));
+      enqueue({ t: "template-remove", v: PROTOCOL_VERSION, commandId: newId(), id });
+    },
+    [enqueue],
+  );
 
   // Follow the DM's stream as its track comes and goes (the DM stops all sound, or turns sending off).
   useEffect(() => {
@@ -471,8 +487,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound],
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound],
   );
   return (
     <TableContext.Provider value={value}>

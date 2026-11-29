@@ -9,6 +9,7 @@ import type { PublicCombat } from "./combat.js";
 import { parseEffect, type Effect } from "./effects.js";
 import type { PublicMap } from "./map.js";
 import type { PublicWorldEntry } from "./world.js";
+import { parseTemplatePlacement, type TemplatePlacement } from "./templates.js";
 
 /** Largest message accepted from a player: a character file with a small portrait fits comfortably. */
 export const MAX_MESSAGE_BYTES = 256 * 1024;
@@ -66,7 +67,11 @@ export type PlayerMessage =
   | { t: "roll"; v: number; commandId: string; roll: Pick<SharedRoll, "characterName" | "label" | "expression" | "total" | "breakdown" | "flag"> }
   | { t: "initiative"; v: number; commandId: string; total: number }
   | { t: "move"; v: number; commandId: string; tokenId: string; x: number; y: number }
-  | { t: "door"; v: number; commandId: string; x: number; y: number };
+  | { t: "door"; v: number; commandId: string; x: number; y: number }
+  /** An area template on the map in play; the host gives it its id and checks it against the map. */
+  | { t: "template"; v: number; commandId: string; template: TemplatePlacement }
+  /** Takes one of the player's own templates off the map. */
+  | { t: "template-remove"; v: number; commandId: string; id: string };
 
 export type HostMessage =
   | { t: "welcome"; v: number; campaign: string; memberId: string }
@@ -138,6 +143,12 @@ export function parsePlayerMessage(raw: unknown): PlayerMessage | null {
         : null;
     case "door":
       return id(raw.commandId) && Number.isInteger(raw.x) && Number.isInteger(raw.y) ? { t: "door", v: raw.v, commandId: raw.commandId, x: raw.x as number, y: raw.y as number } : null;
+    case "template": {
+      const template = parseTemplatePlacement(raw.template);
+      return id(raw.commandId) && template ? { t: "template", v: raw.v, commandId: raw.commandId, template } : null;
+    }
+    case "template-remove":
+      return id(raw.commandId) && id(raw.id) ? { t: "template-remove", v: raw.v, commandId: raw.commandId, id: raw.id } : null;
     case "initiative":
       return id(raw.commandId) && typeof raw.total === "number" && Number.isInteger(raw.total) && Math.abs(raw.total) <= 100
         ? { t: "initiative", v: raw.v, commandId: raw.commandId, total: raw.total }

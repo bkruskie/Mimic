@@ -953,6 +953,24 @@ try {
   await eventually(async () => (await player.getByLabel("Volume of the DM's sound").count()) === 1, "and hears it after a tap");
   await audit(player, "player-map-sound", { prepare: openMap });
   await player.getByRole("button", { name: "Mute the DM's sound" }).click();
+  // Area templates: the player places a cone; its controls, the list and its label on the map (and, later, on the
+  // table display) are checked.
+  const openTemplates = async () => {
+    await openMap();
+    const chip = player.getByRole("button", { name: "Templates", exact: true });
+    if ((await chip.getAttribute("aria-pressed")) !== "true") await chip.click();
+    await player.getByLabel("Shape").waitFor();
+  };
+  await openTemplates();
+  await player.getByLabel("Shape").selectOption("cone");
+  const surface = await player.locator(".table-map .map-surface").boundingBox();
+  await player.mouse.move(surface.x + surface.width * 0.27, surface.y + surface.height * 0.45);
+  await player.mouse.down();
+  await player.mouse.move(surface.x + surface.width * 0.6, surface.y + surface.height * 0.45, { steps: 6 });
+  await player.mouse.up();
+  await eventually(async () => (await player.locator(".map-surface .template").count()) === 1, "the player places a cone");
+  await audit(player, "player-map-templates", { prepare: openTemplates });
+  await player.getByRole("button", { name: "Move my token" }).click();
 
   // The player's turn: the banner turns pink.
   const openSheetTab = async () => {
