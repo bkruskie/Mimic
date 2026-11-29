@@ -16,7 +16,10 @@ import {
   type HomebrewAttack,
   type HomebrewBonus,
   type HomebrewFeature,
+  type HomebrewSpecies,
   type HomebrewSubclass,
+  HOMEBREW_DARKVISION_MAX,
+  HOMEBREW_SPEED_MAX,
 } from "@mimicbox/ruleset-dnd5e";
 import { useState, type ReactNode } from "react";
 import { Drawer } from "../screens/SheetScreen";
@@ -426,6 +429,123 @@ export function SubclassForm({
           onClose();
         }}
         onDelete={subclass ? () => (update((c) => removeHomebrew(c, "subclasses", subclass.id)), onClose()) : undefined}
+      />
+    </Drawer>
+  );
+}
+
+// ---------- species ----------
+
+const CREATURE_TYPES = ["Humanoid", "Aberration", "Beast", "Celestial", "Construct", "Dragon", "Elemental", "Fey", "Fiend", "Giant", "Monstrosity", "Ooze", "Plant", "Undead"];
+
+/**
+ * A species the player makes up: name, creature type, size, speed, darkvision and traits. Traits are text; a trait
+ * with limited uses or a number to change can be added as a homebrew feature or bonus too.
+ */
+export function SpeciesForm({
+  species,
+  inUse,
+  update,
+  onClose,
+  onCreated,
+}: {
+  species: HomebrewSpecies | null;
+  /** The character is this species now: it can't be deleted until they pick another. */
+  inUse: boolean;
+  update: Update;
+  onClose: () => void;
+  /** Called with the new id when a species is created, so the builder can choose it. */
+  onCreated?: (id: string) => void;
+}) {
+  const [name, setName] = useState(species?.name ?? "");
+  const [creatureType, setCreatureType] = useState(species?.creatureType ?? "Humanoid");
+  const [size, setSize] = useState<"medium" | "small" | "either">(species ? (species.sizes.length > 1 ? "either" : species.sizes[0]!) : "medium");
+  const [speed, setSpeed] = useState(String(species?.speed ?? 30));
+  const [darkvision, setDarkvision] = useState(String(species?.darkvision ?? 0));
+  const [traits, setTraits] = useState(species?.traits.map((t) => ({ key: newId(), ...t })) ?? [{ key: newId(), name: "", text: "" }]);
+  const patch = (key: string, p: Partial<{ name: string; text: string }>) => setTraits((list) => list.map((t) => (t.key === key ? { ...t, ...p } : t)));
+  const sp = int(speed);
+  const problem = !name.trim()
+    ? "Give the species a name."
+    : !(sp >= 0 && sp <= HOMEBREW_SPEED_MAX)
+      ? `Speed must be 0 to ${HOMEBREW_SPEED_MAX} feet.`
+      : traits.some((t) => !t.name.trim())
+        ? "Every trait needs a name, or remove it."
+        : null;
+  return (
+    <Drawer title={species ? `Edit ${species.name}` : "Make your own species"} onClose={onClose}>
+      <div className="stack">
+        <Field label="Species name">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Mothfolk" />
+        </Field>
+        <div className="row">
+          <Field label="Creature type">
+            <select className="input" value={creatureType} onChange={(e) => setCreatureType(e.target.value)}>
+              {CREATURE_TYPES.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Size">
+            <select className="input" value={size} onChange={(e) => setSize(e.target.value as typeof size)}>
+              <option value="medium">Medium</option>
+              <option value="small">Small</option>
+              <option value="either">Medium or Small, chosen per character</option>
+            </select>
+          </Field>
+        </div>
+        <div className="row">
+          <Field label="Speed (feet)">
+            <input className="input" inputMode="numeric" value={speed} onChange={(e) => setSpeed(e.target.value)} style={{ width: 90 }} />
+          </Field>
+          <Field label="Darkvision">
+            <select className="input" value={darkvision} onChange={(e) => setDarkvision(e.target.value)}>
+              <option value="0">None</option>
+              {[30, 60, 90, 120].filter((n) => n <= HOMEBREW_DARKVISION_MAX).map((n) => (
+                <option key={n} value={n}>
+                  {n} feet
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <h3>Traits</h3>
+        {traits.map((t, i) => (
+          <fieldset key={t.key} className="stack" style={{ border: 0, marginInline: 0, padding: 14, borderRadius: "var(--r-md)", background: "var(--hollow)" }} aria-label={`Trait ${i + 1}`}>
+            <Field label="Trait name">
+              <input className="input" value={t.name} onChange={(e) => patch(t.key, { name: e.target.value })} />
+            </Field>
+            <Field label="What it does">
+              <textarea className="input" value={t.text} onChange={(e) => patch(t.key, { text: e.target.value })} />
+            </Field>
+            <button type="button" className="btn btn-quiet" onClick={() => setTraits((list) => list.filter((x) => x.key !== t.key))}>
+              Remove this trait
+            </button>
+          </fieldset>
+        ))}
+        <button type="button" className="btn" onClick={() => setTraits((list) => [...list, { key: newId(), name: "", text: "" }])}>
+          Add a trait
+        </button>
+        <p className="muted small">A trait with limited uses, or one that changes a number, can be added as your own feature or bonus on the Notes tab too.</p>
+      </div>
+      <FormActions
+        saveLabel={species ? "Save species" : "Create species"}
+        canSave={!problem}
+        problem={name || traits.some((t) => t.name) ? problem : null}
+        onSave={() => {
+          const id = species?.id ?? `hb-${newId()}`;
+          const dv = int(darkvision);
+          const sizes: ("medium" | "small")[] = size === "either" ? ["medium", "small"] : [size];
+          update((c) => {
+            const saved = saveHomebrew(c, "species", { id, name: name.trim(), creatureType, sizes, speed: sp, darkvision: dv > 0 ? dv : null, traits: traits.map((t) => ({ name: t.name.trim(), text: t.text.trim() })) });
+            // A character of this species whose size it no longer allows takes the first size it does.
+            const current = saved.build.species;
+            return current.id === id && !sizes.includes(current.size) ? { ...saved, build: { ...saved.build, species: { ...current, size: sizes[0]! } } } : saved;
+          });
+          if (!species) onCreated?.(id);
+          onClose();
+        }}
+        onDelete={species && !inUse ? () => (update((c) => removeHomebrew(c, "species", species.id)), onClose()) : undefined}
       />
     </Drawer>
   );

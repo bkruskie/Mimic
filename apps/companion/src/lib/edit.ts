@@ -2,7 +2,7 @@
 import {
   emptyClassEntry,
   findBackground,
-  findSpecies,
+  speciesOf,
   type Character,
   type ClassEntry,
   type Content,
@@ -31,7 +31,7 @@ export function updateClassEntry(c: Character, patch: Partial<ClassEntry>, index
 
 export function setSpecies(c: Character, content: Content, speciesId: string): Character {
   if (c.build.species.id === speciesId) return c;
-  const sp = findSpecies(content, speciesId);
+  const sp = speciesOf(content, { ...c, build: { ...c.build, species: { ...c.build.species, id: speciesId } } });
   return stamp({
     ...c,
     build: {

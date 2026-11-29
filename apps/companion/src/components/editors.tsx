@@ -18,7 +18,7 @@ import {
   expertiseCount,
   findBackground,
   findClass,
-  findSpecies,
+  speciesOf,
   optionLevelPrerequisite,
   optionRequires,
   weaponMasteryCount,
@@ -99,7 +99,7 @@ const spellAbilities: Ability[] = ["int", "wis", "cha"];
 // ---------- species ----------
 
 export function SpeciesEditor({ character, update }: EditorProps) {
-  const sp = findSpecies(content, character.build.species.id);
+  const sp = speciesOf(content, character);
   const def = SPECIES_CHOICES[sp.id];
   const choice = character.build.species;
   const featAtSpecies = character.build.feats.find((f) => f.source === "species");

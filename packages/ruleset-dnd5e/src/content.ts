@@ -14,6 +14,8 @@ import type {
   Content,
   FeatDef,
   GearDef,
+  Homebrew,
+  HomebrewSpecies,
   InventoryItem,
   SpeciesDef,
   SpellDef,
@@ -54,6 +56,25 @@ export function findSpecies(content: Content, id: string): SpeciesDef {
   if (!found) throw new Error(`Unknown species "${id}".`);
   return found;
 }
+/** The text the SRD uses for a size choice. */
+export const sizeText = (sizes: readonly ("medium" | "small")[]) => (sizes.length > 1 ? "Medium or Small" : sizes[0] === "small" ? "Small" : "Medium");
+
+/** A homebrew species, shaped like the content pack's. */
+export function homebrewSpeciesDef(s: HomebrewSpecies): SpeciesDef {
+  return { id: s.id, name: s.name, creatureType: s.creatureType, sizeText: sizeText(s.sizes), sizes: s.sizes, speed: s.speed, darkvision: s.darkvision, traits: s.traits };
+}
+
+/** A character's species: from the content pack, or one the player made (an id starting with "hb-"). */
+export function speciesOf(content: Content, c: { build: { species: { id: string } }; homebrew?: Homebrew }): SpeciesDef {
+  const id = c.build.species.id;
+  if (id.startsWith("hb-")) {
+    const own = c.homebrew?.species?.find((s) => s.id === id);
+    if (!own) throw new Error(`Unknown species "${id}".`);
+    return homebrewSpeciesDef(own);
+  }
+  return findSpecies(content, id);
+}
+
 export function findBackground(content: Content, id: string): BackgroundDef {
   const found = content.backgrounds.find((b) => b.id === id);
   if (!found) throw new Error(`Unknown background "${id}".`);

@@ -2,7 +2,7 @@ import { MULTICLASS_GAINS, classOptionRule, derive, exportCharacter, findClass, 
 import { useState } from "react";
 import { go } from "../../App";
 import { ClassOptionsEditor, PendingChoices, SubclassEditor } from "../../components/editors";
-import { BonusForm, FeatureForm, SubclassForm, describeBonus } from "../../components/homebrew";
+import { BonusForm, FeatureForm, SpeciesForm, SubclassForm, describeBonus } from "../../components/homebrew";
 import { Markdown } from "../../lib/markdown";
 import { content, useApp } from "../../lib/state";
 import { PortraitButton } from "../VaultScreen";
@@ -28,6 +28,7 @@ export function NotesTab({ character, sheet, update, onHistory, part = "all" }: 
   const [featureForm, setFeatureForm] = useState<{ id: string | null } | null>(null);
   const [bonusForm, setBonusForm] = useState<{ id: string | null } | null>(null);
   const [subclassForm, setSubclassForm] = useState<string | null>(null);
+  const [speciesForm, setSpeciesForm] = useState<string | null>(null);
   const [changingSubclass, setChangingSubclass] = useState<number | null>(null);
   const hb = character.homebrew ?? { features: [], attacks: [], bonuses: [] };
   const entry = character.build.classes[0]!;
@@ -131,7 +132,7 @@ export function NotesTab({ character, sheet, update, onHistory, part = "all" }: 
             <p className="muted small" style={{ margin: "4px 0 10px" }}>
               Your own features, magic items and bonuses. Bonuses are added to the numbers they change, and each number still explains where it comes from.
             </p>
-            {hb.features.length + hb.bonuses.length + (hb.subclasses?.length ?? 0) > 0 && (
+            {hb.features.length + hb.bonuses.length + (hb.subclasses?.length ?? 0) + (hb.species?.length ?? 0) > 0 && (
               <ul className="rows" aria-label="Your homebrew">
                 {hb.features.map((f) => (
                   <li key={f.id} className="resource spread">
@@ -158,6 +159,20 @@ export function NotesTab({ character, sheet, update, onHistory, part = "all" }: 
                       </span>
                     </span>
                     <button className="btn btn-quiet" aria-label={`Edit ${sc.name}`} onClick={() => setSubclassForm(sc.id)}>
+                      Edit
+                    </button>
+                  </li>
+                ))}
+                {(hb.species ?? []).map((sp) => (
+                  <li key={sp.id} className="resource spread">
+                    <span>
+                      <strong>{sp.name}</strong>
+                      <br />
+                      <span className="muted small">
+                        Species{sp.id === character.build.species.id ? ", yours" : ""}, {sp.traits.length} trait{sp.traits.length === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                    <button className="btn btn-quiet" aria-label={`Edit ${sp.name}`} onClick={() => setSpeciesForm(sp.id)}>
                       Edit
                     </button>
                   </li>
@@ -193,6 +208,11 @@ export function NotesTab({ character, sheet, update, onHistory, part = "all" }: 
             (() => {
               const sc = hb.subclasses?.find((x) => x.id === subclassForm);
               return sc ? <SubclassForm subclass={sc} classId={sc.classId} className={findClass(content, sc.classId).name} update={update} onClose={() => setSubclassForm(null)} /> : null;
+            })()}
+          {speciesForm &&
+            (() => {
+              const sp = hb.species?.find((x) => x.id === speciesForm);
+              return sp ? <SpeciesForm species={sp} inUse={sp.id === character.build.species.id} update={update} onClose={() => setSpeciesForm(null)} /> : null;
             })()}
           {bonusForm && <BonusForm bonus={hb.bonuses.find((b) => b.id === bonusForm.id) ?? null} character={character} update={update} onClose={() => setBonusForm(null)} />}
 

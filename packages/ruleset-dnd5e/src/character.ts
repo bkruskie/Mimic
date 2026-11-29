@@ -375,7 +375,33 @@ function validateHomebrew(h: unknown): void {
       for (const f of sc.features) if (!isRecord(f) || typeof f.level !== "number" || typeof f.name !== "string") throw bad("subclass list");
     }
   }
+  if (h.species !== undefined) {
+    if (!Array.isArray(h.species)) throw bad("species list");
+    for (const s of h.species) {
+      const sizes = isRecord(s) && Array.isArray(s.sizes) ? s.sizes : [];
+      const ok =
+        isRecord(s) &&
+        typeof s.id === "string" &&
+        s.id.startsWith("hb-") &&
+        typeof s.name === "string" &&
+        s.name.trim() !== "" &&
+        typeof s.creatureType === "string" &&
+        sizes.length > 0 &&
+        sizes.every((z) => z === "medium" || z === "small") &&
+        typeof s.speed === "number" &&
+        s.speed >= 0 &&
+        s.speed <= HOMEBREW_SPEED_MAX &&
+        (s.darkvision === null || (typeof s.darkvision === "number" && s.darkvision >= 0 && s.darkvision <= HOMEBREW_DARKVISION_MAX)) &&
+        Array.isArray(s.traits) &&
+        s.traits.every((t) => isRecord(t) && typeof t.name === "string" && typeof t.text === "string");
+      if (!ok) throw bad("species list");
+    }
+  }
 }
+
+/** Limits on a homebrew species' numbers, in feet. */
+export const HOMEBREW_SPEED_MAX = 120;
+export const HOMEBREW_DARKVISION_MAX = 300;
 
 // ---------- homebrew ----------
 
@@ -394,6 +420,8 @@ export function removeHomebrew(c: Character, kind: keyof Homebrew, id: string): 
   const hb: Homebrew = c.homebrew ?? { features: [], attacks: [], bonuses: [] };
   const resourcesSpent = { ...c.state.resourcesSpent };
   delete resourcesSpent[`custom:${id}`];
+  // A species the character still is can't be removed: pick another first.
+  if (kind === "species" && c.build.species.id === id) return c;
   let classes = c.build.classes;
   if (kind === "subclasses") {
     for (const f of hb.subclasses?.find((x) => x.id === id)?.features ?? []) delete resourcesSpent[`custom:${f.id}`];
