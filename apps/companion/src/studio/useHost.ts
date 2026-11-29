@@ -484,8 +484,14 @@ export function useHost(initial: StudioCampaign) {
     if (!l?.addStream || !l.removeStream || !stream || status !== "hosting") return;
     const wanted = soundListeners({ enabled: sendSound, audible, connected, members: campaign.members, local: new Set(lanPeers.current.keys()) });
     const { add, remove } = streamChanges(streamedTo.current, wanted);
-    for (const u of remove) l.removeStream(stream, u);
-    for (const u of add) l.addStream(stream, u);
+    for (const u of remove) {
+      l.removeStream(stream, u);
+      sendTo({ t: "sound", v: PROTOCOL_VERSION, on: false }, u);
+    }
+    for (const u of add) {
+      l.addStream(stream, u);
+      sendTo({ t: "sound", v: PROTOCOL_VERSION, on: true }, u);
+    }
     streamedTo.current = new Set(wanted);
     setListeners(wanted.length);
   }, [sendSound, audible, connected, campaign.members, status]);

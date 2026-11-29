@@ -82,7 +82,12 @@ export type HostMessage =
   /** A picture for a revealed handout, sent once per connection. */
   | { t: "image"; v: number; id: string; data: string }
   | { t: "tile"; v: number; mapId: string; tx: number; ty: number; version: string; data: string }
-  | { t: "ack"; v: number; commandId: string };
+  | { t: "ack"; v: number; commandId: string }
+  /**
+   * Whether the DM is sending this player their sound (ADR 0008). Sent with each change, so the player's control
+   * follows the DM at once, without waiting for the audio track to end after the link renegotiates.
+   */
+  | { t: "sound"; v: number; on: boolean };
 
 /** What a table display receives. It never sends game commands. */
 export interface DisplayView {
@@ -179,6 +184,8 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       return raw.combat === null || (isRecord(raw.combat) && Array.isArray(raw.combat.order)) ? (raw as HostMessage) : null;
     case "ack":
       return id(raw.commandId) ? (raw as HostMessage) : null;
+    case "sound":
+      return typeof raw.on === "boolean" ? { t: "sound", v: raw.v, on: raw.on } : null;
     default:
       return null;
   }
