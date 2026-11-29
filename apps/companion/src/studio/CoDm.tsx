@@ -211,6 +211,7 @@ function CoDmTable({ invite, name }: { invite: Invite; name: string }) {
         onPrevious={() => send({ c: "previous-turn" })}
         onAdd={(list, place) => send({ c: "add-combatants", place, list: list.map(({ id: _id, ...f }) => f) })}
         onChange={(id, patch) => send({ c: "combatant", id, ...patch })}
+        onCondition={(id, condition, rounds) => send(rounds === false ? { c: "condition", id, condition, on: false } : { c: "condition", id, condition, on: true, rounds })}
         onRemove={(id) => send({ c: "remove-combatant", id })}
         onRoll={({ label, expression, total, breakdown, flag, visibility }) => send({ c: "roll", roll: { label, expression, total, breakdown, visibility, ...(flag ? { flag } : {}) } })}
       />

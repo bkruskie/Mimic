@@ -281,8 +281,33 @@ try {
   }
   check(/Your turn\. Round 1\./.test(await alice.page.locator(".combat-banner").innerText()), "Alice's sheet tells her when it's her turn");
   await shot(alice.page, "alice-your-turn");
+  // Conditions on a creature: the DM knocks the Ogre prone for 1 round. Players and the display see "Prone", not
+  // how long it lasts; it ends as the Ogre's own turn ends.
+  const dmOrder = dm.page.getByRole("list", { name: "Initiative order" });
+  const dmOgre = dmOrder.getByRole("listitem").filter({ hasText: "Ogre" });
+  await dmOgre.locator("summary", { hasText: "Conditions" }).click();
+  await dmOgre.getByLabel("Rounds a new condition lasts on Ogre, empty until removed").fill("1");
+  await dmOgre.getByRole("group", { name: "Add a condition to Ogre" }).getByRole("button", { name: "Prone" }).click();
+  await eventually(async () => /Prone, 1 round left/.test(await dmOgre.locator("summary").innerText()), "the DM marks the Ogre prone for 1 round, and its row says so");
+  await openTable(alice.page);
+  const aliceOgre = alice.page.locator(".table-view").getByRole("list", { name: "Initiative order" }).getByRole("listitem").filter({ hasText: "Ogre" });
+  await eventually(async () => /Prone/.test(await aliceOgre.innerText()), "Alice sees the Ogre is prone in her turn order");
+  check(!/round/i.test(await aliceOgre.innerText()), "but not how long it lasts: that stays with the DM");
+  await eventually(async () => /Ogre\s*Prone/.test(await display.locator(".display-combat").innerText()), "the display shows it in the turn order too");
   await shot(dm.page, "dm-combat");
   await shot(display, "display-combat");
+  await shot(alice.page, "alice-creature-condition");
+  const dmActing = async () => ((await dmOrder.locator('li[aria-current="true"]').count()) ? dmOrder.locator('li[aria-current="true"]').innerText() : "");
+  for (let i = 0; i < 8 && !/Ogre/.test(await dmActing()); i++) {
+    await dm.page.getByRole("button", { name: "Next turn" }).click();
+    await dm.page.waitForTimeout(300);
+  }
+  check(/Ogre/.test(await dmActing()) && /Prone/.test(await aliceOgre.innerText()), "on the Ogre's own turn it is still prone");
+  await dm.page.getByRole("button", { name: "Next turn" }).click();
+  await eventually(async () => !/Prone/.test(await aliceOgre.innerText()), "when the Ogre's turn ends, Prone runs out and leaves Alice's turn order");
+  await eventually(async () => (await dmOgre.locator("summary").innerText()).trim() === "Conditions", "and the DM's row");
+  await eventually(async () => !/Prone/.test(await display.locator(".display-combat").innerText()), "and the display");
+  await openSheet(alice.page);
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
   await dm.page.getByRole("button", { name: "End combat" }).first().click();
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 0, "ending combat clears it from Alice's sheet");
@@ -818,6 +843,13 @@ try {
   await eventually(async () => !/Goblin Warrior 2/.test(await aliceOrder.innerText()), "Sam hides it, and it leaves Alice's turn order");
   await samGoblin2.getByRole("button", { name: "Reveal" }).click();
   await eventually(async () => /Goblin Warrior 2/.test(await aliceOrder.innerText()), "Sam reveals it again, and Alice sees it");
+  // Sam marks it restrained, until removed; Alice sees it, then Sam takes it off.
+  await samGoblin2.locator("summary", { hasText: "Conditions" }).click();
+  await samGoblin2.getByRole("group", { name: "Add a condition to Goblin Warrior 2" }).getByRole("button", { name: "Restrained" }).click();
+  const aliceGoblin2 = aliceOrder.getByRole("listitem").filter({ hasText: "Goblin Warrior 2" });
+  await eventually(async () => /Restrained/.test(await aliceGoblin2.innerText()), "Sam marks Goblin Warrior 2 restrained, and Alice sees it");
+  await samGoblin2.getByRole("button", { name: "Remove restrained from Goblin Warrior 2" }).click();
+  await eventually(async () => !/Restrained/.test(await aliceGoblin2.innerText()), "Sam removes it, and it leaves Alice's turn order");
   await openSheet(alice.page);
   // A handout, shown by Sam.
   await sam.page.getByRole("button", { name: "Show The ferryman's letter" }).click();

@@ -35,7 +35,7 @@ describe("the demo campaign", () => {
     const { campaign, problems, tiles, images } = importCampaign(asFile(c), srdContent, { room: "room", key: "key" });
     expect(problems).toEqual([]);
     const { updatedAt: _a, ...imported } = campaign;
-    const { updatedAt: _b, combat: _c, ...original } = c;
+    const { updatedAt: _b, ...original } = c; // a fight in progress travels too: the demo has none
     expect(imported).toEqual(original);
     expect(Object.keys(tiles).sort()).toEqual(demo.maps.map((m) => m.id).sort());
     expect(Object.keys(images).sort()).toEqual(demo.pictures.map((p) => p.id).sort());

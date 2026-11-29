@@ -756,6 +756,15 @@ try {
   await dm.getByLabel("HP", { exact: true }).fill("59");
   await dm.getByRole("button", { name: "Add and roll" }).click();
   await dm.getByRole("button", { name: "First turn" }).click();
+  // The Ogre is prone for 2 rounds, its conditions left open, so the controls are audited and players and the
+  // display show a condition in their turn order.
+  {
+    const ogre = dm.getByRole("list", { name: "Initiative order" }).getByRole("listitem").filter({ has: dm.getByLabel("Ogre initiative", { exact: true }) });
+    await ogre.locator("summary", { hasText: "Conditions" }).click();
+    await ogre.getByLabel("Rounds a new condition lasts on Ogre, empty until removed").fill("2");
+    await ogre.getByRole("group", { name: "Add a condition to Ogre" }).getByRole("button", { name: "Prone" }).click();
+    await eventually(async () => /Prone, 2 rounds left/.test(await ogre.locator("summary").innerText()), "the Ogre is prone");
+  }
   // Ambient sound, playing and sent to the remote player, so its controls are audited on both sides.
   {
     const wav = join(mkdtempSync(join(tmpdir(), "mimicbox-sound-")), "rain.wav");

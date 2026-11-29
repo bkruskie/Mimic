@@ -6,7 +6,7 @@
  * or the party and rolls without a map (for a wall TV next to a table with a projected map). With no map in play,
  * every layout shows the party.
  */
-import { displayChannelName, type DisplayView } from "@mimicbox/table";
+import { conditionList, displayChannelName, type DisplayView } from "@mimicbox/table";
 import { MapView } from "../components/MapView";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../lib/markdown";
@@ -149,7 +149,10 @@ export function DisplayApp() {
         {view.combat.order.map((c) => (
           <li key={c.id} aria-current={c.id === view.combat!.turnId ? "true" : undefined}>
             <span className="init">{c.initiative ?? "–"}</span>
-            <span className="grow">{c.name}</span>
+            <span className="grow">
+              {c.name}
+              {c.conditions?.length ? <span className="small turn-conditions">{conditionList(c.conditions)}</span> : null}
+            </span>
           </li>
         ))}
       </ol>

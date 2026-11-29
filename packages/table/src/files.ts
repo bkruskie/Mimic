@@ -3,6 +3,7 @@
  * imported file is checked; characters go through the ruleset's own import checks.
  */
 import { CharacterImportError, importCharacter, readCreatures, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
+import { readCombat } from "./combat.js";
 import { readEncounters } from "./encounters.js";
 import { readSessions } from "./session.js";
 import { readAdventures, readScenes } from "./scenes.js";
@@ -165,6 +166,7 @@ export function importCampaign(
       shownArtId: art.some((a) => a.id === c.shownArtId) ? (c.shownArtId as string) : null,
       currentSceneId: scenes.some((s) => s.id === c.currentSceneId) ? (c.currentSceneId as string) : null,
       activeMapId: maps.some((m) => m.id === c.activeMapId) ? (c.activeMapId as string) : null,
+      combat: readCombat(c.combat, { members: Object.keys(members), tokens: maps.flatMap((m) => m.tokens.map((t) => t.id)) }),
       ...(creatures.length ? { creatures } : {}),
       seen: {},
       createdAt: typeof c.createdAt === "string" ? c.createdAt : now,

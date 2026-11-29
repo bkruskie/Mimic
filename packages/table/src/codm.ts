@@ -5,7 +5,20 @@
  * ordering as a player's. Prep, deleting, backups, invites and campaign settings stay with the DM.
  */
 import type { Content } from "@mimicbox/ruleset-dnd5e";
-import { addCombatant, endCombat, nextTurn, previousTurn, removeCombatant, startCombat, updateCombatant, type Combatant } from "./combat.js";
+import {
+  CONDITION_ROUNDS_MAX,
+  addCombatant,
+  endCombat,
+  isCondition,
+  nextTurn,
+  previousTurn,
+  removeCombatant,
+  removeCreatureCondition,
+  setCreatureCondition,
+  startCombat,
+  updateCombatant,
+  type Combatant,
+} from "./combat.js";
 import { parseEffect, type Effect } from "./effects.js";
 import { columns, isGridless, rows } from "./grid.js";
 import { activeMap, explore, isFigure, saveToken, setRevealed, type Figure, type MapScene } from "./map.js";
@@ -43,6 +56,9 @@ export type CoDmCommand =
   | { c: "combatant"; id: string; initiative?: number | null; hidden?: boolean; hp?: { current: number; max: number } | null }
   | { c: "add-combatants"; list: NewFighter[]; place: boolean }
   | { c: "remove-combatant"; id: string }
+  /** A creature's condition: on for `rounds` of its turns (null until removed), or off. */
+  | { c: "condition"; id: string; condition: string; on: true; rounds: number | null }
+  | { c: "condition"; id: string; condition: string; on: false }
   | { c: "handout"; id: string; revealed: boolean }
   | { c: "roll"; roll: Pick<SharedRoll, "label" | "expression" | "total" | "breakdown" | "flag" | "visibility"> }
   | { c: "move"; mapId: string; tokenId: string; x: number; y: number }
@@ -196,6 +212,11 @@ function parseCommand(x: unknown): CoDmCommand | null {
     }
     case "remove-combatant":
       return id(x.id) ? { c: "remove-combatant", id: x.id } : null;
+    case "condition":
+      if (!id(x.id) || !isCondition(x.condition)) return null;
+      if (x.on === false) return { c: "condition", id: x.id, condition: x.condition, on: false };
+      if (x.on !== true || !(x.rounds === null || int(x.rounds, 1, CONDITION_ROUNDS_MAX))) return null;
+      return { c: "condition", id: x.id, condition: x.condition, on: true, rounds: x.rounds as number | null };
     case "handout":
       return id(x.id) && typeof x.revealed === "boolean" ? { c: "handout", id: x.id, revealed: x.revealed } : null;
     case "roll": {
@@ -361,6 +382,12 @@ function applyCoDmCommand(
       return c.combat ? ok(addToFight(c, cmd.list.map((f) => ({ ...f, id: ctx.newId() })), cmd.place, ctx.newId)) : null;
     case "remove-combatant":
       return combatant(cmd.id) && !combatant(cmd.id)!.memberId ? ok(removeCombatant(c, cmd.id)) : null;
+    case "condition": {
+      // Creatures only: a player character's conditions are on their sheet, and go there as an effect.
+      const who = combatant(cmd.id);
+      if (!who || who.memberId) return null;
+      return ok(cmd.on ? setCreatureCondition(c, cmd.id, cmd.condition, cmd.rounds) : removeCreatureCondition(c, cmd.id, cmd.condition));
+    }
     case "handout": {
       const h = (c.handouts ?? []).find((x) => x.id === cmd.id);
       return h && h.revealed !== cmd.revealed ? ok(setHandoutRevealed(c, cmd.id, cmd.revealed)) : null;

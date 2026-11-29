@@ -6,7 +6,7 @@ import { formatModifier } from "@mimicbox/dice";
 import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
-import { findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
+import { conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
@@ -59,7 +59,10 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
             {table.combat.order.map((c) => (
               <li key={c.id} aria-current={c.id === table.combat!.turnId ? "true" : undefined} className={c.memberId === table.memberId ? "you" : ""}>
                 <span className="init">{c.initiative ?? "–"}</span>
-                <span className="grow">{c.name}</span>
+                <span className="grow">
+                  {c.name}
+                  {c.conditions?.length ? <span className="small turn-conditions">{conditionList(c.conditions)}</span> : null}
+                </span>
                 {c.id === table.combat!.turnId && <span className="small">Acting</span>}
               </li>
             ))}

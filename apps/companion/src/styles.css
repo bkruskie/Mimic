@@ -1656,6 +1656,11 @@ html:has(.tabbar.rail) {
 .initiative li.you .grow {
   font-weight: 700;
 }
+/* A creature's conditions under its name in the players' and the display's turn order. */
+.initiative .turn-conditions {
+  display: block;
+  color: var(--bone-dim);
+}
 .initiative .init {
   font-family: var(--font-display);
   font-size: var(--t-lg);
@@ -2344,6 +2349,21 @@ html:has(.tabbar.rail) {
   grid-row: 1;
   display: flex;
   gap: 0;
+}
+/* A creature's conditions: one folded line under its name and hit points, opening to change them. */
+.dm-initiative .creature-conditions {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+.creature-condition-list {
+  margin: 4px 0;
+  display: grid;
+  gap: 4px;
+}
+.creature-condition-list > .row {
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 .dm-initiative .combat-actions .btn {
   white-space: nowrap;
