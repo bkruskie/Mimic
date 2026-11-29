@@ -275,6 +275,24 @@ export function cellsPath(m: GridMap, cells: Iterable<number>): string {
   return parts.join("");
 }
 
+/**
+ * `gridPath` cut into blocks of `block` by `block` cells: the same outlines, as several paths, so a renderer can
+ * skip the blocks outside what it is drawing instead of walking every cell's outline for each part of the screen.
+ */
+export function gridPaths(m: GridMap, block = 8): string[] {
+  const out: string[] = [];
+  for (let by = 0; by < rows(m); by += block) {
+    for (let bx = 0; bx < columns(m); bx += block) {
+      const parts: string[] = [];
+      for (let y = by; y < Math.min(rows(m), by + block); y++) {
+        for (let x = bx; x < Math.min(columns(m), bx + block); x++) parts.push(polygonPath(cellPolygon(m, x, y)));
+      }
+      out.push(parts.join(""));
+    }
+  }
+  return out;
+}
+
 export const polygonPath = (pts: Point[]) => `M${pts.map((p) => `${round(p.x)} ${round(p.y)}`).join("L")}Z`;
 const round = (n: number) => Math.round(n * 10) / 10;
 

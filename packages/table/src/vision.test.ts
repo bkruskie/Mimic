@@ -15,6 +15,8 @@ import {
   columns,
   cycleDoor,
   explore,
+  gridPath,
+  gridPaths,
   litCells,
   movePlayerToken,
   partyVision,
@@ -305,4 +307,14 @@ describe("darkness and fog drawn as merged runs", () => {
       expect(checked).toBeGreaterThan(100);
     });
   }
+});
+
+describe("the hex grid in blocks", () => {
+  it("draws every cell outline exactly once, as the single path did", () => {
+    for (const kind of KINDS) {
+      const m = randomMap(kind.length * 5, kind);
+      const outlines = (d: string) => d.split("Z").filter(Boolean).sort();
+      expect(outlines(gridPaths(m, 5).join(""))).toEqual(outlines(gridPath(m)));
+    }
+  });
 });

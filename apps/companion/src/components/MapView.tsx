@@ -2,9 +2,14 @@
  * A battle map: tiles, a grid of squares or hexes, tokens and, for the DM, the fog drawn over cells players can't see.
  * Used by the DM page, the player's sheet and the table display. Plain DOM and SVG, no canvas, so it stays crisp
  * when zoomed and simple to test.
+ *
+ * Kept fast with 200 tokens on a phone (docs/benchmarks.md): everything over the tiles is laid out in image pixels
+ * and scaled with one CSS transform, so zooming re-renders only the tiles. Token borders and pins keep their size on
+ * screen through the zoom, as the --k variable. Each layer is built once per change to what it
+ * shows, and a dragged token re-renders alone. Fog and darkness are single paths of merged runs of cells.
  */
-import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, columns, distanceFeet, gridKind, gridPath, polygonPath, rows, tokenSpotAt, type MapScene, type Point, type Token } from "@mimicbox/table";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, distanceFeet, gridKind, gridPaths, polygonPath, rows, tokenSpotAt, type MapScene, type Point, type Token } from "@mimicbox/table";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 
 export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "wall" | "erase" | "door" | "pin" | "light";
 /** Tools that paint across squares by dragging. */
@@ -52,13 +57,18 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<{ token: Token; x: number; y: number } | null>(null);
   const [paint, setPaint] = useState<Map<number, { x: number; y: number }> | null>(null);
+  // Starting a drag from a token: stable, so tokens that aren't moving never re-render.
+  const grab = useCallback((t: Token, pointerId: number) => {
+    surface.current?.setPointerCapture(pointerId);
+    setDrag({ token: t, x: t.x, y: t.y });
+  }, []);
   const cols = columns(map);
   const rws = rows(map);
   const { size, offsetX, offsetY } = map.grid;
   const kind = gridKind(map);
   const hex = kind === "hex-rows" || kind === "hex-columns";
-  // Every hex outline in one path; recomputed only when the grid changes.
-  const hexGrid = useMemo(() => (hex ? gridPath(map) : ""), [hex, map.width, map.height, map.grid.size, map.grid.offsetX, map.grid.offsetY, map.grid.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Every hex outline, in blocks so the browser draws only the blocks on screen; recomputed only when the grid changes.
+  const hexGrid = useMemo(() => (hex ? gridPaths(map) : []), [hex, map.width, map.height, map.grid.size, map.grid.offsetX, map.grid.offsetY, map.grid.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Scale to the box, then let the user zoom from there.
   useEffect(() => {
@@ -152,14 +162,100 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     setDrag(null);
   }
 
-  const fog: { x: number; y: number }[] = [];
-  if (revealed && !hex) for (let y = 0; y < rws; y++) for (let x = 0; x < cols; x++) if (!revealed.has(y * cols + x)) fog.push({ x, y });
+  const W = map.width;
+  const H = map.height;
+  // Each layer is rebuilt only when what it shows changes: not on zoom, a drag, the ruler or painting.
+  const tileLayer = useMemo(
+    () =>
+      tiles.map((t) => (
+        <img
+          key={`${t.tx}:${t.ty}`}
+          src={t.url}
+          alt=""
+          draggable={false}
+          style={{ left: t.tx * TILE_SIZE * scale, top: t.ty * TILE_SIZE * scale, width: Math.min(TILE_SIZE, W - t.tx * TILE_SIZE) * scale, height: Math.min(TILE_SIZE, H - t.ty * TILE_SIZE) * scale }}
+        />
+      )),
+    [tiles, W, H, scale],
+  );
+  const gridLayer = useMemo(
+    () =>
+      kind === "none" ? null : hex ? (
+        // Opaque lines faded as one group: neighbouring blocks share their edge lines, which mustn't look brighter.
+        <g opacity={0.35}>
+          {hexGrid.map((d, i) => (
+            <path key={i} d={d} fill="none" stroke="rgb(239,228,210)" strokeWidth={Math.max(1, size / 60)} />
+          ))}
+        </g>
+      ) : (
+        <>
+          <defs>
+            <pattern id="grid" x={offsetX} y={offsetY} width={size} height={size} patternUnits="userSpaceOnUse">
+              <path d={`M ${size} 0 L 0 0 0 ${size}`} fill="none" stroke="rgba(239,228,210,0.35)" strokeWidth={Math.max(1, size / 60)} />
+            </pattern>
+          </defs>
+          <rect width={W} height={H} fill="url(#grid)" />
+        </>
+      ),
+    [kind, hex, hexGrid, size, offsetX, offsetY, W, H],
+  );
+  // Fog over the squares players can't see. Hexes: the whole map minus the revealed hexes, so margins outside every
+  // hex are fogged too, as they are in what players receive. Squares: each unrevealed square, merged along rows.
+  const fogLayer = useMemo(() => {
+    if (!revealed) return null;
+    if (hex) return <path className="fog" fillRule="evenodd" d={`M0 0H${W}V${H}H0Z${cellsPath(map, revealed)}`} />;
+    let d = "";
+    for (let y = 0; y < rws; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (revealed.has(y * cols + x)) continue;
+        const start = x;
+        while (x + 1 < cols && !revealed.has(y * cols + x + 1)) x++;
+        d += `M${offsetX + start * size} ${offsetY + y * size}H${offsetX + (x + 1) * size}V${offsetY + (y + 1) * size}H${offsetX + start * size}Z`;
+      }
+    }
+    return d ? <path className="fog" d={d} /> : null;
+  }, [revealed, hex, cols, rws, size, offsetX, offsetY, W, H, map.grid.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   // Darkness: everything not seen now, as one path (the map minus the seen cells), on squares and hexes alike.
-  const darkness = useMemo(() => {
-    if (!seen) return "";
-    const holes = [...seen].map((i) => polygonPath(cellPolygon(map, i % cols, Math.floor(i / cols)))).join("");
-    return `M0 0H${map.width}V${map.height}H0Z${holes}`;
-  }, [seen, map, cols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const darkness = useMemo(() => (seen ? `M0 0H${W}V${H}H0Z${cellsPath(map, seen)}` : ""), [seen, W, H, size, offsetX, offsetY, map.grid.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lightLayer = useMemo(
+    () =>
+      lights?.map((l) => {
+        const { cx, cy } = center(l.x, l.y);
+        return (
+          <g key={l.id} className="light">
+            <circle className="light-reach" cx={cx} cy={cy} r={(l.radius + 0.5) * size} strokeWidth={Math.max(1, size / 30)} />
+            <circle className="light-flame" cx={cx} cy={cy} r={size * 0.18} />
+          </g>
+        );
+      }),
+    [lights, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const wallLayer = useMemo(() => walls && [...walls].map((i) => shape(i % cols, Math.floor(i / cols), "wall", `w${i}`)), [walls, cols, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doorLayer = useMemo(() => doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : "door", `d${d.x}:${d.y}`, 0.7)), [doors, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pinLayer = useMemo(
+    () =>
+      pins?.map((p) => {
+        const { cx, cy } = center(p.x, p.y);
+        return (
+          <span
+            key={p.id}
+            className={`pin ${p.layer === "dm" ? "dm" : ""}`}
+            aria-label={`Pin: ${p.label}${p.layer === "dm" ? " (only you)" : ""}`}
+            // Placed in image pixels, then scaled back to screen pixels: 2 pixels below the top of its cell.
+            style={{ left: cx, top: cy - size * 0.5, transform: "scale(calc(1 / var(--k))) translate(-50%, 2px)", transformOrigin: "0 0", fontSize: `clamp(11px, calc(${size * 0.2}px * var(--k)), 15px)` }}
+          >
+            {p.label}
+          </span>
+        );
+      }),
+    [pins, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const tokenLayer = tokens.map((t) => {
+    const at = drag?.token.id === t.id ? drag : t;
+    const { cx, cy } = center(at.x, at.y);
+    const movable = tool === "move" || tool === "view" ? canMove(t) : false;
+    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} onGrab={grab} />;
+  });
 
   return (
     <div className="map-view">
@@ -167,97 +263,36 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
         <div
           ref={surface}
           className={`map-surface ${painting || tool === "measure" || tool === "door" || tool === "pin" || tool === "light" ? "painting" : ""}`}
-          style={{ width: map.width * scale, height: map.height * scale }}
+          style={{ width: W * scale, height: H * scale }}
           onPointerDown={down}
           onPointerMove={moveOver}
           onPointerUp={up}
           onPointerCancel={up}
         >
-          {tiles.map((t) => (
-            <img
-              key={`${t.tx}:${t.ty}`}
-              src={t.url}
-              alt=""
-              draggable={false}
-              style={{ left: t.tx * TILE_SIZE * scale, top: t.ty * TILE_SIZE * scale, width: Math.min(TILE_SIZE, map.width - t.tx * TILE_SIZE) * scale, height: Math.min(TILE_SIZE, map.height - t.ty * TILE_SIZE) * scale }}
-            />
-          ))}
-          <svg className="map-overlay" viewBox={`0 0 ${map.width} ${map.height}`} preserveAspectRatio="none" aria-hidden="true">
-            {kind === "none" ? null : hex ? (
-              <path d={hexGrid} fill="none" stroke="rgba(239,228,210,0.35)" strokeWidth={Math.max(1, size / 60)} />
-            ) : (
-              <>
-                <defs>
-                  <pattern id="grid" x={offsetX} y={offsetY} width={size} height={size} patternUnits="userSpaceOnUse">
-                    <path d={`M ${size} 0 L 0 0 0 ${size}`} fill="none" stroke="rgba(239,228,210,0.35)" strokeWidth={Math.max(1, size / 60)} />
-                  </pattern>
-                </defs>
-                <rect width={map.width} height={map.height} fill="url(#grid)" />
-              </>
-            )}
-            {hex && revealed ? (
-              // Hexes: the whole map minus the revealed hexes, so margins outside every hex are fogged too, as they
-              // are in what players receive.
-              <path className="fog" fillRule="evenodd" d={`M0 0H${map.width}V${map.height}H0Z${[...revealed].map((i) => polygonPath(cellPolygon(map, i % cols, Math.floor(i / cols)))).join("")}`} />
-            ) : (
-              fog.map((c) => shape(c.x, c.y, "fog", `f${c.x}:${c.y}`))
-            )}
-            {darkness && <path className="darkness" fillRule="evenodd" d={darkness} />}
-            {lights?.map((l) => {
-              const { cx, cy } = center(l.x, l.y);
-              return (
-                <g key={l.id} className="light">
-                  <circle className="light-reach" cx={cx} cy={cy} r={(l.radius + 0.5) * size} strokeWidth={Math.max(1, size / 30)} />
-                  <circle className="light-flame" cx={cx} cy={cy} r={size * 0.18} />
+          {/* Tiles are placed in screen pixels, so neighbouring tiles meet without a seam. */}
+          {tileLayer}
+          <div className="map-layer" style={{ width: W, height: H, transform: `scale(${scale})` }}>
+            <svg className="map-overlay" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+              {gridLayer}
+              {fogLayer}
+              {darkness && <path className="darkness" fillRule="evenodd" d={darkness} />}
+              {lightLayer}
+              {wallLayer}
+              {doorLayer}
+              {paint && [...paint.values()].map((c) => shape(c.x, c.y, `paint-${tool}`, `p${c.x}:${c.y}`))}
+              {ruler && (
+                <g className="ruler">
+                  <line x1={center(ruler.from.x, ruler.from.y).cx} y1={center(ruler.from.x, ruler.from.y).cy} x2={center(ruler.to.x, ruler.to.y).cx} y2={center(ruler.to.x, ruler.to.y).cy} strokeWidth={Math.max(2, size / 14)} />
+                  <circle cx={center(ruler.to.x, ruler.to.y).cx} cy={center(ruler.to.x, ruler.to.y).cy} r={size / 8} />
                 </g>
-              );
-            })}
-            {walls && [...walls].map((i) => shape(i % cols, Math.floor(i / cols), "wall", `w${i}`))}
-            {doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : "door", `d${d.x}:${d.y}`, 0.7))}
-            {paint && [...paint.values()].map((c) => shape(c.x, c.y, `paint-${tool}`, `p${c.x}:${c.y}`))}
-            {ruler && (
-              <g className="ruler">
-                <line x1={center(ruler.from.x, ruler.from.y).cx} y1={center(ruler.from.x, ruler.from.y).cy} x2={center(ruler.to.x, ruler.to.y).cx} y2={center(ruler.to.x, ruler.to.y).cy} strokeWidth={Math.max(2, size / 14)} />
-                <circle cx={center(ruler.to.x, ruler.to.y).cx} cy={center(ruler.to.x, ruler.to.y).cy} r={size / 8} />
-              </g>
-            )}
-          </svg>
-          {pins?.map((p) => {
-            const { cx, cy } = center(p.x, p.y);
-            return (
-              <span
-                key={p.id}
-                className={`pin ${p.layer === "dm" ? "dm" : ""}`}
-                aria-label={`Pin: ${p.label}${p.layer === "dm" ? " (only you)" : ""}`}
-                style={{ left: cx * scale, top: (cy - size * 0.5) * scale + 2, fontSize: Math.max(11, Math.min(15, size * 0.2 * scale)) }}
-              >
-                {p.label}
-              </span>
-            );
-          })}
-          {tokens.map((t) => {
-            const at = drag?.token.id === t.id ? drag : t;
-            const { cx, cy } = center(at.x, at.y);
-            const movable = tool === "move" || tool === "view" ? canMove(t) : false;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                className={`token ${t.hidden ? "hidden" : ""} ${movable ? "movable" : ""} ${t.id === activeTokenId ? "acting" : ""}`}
-                aria-label={`${t.name}${t.hidden ? " (hidden)" : ""}${t.id === activeTokenId ? ", acting now" : ""}`}
-                title={t.name}
-                style={{ left: (cx - size * 0.42) * scale, top: (cy - size * 0.42) * scale, width: size * 0.84 * scale, height: size * 0.84 * scale, background: t.color, fontSize: Math.max(10, size * 0.32 * scale) }}
-                onPointerDown={(e) => {
-                  if (!movable) return;
-                  e.stopPropagation();
-                  surface.current?.setPointerCapture(e.pointerId);
-                  setDrag({ token: t, x: t.x, y: t.y });
-                }}
-              >
-                {initials(t.name)}
-              </button>
-            );
-          })}
+              )}
+            </svg>
+            {/* Pins and token borders keep their size on screen: --k is the zoom. */}
+            <div className="map-marks" style={{ "--k": scale } as CSSProperties}>
+              {pinLayer}
+              {tokenLayer}
+            </div>
+          </div>
         </div>
       </div>
       {zoomControls && (
@@ -279,6 +314,27 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     </div>
   );
 }
+
+/** One token, laid out in image pixels. Re-renders only when it changes. */
+const TokenButton = memo(function TokenButton({ token: t, left, top, size, movable, acting, onGrab }: { token: Token; left: number; top: number; size: number; movable: boolean; acting: boolean; onGrab: (t: Token, pointerId: number) => void }) {
+  return (
+    <button
+      type="button"
+      className={`token ${t.hidden ? "hidden" : ""} ${movable ? "movable" : ""} ${acting ? "acting" : ""}`}
+      aria-label={`${t.name}${t.hidden ? " (hidden)" : ""}${acting ? ", acting now" : ""}`}
+      title={t.name}
+      // In image pixels; the border, shadow and smallest text size keep their size on screen (styles.css).
+      style={{ left, top, width: size * 0.84, height: size * 0.84, background: t.color, fontSize: `max(calc(10px / var(--k)), ${size * 0.32}px)` }}
+      onPointerDown={(e) => {
+        if (!movable) return;
+        e.stopPropagation();
+        onGrab(t, e.pointerId);
+      }}
+    >
+      {initials(t.name)}
+    </button>
+  );
+});
 
 const initials = (name: string) =>
   name

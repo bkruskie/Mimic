@@ -1372,6 +1372,19 @@ details.feature[open] {
   touch-action: none;
   cursor: crosshair;
 }
+/* Everything drawn over the tiles, laid out in image pixels and scaled to the zoom with one transform. */
+.map-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+/* Tokens and pins, placed from the map's corner. */
+.map-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
 .map-surface > img {
   position: absolute;
   display: block;
@@ -1407,11 +1420,16 @@ details.feature[open] {
 .map-overlay .paint-hide {
   fill: rgba(18, 13, 20, 0.85);
 }
+/*
+ * Tokens are laid out in image pixels inside the zoomed map layer; --k is the zoom, so lengths divided by it keep
+ * their size on screen.
+ */
 .token {
+  --px: calc(1px / var(--k, 1));
   position: absolute;
   border-radius: 50%;
   /* Map art looks the same on either theme. */
-  border: 2px solid #efe4d2;
+  border: calc(2 * var(--px)) solid #efe4d2;
   color: #241a26;
   font-family: var(--font-display);
   font-weight: 700;
@@ -1419,7 +1437,7 @@ details.feature[open] {
   place-items: center;
   padding: 0;
   line-height: 1;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 calc(2 * var(--px)) calc(6 * var(--px)) rgba(0, 0, 0, 0.5);
   cursor: default;
 }
 .token.movable {
@@ -1580,8 +1598,8 @@ details.feature[open] {
 .token.acting {
   border-color: var(--brass);
   box-shadow:
-    0 0 0 3px var(--brass),
-    0 0 18px 4px rgba(201, 151, 63, 0.7);
+    0 0 0 calc(3 * var(--px)) var(--brass),
+    0 0 calc(18 * var(--px)) calc(4 * var(--px)) rgba(201, 151, 63, 0.7);
   z-index: 1;
 }
 .world-block { padding: 10px 12px; border-radius: var(--r-md); background: var(--hollow); }
