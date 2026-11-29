@@ -6,9 +6,12 @@ import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, derive, newId,
 import {
   CampaignImportError,
   HANDOUT_MAX_LENGTH,
-  addCombatant,
+  addToFight,
   addDmRoll,
-  columns,
+  inviteCoDm,
+  revokeCoDm,
+  setDmName,
+  DEFAULT_DM_NAME,
   endCombat,
   initiativeOrder,
   nextTurn,
@@ -27,8 +30,6 @@ import {
   removeHandout,
   removeMember,
   replaceInvite,
-  rows,
-  saveToken,
   saveHandout,
   setActiveMap,
   setHandoutRevealed,
@@ -57,16 +58,24 @@ import { Drawer } from "../components/Drawer";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
+import { CoDmScreen } from "./CoDm";
 
 const route = () => /^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+/** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
+const coDmRoute = () => /^#\/co-dm\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
 
 export function StudioApp() {
   const [id, setId] = useState(route);
+  const [coDm, setCoDm] = useState(coDmRoute);
   useEffect(() => {
-    const on = () => setId(route());
+    const on = () => {
+      setId(route());
+      setCoDm(coDmRoute());
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  if (coDm) return <CoDmScreen key={coDm} code={coDm} />;
   return id ? <CampaignLoader key={id} id={id} /> : <CampaignList />;
 }
 
@@ -244,23 +253,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       onNext={() => update((c) => ({ ...c, ...nextTurn(c) }))}
       onPrevious={() => update((c) => ({ ...c, ...previousTurn(c) }))}
       canPlace={Boolean(campaign.activeMapId)}
-      onAdd={(list, place) =>
-        update((c) => {
-          let next = c;
-          list.forEach((x, i) => {
-            if (place && next.activeMapId) {
-              const map = (next.maps ?? []).find((m) => m.id === next.activeMapId)!;
-              // Several at once stand side by side from the middle of the map, five to a row.
-              const cx = Math.min(columns(map) - 1, Math.floor(columns(map) / 2) + (i % 5));
-              const cy = Math.min(rows(map) - 1, Math.floor(rows(map) / 2) + Math.floor(i / 5));
-              const tokenId = newId();
-              next = { ...next, ...saveToken(next, map.id, { id: tokenId, name: x.name, x: cx, y: cy, memberId: null, hidden: x.hidden, color: "#D9476B", fight: true }) };
-              next = { ...next, ...addCombatant(next, { ...x, tokenId }) };
-            } else next = { ...next, ...addCombatant(next, x) };
-          });
-          return next;
-        })
-      }
+      onAdd={(list, place) => update((c) => ({ ...c, ...addToFight(c, list, place, newId) }))}
       onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))}
       onChange={(id, patch) => update((c) => ({ ...c, ...updateCombatant(c, id, patch) }))}
       onRemove={(id) => update((c) => ({ ...c, ...removeCombatant(c, id) }))}
@@ -332,6 +325,17 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       <LanInvite start={host.startLanPlayer} connected={host.connected} />
     </section>
   );
+  const coDmSection = (
+    <CoDmInvite
+      campaign={campaign}
+      url={host.coDmUrl}
+      here={host.coDmsHere}
+      offline={host.status === "offline"}
+      onInvite={() => update((c) => ({ ...c, ...inviteCoDm(c, randomSecret(), randomSecret()) }))}
+      onEnd={() => update((c) => ({ ...c, ...revokeCoDm(c) }))}
+      onName={(name) => update((c) => ({ ...c, ...setDmName(c, name) }))}
+    />
+  );
 
   return (
     <div className={`studio ${mode}`}>
@@ -357,6 +361,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           title="Invite players"
         >
           {status}
+          {host.coDmsHere.length ? `, ${host.coDmsHere.length === 1 ? "co-DM" : `${host.coDmsHere.length} co-DMs`} here` : ""}
         </button>
         {mode === "play" && wide && <PanelToggle open={panel.open} onToggle={() => setPanel((l) => ({ ...l, open: !l.open }))} />}
         <button className="btn table-bar-btn" onClick={() => window.open(`display.html#${campaign.id}`, `mimicbox-display-${campaign.id}`)}>
@@ -402,6 +407,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
             {prep === "players" && (
               <>
                 {inviteSection}
+                {coDmSection}
                 {partySection}
               </>
             )}
@@ -561,18 +567,28 @@ function NoMapInPlay({ campaign, onShow, onPrepare }: { campaign: StudioCampaign
 }
 
 /** Handouts one tap from the table: show or hide each without leaving Play. */
-function ReadyToReveal({ handouts, onReveal }: { handouts: Handout[]; onReveal: (id: string, revealed: boolean) => void }) {
+export function ReadyToReveal({
+  handouts,
+  onReveal,
+  hint = "Write handouts in Prepare; they wait here to be shown.",
+  hiddenLabel = "Only you",
+}: {
+  handouts: Handout[];
+  onReveal: (id: string, revealed: boolean) => void;
+  hint?: string;
+  hiddenLabel?: string;
+}) {
   return (
     <section className="section" aria-label="Ready to reveal">
       <h2>Handouts</h2>
-      {handouts.length === 0 && <p className="muted small">Write handouts in Prepare; they wait here to be shown.</p>}
+      {handouts.length === 0 && <p className="muted small">{hint}</p>}
       <ul className="rows">
         {handouts.map((h) => (
           <li key={h.id} className="resource spread">
             <span>
               {h.title}
               <br />
-              <span className="muted small">{h.revealed ? "Shown to the party" : "Only you"}</span>
+              <span className="muted small">{h.revealed ? "Shown to the party" : hiddenLabel}</span>
             </span>
             <button className={h.revealed ? "btn btn-quiet" : "btn"} aria-label={`${h.revealed ? "Hide" : "Show"} ${h.title}`} onClick={() => onReveal(h.id, !h.revealed)}>
               {h.revealed ? "Hide" : "Show"}
@@ -723,7 +739,8 @@ function LanInvite({
   );
 }
 
-function MemberCard({ member, here, onEffect, onRemove }: { member: Member; here: boolean; onEffect: (e: Effect) => boolean; onRemove: () => void }) {
+/** A party member's card. Without `onRemove` (a co-DM's view) there is no way to remove them. */
+export function MemberCard({ member, here, onEffect, onRemove }: { member: Member; here: boolean; onEffect: (e: Effect) => boolean; onRemove?: () => void }) {
   const [amount, setAmount] = useState("");
   const n = Number.parseInt(amount, 10);
   const valid = Number.isInteger(n) && n > 0 && n <= 999;
@@ -828,6 +845,7 @@ function MemberCard({ member, here, onEffect, onRemove }: { member: Member; here
           </details>
         </>
       )}
+      {onRemove && (
       <div style={{ marginTop: 8 }}>
         {confirm ? (
           <span className="row">
@@ -844,11 +862,18 @@ function MemberCard({ member, here, onEffect, onRemove }: { member: Member; here
           </button>
         )}
       </div>
+      )}
     </article>
   );
 }
 
-function DmDice({ onRoll }: { onRoll: (r: Omit<SharedRoll, "id" | "at">) => void }) {
+export function DmDice({
+  onRoll,
+  secretNote = "Secret rolls stay on this device. Players and the table display never receive them.",
+}: {
+  onRoll: (r: Omit<SharedRoll, "id" | "at">) => void;
+  secretNote?: string;
+}) {
   const [label, setLabel] = useState("");
   const [expression, setExpression] = useState("1d20");
   let problem: string | null = null;
@@ -884,12 +909,12 @@ function DmDice({ onRoll }: { onRoll: (r: Omit<SharedRoll, "id" | "at">) => void
           Roll in secret
         </button>
       </div>
-      <p className="muted small">Secret rolls stay on this device. Players and the table display never receive them.</p>
+      <p className="muted small">{secretNote}</p>
     </section>
   );
 }
 
-function RollLog({ rolls }: { rolls: SharedRoll[] }) {
+export function RollLog({ rolls, secretLabel = "Only you" }: { rolls: SharedRoll[]; secretLabel?: string }) {
   return (
     <section className="section">
       <h2>Rolls</h2>
@@ -900,7 +925,7 @@ function RollLog({ rolls }: { rolls: SharedRoll[] }) {
             <span className={`t ${r.flag ?? ""}`}>{r.total}</span>
             <span className="grow">
               {r.characterName === "DM" ? "DM" : `${r.characterName} (${r.by})`}: {r.label}
-              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>Only you</span>}
+              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>{secretLabel}</span>}
               <br />
               <span className="breakdown small">{r.breakdown}</span>
             </span>
@@ -1056,7 +1081,7 @@ function Handouts({
   );
 }
 
-function CombatPanel({
+export function CombatPanel({
   combat,
   canStart,
   canPlace,
@@ -1254,6 +1279,117 @@ function CombatPanel({
           </button>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * Inviting a co-DM (ADR 0009): someone who helps run the game from their own computer. Their link is separate from
+ * the players' one; ending access stops it at once and drops every co-DM.
+ */
+function CoDmInvite({
+  campaign,
+  url,
+  here,
+  offline,
+  onInvite,
+  onEnd,
+  onName,
+}: {
+  campaign: StudioCampaign;
+  url: string | null;
+  here: string[];
+  offline: boolean;
+  onInvite: () => void;
+  onEnd: () => void;
+  onName: (name: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [name, setName] = useState(campaign.dmName ?? "");
+  const coDms = Object.values(campaign.coDms ?? {}).sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
+  return (
+    <section className="section panel" aria-label="Co-DM">
+      <h2>Co-DM</h2>
+      <p className="muted small" style={{ marginTop: 4 }}>
+        A co-DM helps run the game from their own computer: the fight, the map in play, handouts and secret rolls. They see everything you see, secrets included. Preparing, deleting, backups and invites stay with you.
+      </p>
+      {coDms.length > 0 && (
+        <ul className="rows" aria-label="Co-DMs">
+          {coDms.map((d) => (
+            <li key={d.userId} className="resource spread">
+              <strong>{d.name}</strong>
+              <span className={here.includes(d.userId) ? "presence here" : "presence"}>{here.includes(d.userId) ? "Here" : "Away"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!campaign.coDmInvite ? (
+        <button className="btn" onClick={onInvite}>
+          Invite a co-DM
+        </button>
+      ) : (
+        <>
+          <form
+            className="row"
+            style={{ alignItems: "end" }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              onName(name);
+            }}
+          >
+            <label className="field" style={{ flex: 1, minWidth: 180, maxWidth: 360 }}>
+              <span>Your name, as co-DMs see it</span>
+              <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={() => name !== (campaign.dmName ?? "") && onName(name)} placeholder={DEFAULT_DM_NAME} />
+            </label>
+          </form>
+          {url ? (
+            <div className="invite">
+              <QrCode text={url} label="QR code of the co-DM link" />
+              <div className="stack" style={{ minWidth: 0, flex: 1 }}>
+                <input className="input" readOnly value={url} aria-label="Co-DM link" onFocus={(e) => e.currentTarget.select()} />
+                <div className="row">
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      navigator.clipboard?.writeText(url).then(
+                        () => setCopied(true),
+                        () => setCopied(false),
+                      )
+                    }
+                  >
+                    {copied ? "Copied" : "Copy co-DM link"}
+                  </button>
+                  {confirmEnd ? (
+                    <>
+                      <button
+                        className="btn btn-danger"
+                        onClick={() => {
+                          setConfirmEnd(false);
+                          setCopied(false);
+                          onEnd();
+                        }}
+                      >
+                        End co-DM access now
+                      </button>
+                      <button className="btn" onClick={() => setConfirmEnd(false)}>
+                        Keep it
+                      </button>
+                    </>
+                  ) : (
+                    <button className="btn btn-quiet" onClick={() => setConfirmEnd(true)}>
+                      End co-DM access
+                    </button>
+                  )}
+                </div>
+                <p className="muted small">The co-DM opens this in a browser on a computer, with your studio open here. It's not for players: anyone with it sees your secrets.</p>
+              </div>
+            </div>
+          ) : (
+            <p className="muted">{offline ? "The co-DM link appears when this computer is back online. Co-DMs need the internet; there's no local-network way yet." : "Preparing the co-DM link…"}</p>
+          )}
+        </>
+      )}
     </section>
   );
 }

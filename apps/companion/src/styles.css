@@ -2242,6 +2242,21 @@ html:has(.tabbar.rail) {
 .studio-players {
   white-space: nowrap;
 }
+/* A co-DM's studio says whose game it is (ADR 0009): the campaign, and under it who hosts it. */
+.studio-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.studio-title .studio-name {
+  max-width: 100%;
+  line-height: 1.2;
+}
+.studio-role {
+  color: var(--bone-dim);
+  font-size: var(--t-sm);
+}
 .studio-notice {
   margin: 8px 12px 0;
 }

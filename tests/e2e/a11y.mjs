@@ -777,6 +777,33 @@ try {
     },
   });
   await dm.keyboard.press("Escape");
+  // A co-DM (ADR 0009): the DM's invite under Players, the co-DM's join screen and their Play view.
+  console.log("Co-DM");
+  {
+    await dmTo(dm, "players");
+    const coDmBox = dm.getByRole("region", { name: "Co-DM" });
+    await coDmBox.getByRole("button", { name: "Invite a co-DM" }).click();
+    await coDmBox.getByLabel("Your name, as co-DMs see it").fill("Morgan");
+    await coDmBox.getByLabel("Your name, as co-DMs see it").press("Enter");
+    const coDmField = coDmBox.getByRole("textbox", { name: "Co-DM link" });
+    await coDmField.waitFor();
+    const coDm = await device("Co-DM", DESKTOP);
+    await coDm.goto(await coDmField.inputValue());
+    await coDm.getByLabel("Your name").waitFor();
+    await audit(coDm, "co-dm-join");
+    await coDm.getByLabel("Your name").fill("Sam");
+    await coDm.getByRole("button", { name: "Join as co-DM" }).click();
+    await eventually(async () => /Goblin Boss/.test(await coDm.getByRole("list", { name: "Initiative order" }).innerText()), "the co-DM sees the fight");
+    await eventually(async () => coDm.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.naturalWidth > 0)), "and the map");
+    await audit(coDm, "co-dm-play");
+    await eventually(async () => /Sam\s*Here/.test(await coDmBox.innerText()), "the DM sees the co-DM");
+    await audit(dm, "prepare-players-co-dm");
+    await coDmBox.getByRole("button", { name: "End co-DM access" }).click();
+    await coDmBox.getByRole("button", { name: "End co-DM access now" }).click();
+    await coDm.getByRole("heading", { name: /no longer co-DM/ }).waitFor();
+    await coDm.context().close();
+    await dmTo(dm, "play");
+  }
   // Copying a picture for the table and a sound: the picker shows each kind once the campaign has them.
   await dm.getByRole("region", { name: "Table display" }).getByLabel("Picture for the table display").setInputFiles(join(FIXTURES, "docks.png"));
   await dm.getByRole("region", { name: "Table display" }).getByRole("button", { name: "Show docks on the display" }).waitFor();

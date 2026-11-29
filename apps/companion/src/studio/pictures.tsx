@@ -3,20 +3,29 @@
  * what they belong to is shown.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { scaleHandoutImage } from "../lib/mapImages";
 import { deleteImage, loadImage, saveImage } from "./store";
 
-/** A picture kept on this device. */
+/**
+ * Where pictures come from: this device's store, or (for a co-DM, ADR 0009) the pictures the DM's host has sent,
+ * by image id.
+ */
+export const PictureSource = createContext<Record<string, string> | null>(null);
+
+/** A picture kept on this device, or sent by the DM's host to a co-DM. */
 export function StoredImage({ id, alt }: { id: string; alt: string }) {
-  const [src, setSrc] = useState<string | null>(null);
+  const sent = useContext(PictureSource);
+  const [stored, setSrc] = useState<string | null>(null);
+  const src = sent ? (sent[id] ?? null) : stored;
   useEffect(() => {
+    if (sent) return;
     let live = true;
     loadImage(id).then((d) => live && setSrc(d ?? null), () => live && setSrc(null));
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, sent]);
   return src ? <img className="handout-image" src={src} alt={alt} /> : null;
 }
 

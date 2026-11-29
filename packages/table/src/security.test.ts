@@ -20,6 +20,11 @@ import {
   createCampaign,
   displayView,
   handlePlayerMessage,
+  handleCoDmMessage,
+  coDmAudience,
+  coDmView,
+  inviteCoDm,
+  revokeCoDm,
   parsePlayerMessage,
   placePin,
   playerView,
@@ -191,5 +196,74 @@ describe("a whole campaign's secrets", () => {
     expect(alice).not.toContain(art.imageId);
     expect(display).toContain(art.imageId);
     expect(display!.replaceAll("SECRET art", "")).not.toContain("SECRET");
+  });
+});
+
+/**
+ * Co-DMs (ADR 0009) get the DM audience, so the door to it is checked as hard as the secrets behind it: only the
+ * co-DM key opens it, players' devices can't talk their way in, and ending access takes effect at once.
+ */
+describe("the co-DM door", () => {
+  const withCoDm = () => {
+    let c = inviteCoDm(everySecret(), "SECRET-codm-room", "SECRET-codm-key");
+    c = handleCoDmMessage(c, "sam", { t: "codm-hello", v, invite: "SECRET-codm-key", name: "Sam" }, { content, newId, connected: new Set() }).campaign;
+    return c;
+  };
+  const coDm = (c: HostCampaign, from: string, raw: unknown) => handleCoDmMessage(c, from, raw, { content, newId, connected: new Set(["alice", "bob"]) });
+  const forged = [
+    { c: "next-turn" },
+    { c: "combatant", id: "SECRET-combatant", hidden: false },
+    { c: "handout", id: "SECRET-handout", revealed: true },
+    { c: "reveal", mapId: "docks", cells: [{ x: 9, y: 4 }], revealed: true },
+    { c: "move", mapId: "docks", tokenId: "wren", x: 4, y: 4 },
+    { c: "effect", userId: "bob", effect: { kind: "damage", amount: 10 } },
+  ];
+
+  it("ignores a player forging co-DM commands, on either link", () => {
+    const c = withCoDm();
+    for (const command of forged) {
+      // On the players' link the message isn't even a message.
+      const asPlayer = handlePlayerMessage(c, "alice", { t: "codm", v, commandId: "f1", command }, content, newId);
+      expect(asPlayer).toEqual({ campaign: c, replies: [], changed: false });
+      // Sent on the co-DM link by a player's device that never said hello with the co-DM key: nothing.
+      const onCoDmLink = coDm(c, "alice", { t: "codm", v, commandId: "f2", command });
+      expect(onCoDmLink).toEqual({ campaign: c, replies: [], changed: false });
+    }
+  });
+
+  it("doesn't open for the players' key, a guessed key, or a hello on the players' link", () => {
+    const c = withCoDm();
+    for (const invite of ["k", "guess", ""]) {
+      const r = coDm(c, "alice", { t: "codm-hello", v, invite, name: "Alice" });
+      expect(r.campaign.coDms?.alice).toBeUndefined();
+      expect(JSON.stringify(r.replies)).not.toContain("SECRET");
+      expect(JSON.stringify(r.replies)).not.toContain("Sunken Bell");
+      expect(coDmView(r.campaign, "alice", new Set())).toBeNull();
+    }
+    const hello = handlePlayerMessage(c, "alice", { t: "codm-hello", v, invite: "SECRET-codm-key", name: "Alice" }, content, newId);
+    expect(hello.changed).toBe(false);
+    expect(hello.campaign.coDms?.alice).toBeUndefined();
+  });
+
+  it("never lets the co-DM key or room reach players, the display or a co-DM", () => {
+    const c = withCoDm();
+    for (const text of [...wire(c), JSON.stringify(coDmView(c, "sam", new Set(["alice"])))]) {
+      expect(text).not.toContain("SECRET-codm");
+    }
+    // The co-DM sees the DM's secrets, so the view is real.
+    expect(JSON.stringify(coDmView(c, "sam", new Set()))).toContain("SECRET villain's plan");
+  });
+
+  it("gives a revoked co-DM nothing new and takes none of their commands", () => {
+    const before = withCoDm();
+    const c = revokeCoDm(before);
+    expect(coDmAudience(c, ["sam"])).toEqual([]);
+    expect(coDmView(c, "sam", new Set())).toBeNull();
+    for (const command of forged) expect(coDm(c, "sam", { t: "codm", v, commandId: "late", command })).toEqual({ campaign: c, replies: [], changed: false });
+    // Saying hello again with the old key is refused, and a new invite doesn't revive it.
+    expect(coDm(c, "sam", { t: "codm-hello", v, invite: "SECRET-codm-key", name: "Sam" }).replies[0]!.msg.t).toBe("denied");
+    const again = inviteCoDm(c, "room-2", "key-2");
+    expect(coDm(again, "sam", { t: "codm-hello", v, invite: "SECRET-codm-key", name: "Sam" }).campaign.coDms).toEqual({});
+    expect(coDmAudience(again, ["sam"])).toEqual([]);
   });
 });

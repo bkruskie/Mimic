@@ -16,6 +16,10 @@ export function JoinScreen({ code: initial }: { code: string | null }) {
   if (code) {
     try {
       invite = decodeInvite(code);
+      if (invite.role === "co-dm") {
+        invite = null;
+        problem = "This is a co-DM link, for helping the DM run the game. Open it on a computer: it opens the DM's studio, not a character sheet.";
+      }
     } catch (e) {
       problem = e instanceof InviteError ? e.message : "That invite link can't be read.";
     }

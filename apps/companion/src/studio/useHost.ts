@@ -6,6 +6,10 @@ import { newId, srdContent as content } from "@mimicbox/ruleset-dnd5e";
 import {
   logChanges,
   shownArt,
+  campaignImageIds,
+  coDmAudience,
+  coDmView,
+  handleCoDmMessage,
   PROTOCOL_VERSION,
   activeMap,
   displayChannelName,
@@ -64,6 +68,12 @@ export function useHost(initial: StudioCampaign) {
   const covered = useRef(new Map<string, string>());
   const sent = useRef(new Map<string, Set<string>>());
   const tileQueue = useRef<Promise<void>>(Promise.resolve());
+
+  // Co-DMs (ADR 0009): their own link on their own room, who is connected on it, and this device's identity there.
+  const coDmLink = useRef<TableLink | null>(null);
+  const coDmConnected = useRef(new Set<string>());
+  const [coDmHere, setCoDmHere] = useState<string[]>([]);
+  const [coDmHostId, setCoDmHostId] = useState<string | null>(null);
 
   // Players on the DM's network without internet (ADR 0006), by their local device id.
   const lanPeers = useRef(new Map<string, LanPeer>());
@@ -150,7 +160,53 @@ export function useHost(initial: StudioCampaign) {
     }
     display.current?.postMessage(displayView(c, now, content));
     syncTiles();
-  }, [syncTiles]);
+    syncCoDms();
+  }, [syncTiles]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Co-DMs get the DM audience: the whole campaign (without keys), every picture the campaign uses and the map in
+   * play's own tiles, uncovered, as the DM sees them. Only co-DMs who still have access are sent anything.
+   */
+  const coDmQueue = useRef<Promise<void>>(Promise.resolve());
+  const syncCoDms = useCallback(() => {
+    const l = coDmLink.current;
+    const c = ref.current;
+    const audience = coDmAudience(c, coDmConnected.current);
+    if (!l || !audience.length) return;
+    for (const id of audience) {
+      const view = coDmView(c, id, connectedRef.current);
+      if (view) l.send({ t: "codm-state", v: PROTOCOL_VERSION, view }, id);
+    }
+    coDmQueue.current = coDmQueue.current.then(async () => {
+      const cur = ref.current;
+      const who = () => coDmAudience(ref.current, coDmConnected.current);
+      for (const imageId of campaignImageIds(cur)) {
+        const waiting = who().filter((a) => !sent.current.get(`codm:${a}`)?.has(`image:${imageId}`));
+        if (!waiting.length) continue;
+        const data = await loadImage(imageId);
+        if (!data) continue;
+        for (const a of waiting) {
+          coDmLink.current?.send({ t: "image", v: PROTOCOL_VERSION, id: imageId, data }, a);
+          if (!sent.current.has(`codm:${a}`)) sent.current.set(`codm:${a}`, new Set());
+          sent.current.get(`codm:${a}`)!.add(`image:${imageId}`);
+        }
+      }
+      const map = activeMap(cur);
+      if (!map) return;
+      if (!originals.current.has(map.id)) originals.current.set(map.id, await loadTiles(map.id));
+      for (const [at, data] of originals.current.get(map.id)!) {
+        const key = `tile:${map.id}:${at}`;
+        const waiting = who().filter((a) => !sent.current.get(`codm:${a}`)?.has(key));
+        if (!waiting.length) continue;
+        const [tx, ty] = at.split(":").map(Number);
+        for (const a of waiting) {
+          coDmLink.current?.send({ t: "tile", v: PROTOCOL_VERSION, mapId: map.id, tx, ty, version: "dm", data }, a);
+          if (!sent.current.has(`codm:${a}`)) sent.current.set(`codm:${a}`, new Set());
+          sent.current.get(`codm:${a}`)!.add(key);
+        }
+      }
+    }).catch(() => undefined);
+  }, []);
 
   /** Every change to the campaign goes through here: kept in a ref for message handlers, saved shortly after. */
   const setCampaign = useCallback(
@@ -197,6 +253,67 @@ export function useHost(initial: StudioCampaign) {
     },
     [sendTo, setCampaign],
   );
+
+  /** A message on the co-DM link: only co-DMs with the current key are listened to (handleCoDmMessage). */
+  const receivedFromCoDm = useCallback(
+    (raw: unknown, from: string) => {
+      const result = handleCoDmMessage(ref.current, from, raw, { content, newId, connected: connectedRef.current });
+      for (const r of result.replies) {
+        if (r.to === from) coDmLink.current?.send(r.msg, from);
+        else sendTo(r.msg, r.to);
+      }
+      if (result.campaign !== ref.current) setCampaign({ ...ref.current, ...result.campaign }, result.changed);
+    },
+    [sendTo, setCampaign],
+  );
+
+  // The co-DM link, open while there is a co-DM invite and this computer is online. A new invite or ending access
+  // changes the key: the old link closes, and co-DMs on it are told their access has ended.
+  useEffect(() => {
+    const invite = campaign.coDmInvite;
+    if (!invite || !online) return;
+    let cancelled = false;
+    void (async () => {
+      let l: TableLink;
+      try {
+        l = await openLink({ room: invite.room, key: invite.key, relays: ref.current.relays });
+      } catch {
+        return;
+      }
+      if (cancelled) return void l.leave();
+      coDmLink.current = l;
+      setCoDmHostId(await l.self());
+      const changed = () => setCoDmHere([...coDmConnected.current]);
+      l.onJoin((id) => {
+        coDmConnected.current.add(id);
+        sent.current.delete(`codm:${id}`);
+        changed();
+      });
+      l.onLeave((id) => {
+        coDmConnected.current.delete(id);
+        sent.current.delete(`codm:${id}`);
+        changed();
+      });
+      l.onMessage((raw, from) => {
+        if (coDmLink.current === l) receivedFromCoDm(raw, from);
+      });
+    })();
+    return () => {
+      cancelled = true;
+      const l = coDmLink.current;
+      coDmLink.current = null;
+      for (const id of coDmConnected.current) sent.current.delete(`codm:${id}`);
+      if (l) {
+        const denied = { t: "denied", v: PROTOCOL_VERSION, reason: "The DM has ended your co-DM access. Ask them for a new co-DM link to help again." };
+        for (const id of coDmConnected.current) l.send(denied, id);
+        // Let the message go before the link closes. Nothing else is sent on it: it is no longer the co-DM link.
+        window.setTimeout(() => void l.leave(), 1500);
+      }
+      coDmConnected.current = new Set();
+      setCoDmHere([]);
+      setCoDmHostId(null);
+    };
+  }, [campaign.coDmInvite?.room, campaign.coDmInvite?.key, online]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Adds a player on this network without internet: returns the code to show them, and a way to finish with
@@ -349,5 +466,11 @@ export function useHost(initial: StudioCampaign) {
 
   const remoteSound = { on: sendSound, set: setSendSound, listeners };
 
-  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer, remoteSound };
+  const coDmUrl = coDmHostId && campaign.coDmInvite && status !== "offline"
+    ? `${new URL("studio.html", location.href).href}#/co-dm/${encodeInvite({ room: campaign.coDmInvite.room, key: campaign.coDmInvite.key, host: coDmHostId, campaign: campaign.name, relays: campaign.relays, role: "co-dm" })}`
+    : null;
+  // Co-DMs connected now who still have access.
+  const coDmsHere = coDmAudience(campaign, coDmHere);
+
+  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer, remoteSound, coDmUrl, coDmsHere };
 }
