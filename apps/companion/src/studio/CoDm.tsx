@@ -203,6 +203,8 @@ function CoDmTable({ invite, name }: { invite: Invite; name: string }) {
         combat={game.combat ?? null}
         canStart={members.some((m) => m.character)}
         canPlace={Boolean(map)}
+        // The DM's own creatures this campaign already keeps; adding one from the library is the DM's.
+        creatures={game.creatures ?? []}
         onStart={() => send({ c: "start-combat" })}
         onEnd={() => send({ c: "end-combat" })}
         onNext={() => send({ c: "next-turn" })}
