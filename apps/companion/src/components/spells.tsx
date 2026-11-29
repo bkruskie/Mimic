@@ -89,7 +89,7 @@ export function SpellChooser({
           <input className="input" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
       )}
-      <div>
+      <div className="spell-list">
         {list.map((s) => {
           const on = selected.includes(s.id) || locked.includes(s.id);
           const elsewhere = !selected.includes(s.id) && known.includes(s.id);

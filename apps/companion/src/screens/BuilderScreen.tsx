@@ -1,10 +1,12 @@
-import { roll } from "@mimicbox/dice";
+import { formatModifier, roll } from "@mimicbox/dice";
 import {
   ABILITIES,
   ABILITY_NAMES,
   FIGHTING_STYLE_LEVEL,
   POINT_BUY_BUDGET,
   POINT_BUY_COST,
+  SKILLS,
+  SKILL_IDS,
   SPELLCASTING_ABILITY,
   STANDARD_ARRAY,
   createCharacter,
@@ -17,6 +19,7 @@ import {
   type Ability,
   type AbilityScores,
   type Character,
+  type DerivedSheet,
 } from "@mimicbox/ruleset-dnd5e";
 import { useEffect, useMemo, useState } from "react";
 import { go } from "../App";
@@ -95,7 +98,8 @@ export function BuilderScreen() {
   }
 
   return (
-    <main className="screen">
+    <main className="screen builder">
+      <div className="builder-main">
       <div className="row" style={{ marginBottom: 8 }}>
         <button className="btn btn-quiet" onClick={() => go({ name: "vault" })}>
           <BackIcon width={18} height={18} style={{ verticalAlign: "-3px" }} /> Vault
@@ -194,6 +198,10 @@ export function BuilderScreen() {
         </>
       )}
       {step === "details" && <DetailsStep character={draft} update={update} />}
+      </div>
+
+      {/* Wide screens: the character so far stays beside every step. Phones have no room and keep one column. */}
+      <BuilderSummary character={draft} sheet={sheet} picked={picked} />
 
       <div className="builder-footer">
         <div className="inner">
@@ -381,7 +389,7 @@ function EquipmentStep({ character, value, onChange }: { character: Character; v
   const describe = (o: { items: { name: string; quantity: number }[]; gp: number }) =>
     [...o.items.map((i) => (i.quantity > 1 ? `${i.quantity} ${i.name}` : i.name)), o.gp ? `${o.gp} GP` : null].filter(Boolean).join(", ");
   return (
-    <>
+    <div className="builder-pair">
       <section className="section">
         <h3>{cls.name} equipment</h3>
         <div className="stack" style={{ marginTop: 8 }}>
@@ -404,7 +412,7 @@ function EquipmentStep({ character, value, onChange }: { character: Character; v
           ))}
         </div>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -449,5 +457,63 @@ function DetailsStep({ character, update }: { character: Character; update: (fn:
         )}
       </div>
     </section>
+  );
+}
+
+/** The character so far, beside the steps on wide screens: only what has been chosen, worked out as on the sheet. */
+function BuilderSummary({ character, sheet, picked }: { character: Character; sheet: DerivedSheet; picked: { class: boolean; species: boolean; background: boolean } }) {
+  const origin = [picked.class && sheet.classSummary, picked.species && sheet.speciesName, picked.background && sheet.backgroundName].filter(Boolean).join(", ");
+  const skills = SKILL_IDS.filter((id) => sheet.skills[id].proficiency === "proficient" || sheet.skills[id].proficiency === "expertise").map((id) => SKILLS[id].name);
+  const open = sheet.pending.filter((p) => p.kind !== "prepared");
+  return (
+    <aside className="builder-summary panel" aria-label="Your character so far">
+      <div className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+        <Portrait name={character.name || "?"} src={character.portrait} />
+        <div style={{ minWidth: 0 }}>
+          <h2>{character.name.trim() || "Your character"}</h2>
+          <p className="muted small" style={{ margin: 0 }}>{origin || "Choose a class to begin."}</p>
+        </div>
+      </div>
+      {picked.class && (
+        <>
+          <dl className="summary-vitals">
+            <div>
+              <dt>HP</dt>
+              <dd>{sheet.hp.max.value}</dd>
+            </div>
+            <div>
+              <dt>AC</dt>
+              <dd>{sheet.ac.value}</dd>
+            </div>
+            <div>
+              <dt>Init</dt>
+              <dd>{formatModifier(sheet.initiative.value)}</dd>
+            </div>
+            <div>
+              <dt>Speed</dt>
+              <dd>{sheet.speed.value}</dd>
+            </div>
+          </dl>
+          <dl className="summary-abilities">
+            {ABILITIES.map((a) => (
+              <div key={a}>
+                <dt>{ABILITY_NAMES[a]}</dt>
+                <dd>
+                  {sheet.abilities[a].score.value} <span className="muted">({formatModifier(sheet.abilities[a].mod)})</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="small" style={{ margin: "10px 0 0" }}>
+            <span className="muted">Skills: </span>
+            {skills.length ? skills.join(", ") : "none yet"}
+          </p>
+          <p className="small" style={{ margin: "6px 0 0" }}>
+            <span className="muted">Open choices: </span>
+            {open.length === 0 ? "none" : open.length}
+          </p>
+        </>
+      )}
+    </aside>
   );
 }

@@ -297,9 +297,25 @@ export function JournalDrawer({ onClose }: { onClose: () => void }) {
  * The DM's sound, from the player's side: shown only while the DM sends it. Nothing plays until the player taps,
  * which is also what browsers ask for before a page may play sound. The choice and volume stay on this device.
  */
-export function DmSoundControl() {
+/**
+ * The DM's sound for a remote player: tap to hear, then mute and volume. `compact` is the one-word version for the
+ * table bar on a phone held sideways, where the full control sits in the folded panel.
+ */
+export function DmSoundControl({ compact = false }: { compact?: boolean }) {
   const { dmSound } = useTable();
   if (!dmSound.live) return null;
+  if (compact)
+    return dmSound.hearing ? (
+      <button className="chip" aria-label="Mute: mute the DM's sound" onClick={dmSound.mute}>
+        <SpeakerOffIcon width={18} height={18} aria-hidden="true" />
+        Mute
+      </button>
+    ) : (
+      <button className="chip chip-sound" aria-label="Sound: tap to hear the DM's sound" onClick={dmSound.hear}>
+        <SpeakerIcon width={18} height={18} aria-hidden="true" />
+        Sound
+      </button>
+    );
   return (
     <div className="dm-sound" role="group" aria-label="The DM's sound">
       {dmSound.hearing ? (

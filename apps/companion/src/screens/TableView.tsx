@@ -1,11 +1,12 @@
 /**
  * The table, from a player's seat: the map as large as the screen allows, with the game around it (docs/design.md).
  * A phone in portrait shows the map between a one-line status bar and the sheet's tabs; party and journal open as
- * drawers. Anything wider (a phone on its side, a tablet, a laptop) shows the map beside a side panel the player
- * can resize or fold away, and the layout is remembered on this device.
+ * drawers. Anything wider (a tablet, a laptop) shows the map beside a side panel the player can resize or fold
+ * away, and the layout is remembered on this device. A phone on its side gives the map the whole screen under a
+ * one-line bar; the same panel slides in over the map from the right and starts folded away.
  */
 import type { Character, DerivedSheet } from "@mimicbox/ruleset-dnd5e";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { MapView } from "../components/MapView";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 
@@ -21,6 +22,7 @@ export function TableView({
   character,
   sheet,
   wide,
+  overlay = false,
   onSheet,
   onHp,
   onParty,
@@ -31,6 +33,8 @@ export function TableView({
   sheet: DerivedSheet;
   /** Map and side panel side by side; otherwise the phone layout. */
   wide: boolean;
+  /** A phone on its side: the side panel slides in over the map instead of taking width from it. */
+  overlay?: boolean;
   /** Back to the sheet: shown when there are no sheet tabs below (wide screens). */
   onSheet: (() => void) | null;
   onHp: () => void;
@@ -40,7 +44,10 @@ export function TableView({
 }) {
   const table = useTable();
   const [tool, setTool] = useState<"view" | "measure">("view");
-  const [layout, setLayout] = usePanelLayout("mimicbox:table-layout", PANEL_TABS, { open: true, width: 320, tab: "party" });
+  const beside = usePanelLayout("mimicbox:table-layout", PANEL_TABS, { open: true, width: 320, tab: "party" });
+  // Over the map, the panel is remembered on its own and starts folded, so the map comes first.
+  const over = usePanelLayout("mimicbox:table-layout-sideways", PANEL_TABS, { open: false, width: 300, tab: "party" });
+  const [layout, setLayout] = overlay ? over : beside;
   const hasJournal = table.world.length > 0;
   const tab = layout.tab === "journal" && hasJournal ? "journal" : "party";
   const campaign = table.invite?.campaign ?? "the game";
@@ -57,7 +64,7 @@ export function TableView({
   );
 
   return (
-    <div className={`table-view ${wide ? "wide" : ""}`}>
+    <div className={`table-view ${wide ? "wide" : ""} ${overlay ? "sideways" : ""}`}>
       <header className="table-bar">
         {onSheet && (
           <button className="btn btn-quiet table-bar-btn" onClick={onSheet}>
@@ -65,7 +72,7 @@ export function TableView({
             Sheet
           </button>
         )}
-        <h1 className={wide ? "table-bar-name" : "visually-hidden"}>{character.name}</h1>
+        <h1 className={wide && !overlay ? "table-bar-name" : "visually-hidden"}>{character.name}</h1>
         <button className="table-hp" onClick={onHp}>
           <span className="table-hp-bar" aria-hidden="true">
             <span style={{ width: `${hp.max.value ? Math.max(0, Math.min(100, (hp.current / hp.max.value) * 100)) : 0}%` }} />
@@ -77,7 +84,10 @@ export function TableView({
         <span className="table-bar-stat">AC {sheet.ac.value}</span>
         {wide && tools}
         <span className="table-bar-gap" />
-        {wide && <DmSoundControl />}
+        {/* On its side the bar keeps a one-word sound button, so the offer to hear the DM's sound is never hidden in the
+            folded panel; the full control (with volume) is in the panel. */}
+        {wide && !overlay && <DmSoundControl />}
+        {overlay && <DmSoundControl compact />}
         {!wide && hasJournal && (
           <button className="chip" onClick={onJournal}>
             Journal
@@ -93,7 +103,9 @@ export function TableView({
       </header>
 
       <main className="table-body">
-        <div className="table-map">
+        {/* On its side an open panel covers part of the map: the map rests until the panel folds away, so focus
+            never lands on a token or button hidden under the panel, and a tap on the uncovered strip folds it. */}
+        <div className="table-map" inert={overlay && layout.open}>
           {table.combat && <CombatBanner sheet={sheet} onRollInitiative={onRollInitiative} onOpen={wide ? () => setLayout((l) => ({ ...l, open: true, tab: "party" })) : onParty} />}
           {table.map ? (
             <>
@@ -127,8 +139,11 @@ export function TableView({
           )}
         </div>
 
+        {overlay && layout.open && <div className="table-slide-scrim" onClick={() => setLayout((l) => ({ ...l, open: false }))} />}
         {wide && layout.open && (
+          <SlideOver overlay={overlay}>
           <SidePanel width={layout.width} onWidth={(width) => setLayout((l) => ({ ...l, width }))} label="Side panel">
+            {overlay && <DmSoundControl />}
             {hasJournal && (
               <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
                 <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
@@ -142,8 +157,14 @@ export function TableView({
             <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>
             {tab === "journal" ? <JournalPanel /> : <PartyPanel />}
           </SidePanel>
+          </SlideOver>
         )}
       </main>
     </div>
   );
+}
+
+/** On a phone on its side, the side panel and its resize bar sit over the map's right-hand edge. */
+function SlideOver({ overlay, children }: { overlay: boolean; children: ReactNode }) {
+  return overlay ? <div className="table-slide">{children}</div> : <>{children}</>;
 }

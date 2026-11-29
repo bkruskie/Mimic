@@ -305,7 +305,9 @@ function LevelUpDrawer({ character, onClose, onConfirm }: { character: Character
   const valid = mode === "average" || (rollValue >= 1 && rollValue <= cls.hitDie);
   const others = content.classes.filter((c) => !character.build.classes.some((e) => e.id === c.id));
   return (
-    <Drawer title={`Level ${total + 1}`} onClose={onClose}>
+    <Drawer title={`Level ${total + 1}`} onClose={onClose} wide>
+      <div className="levelup">
+      <div className="levelup-class">
       <h3>Class</h3>
       <div className="row" role="group" aria-label="Class to level" style={{ marginTop: 8 }}>
         {character.build.classes.map((e) => (
@@ -338,7 +340,9 @@ function LevelUpDrawer({ character, onClose, onConfirm }: { character: Character
           })}
         </div>
       )}
-      <p style={{ marginTop: 12 }}>
+      </div>
+      <div className="levelup-gain">
+      <p className="levelup-brings">
         {cls.name} level {next}: {row.features.length ? row.features.join(", ") : "no new class features"}.
       </p>
       <h3>Hit points</h3>
@@ -362,6 +366,8 @@ function LevelUpDrawer({ character, onClose, onConfirm }: { character: Character
       <button className="btn btn-primary" disabled={!valid || (adding && !others.some((c) => c.id === classId))} onClick={() => onConfirm(classId, mode === "roll" ? rollValue : null)}>
         Reach level {total + 1}
       </button>
+      </div>
+      </div>
     </Drawer>
   );
 }
