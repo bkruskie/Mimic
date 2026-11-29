@@ -1302,6 +1302,88 @@ try {
   await shot(cabin.page, "dm-lan-party");
   check(contacted.length === 0, `Dana's phone contacted no relay or server${contacted.length ? `: ${contacted.join(", ")}` : ""}`);
 
+  // ----- A co-DM joins on the DM's network: the same codes, their own kind, the co-DM key (ADR 0006, ADR 0009) -----
+  {
+    const ricky = await device("Ricky", { width: 1366, height: 900 });
+    await ricky.page.goto(`${base}studio.html`);
+    await ricky.page.evaluate(() => navigator.serviceWorker.ready);
+    await ricky.page.reload();
+    const rickyContacted = [];
+    ricky.page.on("websocket", (ws) => rickyContacted.push(ws.url()));
+    ricky.page.on("request", (r) => !r.url().startsWith(base) && !r.url().startsWith("data:") && rickyContacted.push(r.url()));
+    await dmTo(cabin.page, "players");
+    const cabinCoDm = cabin.page.getByRole("region", { name: "Co-DM" });
+    await cabinCoDm.getByRole("button", { name: "Invite a co-DM" }).click();
+    // A player's local code never makes anyone co-DM.
+    await cabin.page.getByRole("button", { name: "Add a player without internet" }).click();
+    const playerCode = await cabin.page.getByRole("textbox", { name: "Code for the player" }).inputValue();
+    await cabin.page.getByRole("group", { name: "Add a player without internet" }).getByRole("button", { name: "Cancel" }).click();
+    await ricky.page.getByRole("button", { name: "Help run a game on the DM's network" }).click();
+    const rickyJoin = ricky.page.getByRole("region", { name: "Help run a game on the DM's network" });
+    await rickyJoin.getByLabel("Co-DM code from the DM").fill(playerCode);
+    await rickyJoin.getByRole("button", { name: "Read the code" }).click();
+    await eventually(async () => /player's code: it doesn't make you co-DM/.test(await rickyJoin.innerText()), "a player's local code is refused as a co-DM code");
+    await cabinCoDm.getByRole("button", { name: "Add a co-DM without internet" }).click();
+    const coDmCode = await cabinCoDm.getByRole("textbox", { name: "Code for the co-DM" }).inputValue();
+    check(/^MB-LAN1\./.test(coDmCode) && coDmCode !== playerCode, `the DM's Co-DM panel shows a co-DM code (${coDmCode.length} characters)`);
+    check((await cabinCoDm.getByRole("img", { name: "QR code for the co-DM" }).locator("svg").count()) === 1, "shown as a QR code too");
+    await shot(cabin.page, "dm-lan-co-dm-code");
+    // And a co-DM code never seats a player.
+    {
+      const stranger = await device("Stranger", { width: 390, height: 844 });
+      await stranger.page.goto(`${base}#/join`);
+      await stranger.page.getByRole("button", { name: "Join on the DM's network" }).click();
+      await stranger.page.getByLabel("Code from the DM").fill(coDmCode);
+      await stranger.page.getByRole("button", { name: "Read the code" }).click();
+      await eventually(async () => /co-DM code: it doesn't seat a player/.test(await text(stranger.page)), "the co-DM code doesn't seat a player");
+      check((await stranger.page.getByRole("button", { name: "Join the game" }).count()) === 0, "and offers no way to join with it");
+      await stranger.context.close();
+    }
+    await rickyJoin.getByLabel("Co-DM code from the DM").fill(coDmCode);
+    await rickyJoin.getByRole("button", { name: "Read the code" }).click();
+    await ricky.page.getByRole("heading", { name: "Help run Snowbound" }).waitFor();
+    await ricky.page.getByLabel("Your name").fill("Ricky");
+    await ricky.page.getByRole("button", { name: "Join as co-DM" }).click();
+    const rickyReply = await ricky.page.getByRole("textbox", { name: "Your reply" }).inputValue();
+    check(/^MB-LAN1\./.test(rickyReply), `Ricky's studio makes a reply (${rickyReply.length} characters)`);
+    await shot(ricky.page, "co-dm-lan-reply");
+    // The players' flow refuses a co-DM's reply.
+    await cabin.page.getByRole("button", { name: "Add a player without internet" }).click();
+    await cabin.page.getByLabel("Player's reply").fill(rickyReply);
+    await cabin.page.getByRole("group", { name: "Add a player without internet" }).getByRole("button", { name: "Connect" }).click();
+    await eventually(async () => /co-DM's reply/.test(await cabin.page.getByRole("group", { name: "Add a player without internet" }).innerText()), "the players' flow refuses a co-DM's reply");
+    await cabin.page.getByRole("group", { name: "Add a player without internet" }).getByRole("button", { name: "Cancel" }).click();
+    await cabinCoDm.getByLabel("Co-DM's reply").fill(rickyReply);
+    await cabinCoDm.getByRole("button", { name: "Connect" }).click();
+    await eventually(async () => /Snowbound[\s\S]*Co-DM, hosted by the DM/.test(await ricky.page.locator(".studio-bar").innerText()), "the DM reads the reply and Ricky's studio is co-DM of Snowbound");
+    await eventually(async () => /Ricky\s*Here/.test(await cabinCoDm.innerText()), "the DM sees Ricky connected, under Co-DM");
+    check((await ricky.page.getByRole("navigation", { name: "Prepare" }).count()) === 0, "with Play only, as online");
+    // Ricky runs a turn of combat; the DM's studio and Dana's sheet follow.
+    await ricky.page.getByRole("button", { name: "Start combat" }).click();
+    await ricky.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "First turn" }).click();
+    await dmTo(cabin.page, "play");
+    const cabinCurrent = async () => {
+      const li = cabin.page.getByRole("list", { name: "Initiative order" }).locator('li[aria-current="true"]');
+      return (await li.count()) ? li.innerText() : "";
+    };
+    await eventually(async () => /Wren Ashdown/.test(await cabinCurrent()), "Ricky starts the fight and runs the first turn over the local link: the DM's turn order follows");
+    await eventually(async () => (await dana.page.locator(".combat-banner").count()) > 0, "and Dana's sheet shows the fight");
+    await ricky.page.getByLabel("For", { exact: true }).fill("Wolves nearby");
+    await ricky.page.getByRole("button", { name: "Roll in secret" }).click();
+    await eventually(async () => /Co-DM \(Ricky\): Wolves nearby/.test(await cabin.page.getByRole("list", { name: "Rolls" }).innerText()), "Ricky's secret roll lands in the DM's log");
+    await shot(ricky.page, "co-dm-lan-play");
+    check(rickyContacted.length === 0, `Ricky's studio contacted no relay or server${rickyContacted.length ? `: ${rickyContacted.join(", ")}` : ""}`);
+    await cabin.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
+    await cabin.page.getByRole("button", { name: "End combat" }).first().click();
+    // Ending co-DM access ends the local connection too.
+    await dmTo(cabin.page, "players");
+    await cabinCoDm.getByRole("button", { name: "End co-DM access" }).click();
+    await cabinCoDm.getByRole("button", { name: "End co-DM access now" }).click();
+    await eventually(async () => /You're no longer co-DM of Snowbound/.test(await ricky.page.locator("body").innerText()), "the DM ends co-DM access and Ricky is told at once, on the local link");
+    check(!/Wren|Wolves|Round/.test(await ricky.page.locator("body").innerText()), "with nothing of the game left on his screen");
+    await ricky.context.close();
+  }
+
   // ----- A hex grid: fog painted around one revealed hex -----
   await dmTo(cabin.page, "maps");
   const hexChooser = cabin.page.waitForEvent("filechooser");
