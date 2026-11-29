@@ -606,6 +606,8 @@ try {
   check((await dm.page.locator(".play-map").innerText()).includes("Drag from one square to another"), "the picker switches tools");
   await shot(dm.page, "dm-play-phone");
   await dm.page.setViewportSize(dmSize);
+  // Back on a wide screen the panel moves beside the map; wait for that before typing into it.
+  await dm.page.locator("aside.play-below").waitFor({ state: "detached" });
 
   // ----- The session ends: its log becomes a recap the party can read -----
   await dmTo(dm.page, "play");
