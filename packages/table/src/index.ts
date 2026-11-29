@@ -19,3 +19,4 @@ export * from "./library.js";
 export * from "./codm.js";
 export * from "./patch.js";
 export * from "./dm-library.js";
+export * from "./templates.js";

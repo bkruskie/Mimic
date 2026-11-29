@@ -1931,6 +1931,36 @@ html:has(.tabbar.rail) {
 .map-overlay .ruler circle {
   fill: var(--tongue);
 }
+/* Area templates: the cells covered, and the shape's outline over them. Those only the DM sees wear the violet veil. */
+.map-overlay .template-cells {
+  fill: color-mix(in srgb, var(--tongue) 30%, transparent);
+}
+.map-overlay .template-shape {
+  fill: color-mix(in srgb, var(--tongue) 14%, transparent);
+  stroke: var(--tongue);
+  stroke-linejoin: round;
+}
+.map-overlay .template.dm .template-cells {
+  fill: color-mix(in srgb, var(--veil) 30%, transparent);
+}
+.map-overlay .template.dm .template-shape {
+  fill: color-mix(in srgb, var(--veil) 14%, transparent);
+  stroke: var(--veil);
+  stroke-dasharray: 10 6;
+}
+.map-overlay .template.draft {
+  opacity: 0.8;
+}
+/* Over the pin style it borrows: room for "Name: 60 ft line, 5 ft wide". The DM's own keep the pins' violet veil. */
+.map-surface .pin.template-label {
+  max-width: 280px;
+}
+.map-surface .pin.template-label:not(.dm) {
+  border-color: var(--tongue);
+}
+.template-tools .rows .secret {
+  color: var(--veil-text);
+}
 .ruler-label {
   margin-right: auto;
   font-family: var(--font-display);

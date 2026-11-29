@@ -6,7 +6,7 @@
  * or the party and rolls without a map (for a wall TV next to a table with a projected map). With no map in play,
  * every layout shows the party.
  */
-import { conditionList, displayChannelName, type DisplayView } from "@mimicbox/table";
+import { conditionList, displayChannelName, isPublicTemplate, type DisplayView } from "@mimicbox/table";
 import { MapView } from "../components/MapView";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../lib/markdown";
@@ -190,6 +190,7 @@ export function DisplayApp() {
           pins={view.map.pins ?? []}
           seen={view.map.seen ?? undefined}
           activeTokenId={view.map.activeTokenId ?? null}
+          templates={(view.map.templates ?? []).filter(isPublicTemplate)}
           tiles={view.map.tiles.flatMap((t) => {
             const url = tiles.get(`${view.map!.id}:${t.tx}:${t.ty}:${t.version}`);
             return url ? [{ tx: t.tx, ty: t.ty, url }] : [];
