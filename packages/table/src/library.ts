@@ -18,7 +18,13 @@
  * - Scene art arrives with its picture stored again, never up on the display. Sounds arrive with their audio
  *   stored again under the new id (the app copies it; sound files only ever live on this computer), and nothing
  *   starts or stops playing.
+ * - The DM's own creatures (homebrew stat blocks) are the exception to new ids: a creature is the DM's design, not
+ *   the campaign's, so it keeps its id and encounters keep pointing at it. One comes along when ticked or when a
+ *   copied encounter fights with it; where the target already has it, the copy saved more recently wins.
+ *
+ * The DM's own library (dm-library.ts) is copied to and from with these same functions.
  */
+import { homebrewCreatureId, mergeCreatures } from "@mimicbox/ruleset-dnd5e";
 import { ART_MAX, type ArtPiece } from "./art.js";
 import type { Handout, HostCampaign } from "./host.js";
 import type { MapScene } from "./map.js";
@@ -41,9 +47,11 @@ export interface LibraryPick {
   art: string[];
   /** Ambient sounds (the studio keeps them beside the campaign, on this computer). */
   sounds: string[];
+  /** The DM's own creatures, by creature id. They keep their id wherever they go (see copyToCampaign). */
+  creatures: string[];
 }
 
-export const emptyPick = (): LibraryPick => ({ maps: [], entries: [], handouts: [], encounters: [], adventures: [], scenes: [], art: [], sounds: [] });
+export const emptyPick = (): LibraryPick => ({ maps: [], entries: [], handouts: [], encounters: [], adventures: [], scenes: [], art: [], sounds: [], creatures: [] });
 
 /** What the library needs of a sound: the studio's tracks carry more (volume, loop), which is copied as it is. */
 export interface LibrarySound {
@@ -63,9 +71,10 @@ export interface LibraryCount {
   scenes: number;
   art: number;
   sounds: number;
+  creatures: number;
 }
 
-const noCount = (): LibraryCount => ({ maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0, art: 0, sounds: 0 });
+const noCount = (): LibraryCount => ({ maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0, art: 0, sounds: 0, creatures: 0 });
 
 export interface LibraryCopy<C extends LibraryCampaign = LibraryCampaign> {
   /** The target campaign with the copies added. */
@@ -100,9 +109,17 @@ function pickedScenes(c: HostCampaign, pick: LibraryPick): Scene[] {
   return (c.scenes ?? []).filter((s) => ids.has(s.id) || (s.adventureId && pick.adventures.includes(s.adventureId)));
 }
 
+/** The DM's own creatures some encounters fight with, by creature id, that the campaign has. */
+export function creaturesUsed(c: HostCampaign, encounterIds: readonly string[]): string[] {
+  const have = new Set((c.creatures ?? []).map((x) => x.id));
+  const ids = (c.encounters ?? []).filter((e) => encounterIds.includes(e.id)).flatMap((e) => e.groups.map((g) => homebrewCreatureId(g.monsterId)));
+  return uniq(ids.filter((id): id is string => id !== null && have.has(id)));
+}
+
 /**
- * The pick plus what its encounters and scenes use: an encounter's map, and a scene's map, fight (with its map),
- * handouts and world pages. The studio ticks these for the DM, who can untick any of them.
+ * The pick plus what its encounters and scenes use: an encounter's map and the DM's own creatures in it, and a
+ * scene's map, fight (with its map and creatures), handouts and world pages. The studio ticks these for the DM,
+ * who can untick any of them.
  */
 export function withNeeds(c: HostCampaign, pick: LibraryPick): LibraryPick {
   const scenes = pickedScenes(c, pick);
@@ -115,6 +132,7 @@ export function withNeeds(c: HostCampaign, pick: LibraryPick): LibraryPick {
     encounters,
     handouts: uniq([...pick.handouts, ...scenes.flatMap((s) => s.handoutIds)]).filter(has(c.handouts)),
     entries: uniq([...pick.entries, ...scenes.flatMap((s) => s.entryIds)]).filter(has(c.world)),
+    creatures: uniq([...pick.creatures, ...creaturesUsed(c, encounters)]).filter(has(c.creatures)),
   };
 }
 
@@ -130,12 +148,13 @@ export function countPick(c: LibraryCampaign, pick: LibraryPick): LibraryCount {
     scenes: pickedScenes(c, pick).length,
     art: has(c.art, pick.art),
     sounds: has(c.sounds, pick.sounds),
+    creatures: has(c.creatures, pick.creatures),
   };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "1 map, 2 world entries, 1 adventure with 3 scenes and 1 sound", or "nothing". */
+/** "1 map, 2 world entries, 1 adventure with 3 scenes, 1 sound and 2 of your creatures", or "nothing". */
 export function describeCount(n: LibraryCount): string {
   const parts = [
     n.maps && plural(n.maps, "map"),
@@ -145,6 +164,7 @@ export function describeCount(n: LibraryCount): string {
     n.adventures ? `${plural(n.adventures, "adventure")}${n.scenes ? ` with ${plural(n.scenes, "scene")}` : ""}` : n.scenes && plural(n.scenes, "scene"),
     n.art && plural(n.art, "picture for the table", "pictures for the table"),
     n.sounds && plural(n.sounds, "sound"),
+    n.creatures && (n.creatures === 1 ? "1 of your creatures" : `${n.creatures} of your creatures`),
   ].filter((p): p is string => !!p);
   if (!parts.length) return "nothing";
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
@@ -294,6 +314,17 @@ export function copyToCampaign<C extends LibraryCampaign>(source: C, target: C, 
       return { ...s, id };
     });
 
+  // The DM's own creatures: ticked ones, and any a copied encounter fights with, so its stat blocks work there.
+  // A creature is the DM's own design, not this campaign's, so it keeps its id; where the target already has it,
+  // the copy saved more recently wins.
+  const creatureIds = new Set([...pick.creatures, ...creaturesUsed(source, pick.encounters)]);
+  const creatures = (source.creatures ?? []).filter((x) => creatureIds.has(x.id));
+  for (const e of encounters) {
+    const missing = uniq(e.groups.filter((g) => homebrewCreatureId(g.monsterId) && !creatures.some((x) => x.id === homebrewCreatureId(g.monsterId)) && !(target.creatures ?? []).some((x) => x.id === homebrewCreatureId(g.monsterId))).map((g) => g.name));
+    if (missing.length) dropped.push(`${e.name} has no stat block for ${missing.join(" and ")}: ${missing.length === 1 ? "that creature wasn't" : "those creatures weren't"} copied.`);
+  }
+  const mergedCreatures = mergeCreatures(target.creatures ?? [], creatures);
+
   const allAdventures = [...(target.adventures ?? []), ...adventures];
   const campaign = {
     ...target,
@@ -305,6 +336,7 @@ export function copyToCampaign<C extends LibraryCampaign>(source: C, target: C, 
     scenes: inPlanOrder([...(target.scenes ?? []), ...scenes], allAdventures),
     ...(art.length || target.art ? { art: [...(target.art ?? []), ...art] } : {}),
     ...(sounds.length || target.sounds ? { sounds: [...(target.sounds ?? []), ...sounds] } : {}),
+    ...(creatures.length || target.creatures ? { creatures: mergedCreatures } : {}),
     updatedAt: now,
   } as C;
   return {
@@ -312,7 +344,7 @@ export function copyToCampaign<C extends LibraryCampaign>(source: C, target: C, 
     tiles,
     images,
     sounds: soundFiles,
-    copied: { maps: maps.length, entries: entries.length, handouts: handouts.length, encounters: encounters.length, adventures: adventures.length, scenes: scenes.length, art: art.length, sounds: sounds.length },
+    copied: { maps: maps.length, entries: entries.length, handouts: handouts.length, encounters: encounters.length, adventures: adventures.length, scenes: scenes.length, art: art.length, sounds: sounds.length, creatures: creatures.length },
     dropped,
   };
 }

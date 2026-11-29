@@ -3,6 +3,7 @@
  * loaded only when the DM's studio asks for it; players' sheets never download it.
  */
 import type { Ability } from "./types.js";
+import type { HomebrewCreature } from "./creatures.js";
 
 export interface MonsterEntry {
   name: string;
@@ -41,6 +42,8 @@ export interface MonsterDef {
   xp: number;
   pb: number;
   sections: MonsterSection[];
+  /** Set when this is one of the DM's own creatures, not the SRD's: the creature it was made from. */
+  own?: HomebrewCreature;
 }
 
 let monstersPromise: Promise<MonsterDef[]> | null = null;
