@@ -17,6 +17,7 @@ function played() {
 describe("campaign files", () => {
   it("round-trip with a new room and key, so old invite links stay dead", () => {
     const file = JSON.parse(JSON.stringify(exportCampaign(played())));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     expect(JSON.stringify(file)).not.toContain("old-key");
     const { campaign, problems } = importCampaign(file, content, { room: "new-room", key: "new-key" });
     expect(problems).toEqual([]);
@@ -33,6 +34,7 @@ describe("campaign files", () => {
 
   it("keeps the party when one character can't be read", () => {
     const file = JSON.parse(JSON.stringify(exportCampaign(played())));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     file.campaign.members.alice.character.schemaVersion = 99;
     const { campaign, problems } = importCampaign(file, content, { room: "r", key: "k" });
     expect(campaign.members.alice).toMatchObject({ playerName: "Alice", character: null });
@@ -45,6 +47,7 @@ describe("vault backups", () => {
     const a = createCharacter(content, { name: "Wren", classId: "rogue", speciesId: "human", backgroundId: "criminal" });
     const b = createCharacter(content, { name: "Oryn", classId: "wizard", speciesId: "elf", backgroundId: "sage" });
     const file = JSON.parse(JSON.stringify(exportVaultBackup([a, b], content)));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     expect(importVaultBackup(file, content).characters.map((c) => c.name)).toEqual(["Wren", "Oryn"]);
     file.characters[1].schemaVersion = 99;
     const partial = importVaultBackup(file, content);
@@ -76,9 +79,26 @@ describe("campaign files with maps", () => {
     const scene = { id: "docks", name: "Docks", width: 1100, height: 600, grid: { size: 100, offsetX: 0, offsetY: 0 }, revealed: [0, 1], tokens: [{ id: "t", name: "Ogre", x: 3, y: 2, memberId: null, hidden: true, color: "#D9476B" }] };
     const c = setActiveMap(addMap(played(), scene), "docks");
     const file = JSON.parse(JSON.stringify(exportCampaign(c, { docks: { "0:0": "data:image/jpeg;base64,AAAA", "evil": "javascript:alert(1)" } })));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     const back = importCampaign(file, content, { room: "r", key: "k" });
     expect(back.campaign.maps).toEqual([{ ...scene, grid: { ...scene.grid, kind: "square" }, walls: [], doors: [], explore: { on: false, radius: 0 }, pins: [] }]);
     expect(back.campaign.activeMapId).toBe("docks");
     expect(back.tiles).toEqual({ docks: { "0:0": "data:image/jpeg;base64,AAAA" } });
+  });
+});
+
+describe("campaign file checksums", () => {
+  it("catch a file damaged after it was saved, and still accept older files without one", () => {
+    let c = createCampaign({ id: "c", name: "The Sunken Bell", room: "r", key: "k" });
+    c = { ...c, rolls: [] };
+    const file = JSON.parse(JSON.stringify(exportCampaign(c, { docks: { "0:0": "data:image/jpeg;base64,AAAA" } })));
+    expect(file.checksum).toMatch(/^fnv1a64:[0-9a-f]{16}$/);
+    expect(importCampaign(file, content, { room: "r2", key: "k2" }).campaign.name).toBe("The Sunken Bell");
+    const damaged = { ...file, campaign: { ...file.campaign, name: "The Sunken Bel" } };
+    expect(() => importCampaign(damaged, content, { room: "r2", key: "k2" })).toThrow(/damaged or changed/);
+    const cutTiles = { ...file, tiles: { docks: { "0:0": "data:image/jpeg;base64,AA" } } };
+    expect(() => importCampaign(cutTiles, content, { room: "r2", key: "k2" })).toThrow(/damaged/);
+    const { checksum: _gone, ...older } = file;
+    expect(importCampaign(older, content, { room: "r2", key: "k2" }).campaign.name).toBe("The Sunken Bell");
   });
 });

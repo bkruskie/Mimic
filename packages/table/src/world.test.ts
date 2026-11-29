@@ -66,6 +66,7 @@ describe("world notes", () => {
     expect(publicWorld(c).find((e) => e.id === "mara")!.imageId).toBe("img-mara");
     expect(campaignImageIds(c).sort()).toEqual(["img-mara", "img-vault"]);
     const file = JSON.parse(JSON.stringify(exportCampaign(c, {}, { "img-mara": PNG })));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     const back = importCampaign(file, content, { room: "r2", key: "k2" });
     expect(back.images).toEqual({ "img-mara": PNG });
     expect(back.campaign.world!.find((e) => e.id === "mara")!.image).toEqual({ id: "img-mara", revealed: true });

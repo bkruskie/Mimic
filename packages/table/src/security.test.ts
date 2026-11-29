@@ -1,0 +1,160 @@
+/**
+ * The whole campaign at once: every kind of secret the DM can keep, set up together, then everything a player's
+ * device and the table display receive is searched for it. Each secret carries the word SECRET (or a marked id),
+ * so a feature that starts leaking anything fails here, even if its own tests were written before the leak.
+ *
+ * Mirrors the architecture's security tests: "Player requests a DM-only layer, entry block, token or roll",
+ * "Asset request by guessed hash", "Guessed session code or route" and "Player moves another player's token".
+ */
+import { describe, expect, it } from "vitest";
+import {
+  PROTOCOL_VERSION,
+  addArt,
+  addCombatant,
+  addDmRoll,
+  addLogNote,
+  addMap,
+  beginScene,
+  createCampaign,
+  displayView,
+  handlePlayerMessage,
+  parsePlayerMessage,
+  placePin,
+  playerView,
+  saveEncounter,
+  saveHandout,
+  saveScene,
+  saveWorldEntry,
+  setActiveMap,
+  setDark,
+  setHandoutRevealed,
+  setRevealed,
+  showArt,
+  startCombat,
+  startSession,
+  toggleLight,
+  type HostCampaign,
+} from "./index.js";
+import { srdContent as content } from "@mimicbox/ruleset-dnd5e";
+
+const v = PROTOCOL_VERSION;
+let n = 0;
+const newId = () => `id${++n}`;
+
+function everySecret(): HostCampaign {
+  let c = createCampaign({ id: "camp", name: "The Sunken Bell", room: "r", key: "k" });
+  c = handlePlayerMessage(c, "alice", { t: "hello", v, invite: "k", playerName: "Alice" }, content, newId).campaign;
+  c = handlePlayerMessage(c, "bob", { t: "hello", v, invite: "k", playerName: "Bob" }, content, newId).campaign;
+
+  // A map: half revealed, with a hidden token, a creature in the fog, the DM's pin and a light.
+  c = addMap(c, {
+    id: "docks",
+    name: "The docks",
+    width: 1000,
+    height: 500,
+    grid: { size: 100, offsetX: 0, offsetY: 0 },
+    revealed: [],
+    tokens: [
+      { id: "wren", name: "Wren", x: 0, y: 0, memberId: "alice", hidden: false, color: "#7FA66B" },
+      { id: "bram", name: "Bram", x: 1, y: 0, memberId: "bob", hidden: false, color: "#7FA66B" },
+      { id: "SECRET-assassin", name: "SECRET assassin", x: 2, y: 0, memberId: null, hidden: true, color: "#D9476B" },
+      { id: "SECRET-lurker", name: "SECRET lurker in the fog", x: 9, y: 4, memberId: null, hidden: false, color: "#D9476B" },
+    ],
+  });
+  c = setRevealed(
+    c,
+    "docks",
+    Array.from({ length: 5 }, (_, y) => Array.from({ length: 5 }, (_, x) => ({ x, y }))).flat(),
+    true,
+  );
+  c = placePin(c, "docks", { id: "SECRET-pin", x: 1, y: 1, label: "SECRET trapdoor", layer: "dm" });
+  c = placePin(c, "docks", { id: "SECRET-fog-pin", x: 8, y: 3, label: "SECRET treasure in the fog", layer: "players" });
+  c = addMap(c, { id: "SECRET-vault", name: "SECRET vault", width: 500, height: 500, grid: { size: 100, offsetX: 0, offsetY: 0 }, revealed: [], tokens: [] });
+  c = setActiveMap(c, "docks");
+
+  // Handouts, world, encounters, scenes, sessions, art, DM rolls and hidden combatants.
+  c = saveHandout(c, { id: "SECRET-handout", title: "SECRET villain's plan", body: "SECRET flood the city", imageId: "SECRET-handout-image" });
+  c = saveHandout(c, { id: "letter", title: "A wet letter", body: "Meet me at the bell.", imageId: null });
+  c = setHandoutRevealed(c, "letter", true);
+  c = saveWorldEntry(c, { id: "SECRET-entry", kind: "place", title: "SECRET drowned vault", parentId: null, revealed: false, questStatus: null, blocks: [{ id: "b", text: "SECRET", revealed: true }] });
+  c = saveWorldEntry(c, {
+    id: "mara",
+    kind: "person",
+    title: "Mara",
+    parentId: "SECRET-entry",
+    revealed: true,
+    questStatus: null,
+    blocks: [
+      { id: "b1", text: "A ferrywoman.", revealed: true },
+      { id: "b2", text: "SECRET she works for the cult", revealed: false },
+    ],
+  });
+  c = saveEncounter(c, { id: "SECRET-encounter", name: "SECRET ambush", notes: "SECRET notes", mapId: "docks", groups: [] });
+  c = saveScene(c, { id: "SECRET-scene", title: "SECRET the cult strikes", notes: "SECRET scene notes", mapId: null, encounterId: null, handoutIds: [], entryIds: [] });
+  c = beginScene(c, "SECRET-scene");
+  c = startSession(c, "SECRET-session", "2026-11-28T19:00:00.000Z");
+  c = addLogNote(c, "SECRET log note", "2026-11-28T19:01:00.000Z");
+  c = addArt(c, { id: "SECRET-art", imageId: "SECRET-art-image", caption: "SECRET art" });
+  c = addDmRoll(c, { by: "DM", characterName: "", label: "SECRET ambush check", expression: "1d20", total: 17, breakdown: "17", visibility: "dm" }, newId);
+  c = startCombat(c, newId);
+  c = addCombatant(c, { id: "SECRET-combatant", name: "SECRET hidden in the turn order", initiative: 30, hidden: true, hp: { current: 59, max: 59 } });
+  c = setDark(c, "docks", true);
+  c = toggleLight(c, "docks", { id: "SECRET-light", x: 2, y: 2, radius: 3 });
+  return c;
+}
+
+/** Everything a device receives, as text. */
+const wire = (c: HostCampaign) => [
+  JSON.stringify(playerView(c, new Set(["alice", "bob"]), content, "alice")),
+  JSON.stringify(playerView(c, new Set(["alice", "bob"]), content, "bob")),
+  JSON.stringify(displayView(c, new Set(["alice", "bob"]), content)),
+];
+
+describe("a whole campaign's secrets", () => {
+  it("never reach a player's device or the table display", () => {
+    const c = everySecret();
+    const [alice, bob, display] = wire(c);
+    for (const text of [alice, bob, display]) {
+      expect(text).not.toContain("SECRET");
+      expect(text).toContain("A wet letter"); // the view is real, not empty
+    }
+    // Players' journals have Mara, but not her secret or the hidden place she belongs to.
+    expect(alice).toContain("A ferrywoman.");
+  });
+
+  it("stay secret while scene art is up: the art goes to the display only", () => {
+    const c = showArt(everySecret(), "SECRET-art");
+    const [alice, bob, display] = wire(c);
+    expect(alice).not.toContain("SECRET");
+    expect(bob).not.toContain("SECRET");
+    // The display shows the art (that is the DM's act of showing it) but still nothing else.
+    expect(display!.replaceAll("SECRET-art-image", "").replaceAll("SECRET art", "")).not.toContain("SECRET");
+  });
+
+  it("have no message a player can send to ask for them", () => {
+    // Pictures and tiles are only ever pushed by the host; there is no request a guessed id could go in.
+    for (const t of ["image", "tile", "map", "world", "handouts", "encounter", "scene", "session", "art", "sync"]) {
+      expect(parsePlayerMessage({ t, v, commandId: "c1", id: "SECRET-handout-image" })).toBeNull();
+    }
+  });
+
+  it("aren't given to someone with a guessed or old invite", () => {
+    const c = everySecret();
+    const r = handlePlayerMessage(c, "mallory", { t: "hello", v, invite: "guess", playerName: "Mallory" }, content, newId);
+    expect(r.changed).toBe(false);
+    expect(r.campaign.members.mallory).toBeUndefined();
+    expect(JSON.stringify(r.replies)).not.toContain("Sunken Bell");
+    // Commands from someone who never joined change nothing.
+    const move = handlePlayerMessage(c, "mallory", { t: "move", v, commandId: "c9", tokenId: "wren", x: 4, y: 4 }, content, newId);
+    expect(move.changed).toBe(false);
+    expect(move.replies).toEqual([]);
+  });
+
+  it("include no way for one player to move another's token", () => {
+    const c = everySecret();
+    const r = handlePlayerMessage(c, "bob", { t: "move", v, commandId: "c1", tokenId: "wren", x: 3, y: 3 }, content, newId);
+    expect(r.campaign.maps![0]!.tokens.find((t) => t.id === "wren")).toMatchObject({ x: 0, y: 0 });
+    const own = handlePlayerMessage(c, "bob", { t: "move", v, commandId: "c2", tokenId: "bram", x: 2, y: 1 }, content, newId);
+    expect(own.campaign.maps![0]!.tokens.find((t) => t.id === "bram")).toMatchObject({ x: 2, y: 1 });
+  });
+});

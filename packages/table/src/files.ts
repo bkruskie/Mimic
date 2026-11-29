@@ -26,13 +26,31 @@ export interface CampaignFile {
   tiles?: Record<string, Record<string, string>>;
   /** Handout pictures, keyed by image id. */
   images?: Record<string, string>;
+  /** A checksum of the campaign, tiles and pictures, so a damaged file is caught instead of half-imported. */
+  checksum?: string;
+}
+
+/**
+ * A 64-bit checksum (two 32-bit FNV-1a hashes with different seeds) of the file's contents. It catches damage,
+ * such as a truncated download or a sync conflict; it is not a signature and doesn't stop deliberate edits.
+ */
+export function campaignChecksum(file: { campaign?: unknown; tiles?: unknown; images?: unknown }): string {
+  const text = JSON.stringify([file.campaign, file.tiles ?? null, file.images ?? null]);
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    a = Math.imul(a ^ ch, 0x01000193);
+    b = Math.imul(b ^ ch, 0x01000193);
+  }
+  return `fnv1a64:${(a >>> 0).toString(16).padStart(8, "0")}${(b >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 export class CampaignImportError extends Error {}
 
 export function exportCampaign(c: HostCampaign, tiles?: Record<string, Record<string, string>>, images?: Record<string, string>): CampaignFile {
   const { room: _room, key: _key, seen: _seen, ...rest } = c;
-  return {
+  const file: CampaignFile = {
     format: CAMPAIGN_FORMAT,
     formatVersion: CAMPAIGN_FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
@@ -40,6 +58,7 @@ export function exportCampaign(c: HostCampaign, tiles?: Record<string, Record<st
     ...(tiles ? { tiles } : {}),
     ...(images && Object.keys(images).length ? { images } : {}),
   };
+  return { ...file, checksum: campaignChecksum(file) };
 }
 
 const num = (x: unknown, min: number, max: number): x is number => typeof x === "number" && Number.isFinite(x) && x >= min && x <= max;
@@ -92,6 +111,10 @@ export function importCampaign(
   if (!isRecord(raw) || raw.format !== CAMPAIGN_FORMAT) throw new CampaignImportError("That file isn't a Mimic Box campaign.");
   if (typeof raw.formatVersion !== "number" || raw.formatVersion < 1) throw new CampaignImportError("The campaign file has no valid version.");
   if (raw.formatVersion > CAMPAIGN_FORMAT_VERSION) throw new CampaignImportError("This campaign was saved by a newer version of Mimic Box. Update the app to open it.");
+  // Files saved before checksums were added have none, and are still accepted.
+  if (raw.checksum !== undefined && raw.checksum !== campaignChecksum(raw)) {
+    throw new CampaignImportError("This campaign file was damaged or changed after it was saved, so it wasn't imported. Try another copy of the backup.");
+  }
   const c = raw.campaign;
   if (!isRecord(c) || typeof c.id !== "string" || typeof c.name !== "string" || !isRecord(c.members) || !Array.isArray(c.rolls)) {
     throw new CampaignImportError("The campaign file is incomplete, so it wasn't imported.");

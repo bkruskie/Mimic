@@ -49,6 +49,7 @@ describe("encounters", () => {
 
   it("travel in campaign backups, cleaned on the way in", () => {
     const file = JSON.parse(JSON.stringify(exportCampaign(campaign())));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     file.campaign.encounters.push({ id: "bad" }, { id: "e3", name: "Odd", groups: [{ id: "x", name: "Rat", count: -4, hp: "lots" }], mapId: "gone" });
     const back = importCampaign(file, content, { room: "r2", key: "k2" }).campaign;
     expect(back.encounters!.map((e) => e.id)).toEqual(["e1", "e3"]);
