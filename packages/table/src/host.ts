@@ -3,7 +3,7 @@
  * keep secrets and stop repeated actions can be tested without a network. The app wires them to a live link.
  */
 import type { Session } from "./session.js";
-import type { Scene } from "./scenes.js";
+import type { Adventure, Scene } from "./scenes.js";
 import { shownArt, type ArtPiece } from "./art.js";
 import { CharacterImportError, derive, importCharacter, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
@@ -81,6 +81,8 @@ export interface HostCampaign {
   /** The DM's plan, in order, and the scene being played. DM-only. */
   scenes?: Scene[];
   currentSceneId?: string | null;
+  /** Adventures grouping the scenes, in order. DM-only. Missing on campaigns saved before adventures. */
+  adventures?: Adventure[];
   /** Pictures for the table display, and the one up now. Never sent to players. */
   art?: ArtPiece[];
   shownArtId?: string | null;

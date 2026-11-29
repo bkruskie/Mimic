@@ -695,11 +695,59 @@ try {
   check(/Trouble on the pier[\s\S]*Arrival at the docks/.test(await plan.innerText()), "the DM plans two scenes and reorders them");
   await plan.getByRole("button", { name: "Move Trouble on the pier later" }).click();
   check(/docks map, 1 handout/.test(await plan.innerText()) && /Docks ambush/.test(await plan.innerText()), "each lists what it gathers");
+  // Adventures group the scenes: a title and a summary for the DM, and scenes in order.
+  const planAdventure = async (title, summary) => {
+    await plan.getByRole("button", { name: "New adventure" }).click();
+    const form = dm.page.getByRole("region", { name: "Adventure", exact: true });
+    await form.getByLabel("Adventure title").fill(title);
+    await form.getByLabel("Summary for you").fill(summary);
+    await form.getByRole("button", { name: "Save adventure" }).click();
+  };
+  const moveTo = async (scene, adventure) => {
+    await plan.getByRole("button", { name: `Edit ${scene}` }).click();
+    const form = dm.page.getByRole("region", { name: "Scene", exact: true });
+    await form.getByLabel("Adventure").selectOption({ label: adventure });
+    await form.getByRole("button", { name: "Save scene" }).click();
+  };
+  await planAdventure("The drowned choir", "The cult wants the bell rung at the spring tide.");
+  await moveTo("Arrival at the docks", "The drowned choir");
+  await moveTo("Trouble on the pier", "The drowned choir");
+  const choir = plan.getByRole("region", { name: "Adventure: The drowned choir" });
+  check(/The drowned choir[\s\S]*bell rung at the spring tide[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier/.test(await choir.innerText()), "the DM groups both scenes into an adventure, in order");
+  // A new scene joins the newest adventure unless the DM picks another.
+  await planAdventure("Beneath the harbour", "The bell's vault, under the water.");
+  await planScene("Into the vault", "Cold, dark, and the bell is humming.", async () => {});
+  check(/Into the vault/.test(await plan.getByRole("region", { name: "Adventure: Beneath the harbour" }).innerText()), "a new scene goes into the newest adventure");
+  await plan.getByRole("button", { name: "Move Beneath the harbour earlier" }).click();
+  check(/Beneath the harbour[\s\S]*Into the vault[\s\S]*The drowned choir[\s\S]*Arrival at the docks/.test(await plan.innerText()), "adventures move with their scenes");
+  await plan.getByRole("button", { name: "Move Beneath the harbour later" }).click();
+  // Removing an adventure keeps its scenes, in no adventure.
+  await planAdventure("Side trips", "");
+  await planScene("A side quest", "The fishwife's lost cat.", async () => {});
+  await plan.getByRole("button", { name: "Edit Side trips" }).click();
+  const advForm = dm.page.getByRole("region", { name: "Adventure", exact: true });
+  await advForm.getByRole("button", { name: "Remove", exact: true }).click();
+  await advForm.getByRole("button", { name: "Remove Side trips, keep its scene" }).click();
+  await plan.getByRole("region", { name: "Scenes in no adventure" }).getByText("A side quest").waitFor();
+  check((await plan.getByRole("region", { name: "Adventure: Side trips" }).count()) === 0, "removing an adventure keeps its scene, in no adventure");
+  check(
+    /The drowned choir[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier[\s\S]*Beneath the harbour[\s\S]*Into the vault[\s\S]*In no adventure[\s\S]*A side quest/.test(await plan.innerText()),
+    "the plan reads adventure by adventure",
+  );
   await shot(dm.page, "dm-scenes");
+  {
+    const size = dm.page.viewportSize();
+    await dm.page.setViewportSize({ width: 390, height: 844 });
+    const width = await dm.page.evaluate(() => document.documentElement.scrollWidth);
+    check(width <= 390, `on a phone the adventures fit the width (${width} pixels)`);
+    await shot(dm.page, "dm-scenes-phone");
+    await dm.page.setViewportSize(size);
+  }
   await dmTo(dm.page, "play");
   const sceneBox = dm.page.getByRole("region", { name: "Scene", exact: true });
   await sceneBox.getByRole("button", { name: "Begin Arrival at the docks" }).click();
   await eventually(async () => /Mara waits by the boat/.test(await sceneBox.innerText()), "in Play, the first scene begins with the DM's notes");
+  check(/The drowned choir, scene 1 of 2/.test(await sceneBox.innerText()), "under the adventure's title");
   check((await dm.page.getByRole("img", { name: "docks, as you see it" }).count()) === 1, "and its map showing");
   await sceneBox.getByRole("button", { name: "Show The ferryman's letter" }).click();
   await eventually(async () => (await sceneBox.getByRole("button", { name: "Hide The ferryman's letter" }).count()) === 1, "its handout is shown from the scene");
@@ -707,11 +755,19 @@ try {
   await shot(dm.page, "dm-scene-play");
   await sceneBox.getByRole("button", { name: "Next scene: Trouble on the pier" }).click();
   await eventually(async () => (await sceneBox.getByRole("button", { name: "Run Docks ambush" }).count()) === 1, "Next moves on to the ambush, with its fight one tap away");
+  check((await sceneBox.getByRole("button", { name: /^Next scene/ }).count()) === 0 && /The last scene of The drowned choir/.test(await sceneBox.innerText()), "Next stays in the adventure: the ambush is its last scene");
+  await sceneBox.getByRole("button", { name: "Finish adventure" }).click();
+  await eventually(async () => /The drowned choir is finished[\s\S]*Next adventure: Beneath the harbour/.test(await sceneBox.innerText()), "finishing it says so and offers the next adventure");
+  await shot(dm.page, "dm-adventure-finished");
+  await sceneBox.getByRole("button", { name: "Begin Into the vault" }).click();
+  await eventually(async () => /Beneath the harbour, scene 1 of 1/.test(await sceneBox.innerText()), "whose first scene begins");
+  await sceneBox.getByRole("button", { name: "Finish adventure" }).click();
+  await sceneBox.getByRole("button", { name: "Begin A side quest" }).click();
   await sceneBox.getByRole("button", { name: "Finish scene" }).click();
   await eventually(async () => /Every planned scene has been played/.test(await sceneBox.innerText()), "and finishing the last scene says the plan is done");
   check(/Scene: Arrival at the docks/.test(await dm.page.getByRole("region", { name: "Session", exact: true }).innerText() + (await dm.page.getByRole("list", { name: "Session log" }).innerText())), "the session log marks where each scene began");
   await alice.page.locator(".chip-table").click();
-  check(!/Arrival at the docks|Mara waits/.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan");
+  check(!/Arrival at the docks|Mara waits|drowned choir|spring tide/i.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan or its adventures");
   await alice.page.keyboard.press("Escape");
 
   // ----- A reconnect doesn't repeat anything -----
@@ -801,7 +857,12 @@ try {
   await dmTo(laptop.page, "sessions");
   check(/Session 1[\s\S]*Shared/.test(await laptop.page.getByRole("article", { name: "Session 1" }).innerText()), "with session 1 and its shared recap");
   await dmTo(laptop.page, "scenes");
-  check(/Arrival at the docks[\s\S]*Trouble on the pier/.test(await laptop.page.getByRole("region", { name: "Scenes", exact: true }).innerText()), "and its scenes, in order");
+  check(
+    /The drowned choir[\s\S]*spring tide[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier[\s\S]*Beneath the harbour[\s\S]*Into the vault[\s\S]*In no adventure[\s\S]*A side quest/.test(
+      await laptop.page.getByRole("region", { name: "Scenes", exact: true }).innerText(),
+    ),
+    "and its adventures and scenes, in order",
+  );
   await dmTo(laptop.page, "maps");
   await laptop.page.getByRole("button", { name: /^docks/ }).click();
   await eventually(async () => (await laptop.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
