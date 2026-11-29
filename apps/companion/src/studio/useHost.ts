@@ -5,6 +5,7 @@
 import { newId, srdContent as content } from "@mimicbox/ruleset-dnd5e";
 import {
   logChanges,
+  shownArt,
   PROTOCOL_VERSION,
   activeMap,
   displayChannelName,
@@ -81,9 +82,13 @@ export function useHost(initial: StudioCampaign) {
     tileQueue.current = tileQueue.current.then(async () => {
       // Pictures first: only those of shown handouts and shown world entries, once per audience.
       const audiences = [...[...connectedRef.current].filter((u) => ref.current.members[u]), ...(display.current ? ["display"] : [])];
-      for (const imageId of sharedImageIds(ref.current)) {
+      // Scene art goes to the display only, and only while it is up.
+      const shared = sharedImageIds(ref.current);
+      const art = shownArt(ref.current)?.imageId;
+      for (const imageId of art && !shared.includes(art) ? [...shared, art] : shared) {
         const key = `image:${imageId}`;
-        const waiting = audiences.filter((a) => !sent.current.get(a)?.has(key));
+        const to = shared.includes(imageId) ? audiences : audiences.filter((a) => a === "display");
+        const waiting = to.filter((a) => !sent.current.get(a)?.has(key));
         if (!waiting.length) continue;
         const data = await loadImage(imageId);
         if (!data) continue;

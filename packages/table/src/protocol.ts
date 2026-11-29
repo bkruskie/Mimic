@@ -93,6 +93,8 @@ export interface DisplayView {
   rolls: SharedRoll[];
   /** The most recently revealed handout, shown large on the table. */
   spotlight: PublicHandout | null;
+  /** Scene art the DM has put up, shown over the map. Its picture comes as an "image" message. */
+  art: { imageId: string; caption: string } | null;
   combat: PublicCombat | null;
   map: PublicMap | null;
 }

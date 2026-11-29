@@ -4,6 +4,7 @@
  */
 import type { Session } from "./session.js";
 import type { Scene } from "./scenes.js";
+import { shownArt, type ArtPiece } from "./art.js";
 import { CharacterImportError, derive, importCharacter, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
 import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene } from "./map.js";
@@ -80,6 +81,9 @@ export interface HostCampaign {
   /** The DM's plan, in order, and the scene being played. DM-only. */
   scenes?: Scene[];
   currentSceneId?: string | null;
+  /** Pictures for the table display, and the one up now. Never sent to players. */
+  art?: ArtPiece[];
+  shownArtId?: string | null;
   /** Recently applied command ids, per member. */
   seen: Record<string, string[]>;
   createdAt: string;
@@ -266,6 +270,10 @@ export function displayView(campaign: HostCampaign, connected: ReadonlySet<strin
     members: party(campaign, connected, content),
     rolls: campaign.rolls.filter((r) => r.visibility === "public").slice(-12),
     spotlight: revealedHandouts(campaign).at(-1) ?? null,
+    art: (() => {
+      const a = shownArt(campaign);
+      return a ? { imageId: a.imageId, caption: a.caption } : null;
+    })(),
     combat: publicCombat(campaign),
     map: (() => {
       const m = activeMap(campaign);
@@ -294,6 +302,6 @@ export function sharedImageIds(campaign: HostCampaign): string[] {
 
 /** Every picture the campaign uses, for backups. */
 export function campaignImageIds(campaign: HostCampaign): string[] {
-  const ids = [...(campaign.handouts ?? []).map((h) => h.imageId), ...(campaign.world ?? []).map((e) => e.image?.id)];
+  const ids = [...(campaign.handouts ?? []).map((h) => h.imageId), ...(campaign.world ?? []).map((e) => e.image?.id), ...(campaign.art ?? []).map((a) => a.imageId)];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }

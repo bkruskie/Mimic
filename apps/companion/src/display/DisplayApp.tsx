@@ -164,9 +164,18 @@ export function DisplayApp() {
     </div>
   );
 
-  // The map layouts: the map takes the screen.
-  if (view.map && layout !== "party") {
-    const map = (
+  // Scene art the DM put up: it takes the map's place until the DM takes it down.
+  const artSrc = view.art ? images[view.art.imageId] : undefined;
+  const art = view.art && artSrc && (
+    <figure className="display-art" aria-label={view.art.caption || "Scene art"}>
+      <img src={artSrc} alt={view.art.caption} />
+      {view.art.caption && <figcaption>{view.art.caption}</figcaption>}
+    </figure>
+  );
+
+  // The map layouts: the map (or the art) takes the screen.
+  if ((view.map || art) && layout !== "party") {
+    const map = art ? art : view.map && (
       <section className="display-map" aria-label="Map">
         <MapView
           label={view.map.name}
@@ -222,6 +231,7 @@ export function DisplayApp() {
       </header>
       <div className="display-body">
         <div className="display-main">
+          {art}
           {initiative}
           <section aria-label="Party" className="display-party">
             {party.length === 0 && <p className="muted">The party appears here as players join.</p>}

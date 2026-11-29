@@ -510,6 +510,25 @@ try {
   await eventually(async () => (await display.locator(".display-map").count()) === 0 && (await display.getByRole("heading", { name: "Wren Ashdown" }).count()) === 1, "Party and rolls shows the party with no map");
   await display.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Map and turns" }).click();
   await display.locator(".display-map .map-surface").waitFor();
+
+  // ----- Scene art: the DM puts a picture up on the display, over the map, and takes it down -----
+  await dmTo(dm.page, "play");
+  const tableBox = dm.page.getByRole("region", { name: "Table display" });
+  await tableBox.getByLabel("Picture for the table display").setInputFiles(join(FIXTURES, "docks.png"));
+  await tableBox.getByRole("button", { name: "Show docks on the display" }).click();
+  await eventually(async () => display.locator(".display-art img").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0), "the DM puts scene art up and the display shows it in the map's place");
+  check((await display.locator(".display-map").count()) === 0 && /docks/.test(await display.locator(".display-art figcaption").innerText()), "with its caption, over the map");
+  await shot(display, "display-art");
+  await openTable(alice.page);
+  check((await alice.page.locator("img[alt='docks']").count()) === 0, "Alice's phone never gets the picture");
+  await openSheet(alice.page);
+  await tableBox.getByRole("button", { name: "Back to the map" }).click();
+  await eventually(async () => (await display.locator(".display-art").count()) === 0 && (await display.locator(".display-map .map-surface").count()) === 1, "Back to the map puts the map up again");
+  const [second] = await Promise.all([dm.page.context().waitForEvent("page"), tableBox.getByRole("button", { name: "Open another display" }).click()]);
+  await second.setViewportSize({ width: 1280, height: 720 });
+  await second.locator(".display-map .map-surface").waitFor();
+  check((await display.locator(".display-map .map-surface").count()) === 1, "a second display opens beside the first, each with its own window");
+  await second.close();
   await openSheet(alice.page);
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
   await dm.page.getByRole("button", { name: "End combat" }).first().click();

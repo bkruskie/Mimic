@@ -6,6 +6,7 @@ import { CharacterImportError, importCharacter, type Character, type Content } f
 import { readEncounters } from "./encounters.js";
 import { readSessions } from "./session.js";
 import { readScenes } from "./scenes.js";
+import { readArt } from "./art.js";
 import { GRID_KINDS, type GridKind } from "./grid.js";
 import { HANDOUT_MAX_LENGTH, isImageData, type Handout, type HostCampaign, type Member } from "./host.js";
 import { LIGHT_MAX, PIN_LAYERS, PIN_TEXT_MAX, type Light, type MapScene, type Pin, type Token } from "./map.js";
@@ -162,6 +163,7 @@ export function importCampaign(
   for (const e of world) if (e.parentId && !ids.has(e.parentId)) e.parentId = null;
   const now = new Date().toISOString();
   const encounters = readEncounters(c.encounters, maps.map((m) => m.id));
+  const art = readArt(c.art, keepImage);
   const scenes = readScenes(c.scenes, { maps: maps.map((m) => m.id), encounters: encounters.map((e) => e.id), handouts: handouts.map((h) => h.id), entries: world.map((e) => e.id) });
   return {
     tiles,
@@ -179,6 +181,8 @@ export function importCampaign(
       encounters,
       sessions: readSessions(c.sessions, handouts.map((h) => h.id)),
       scenes,
+      art,
+      shownArtId: art.some((a) => a.id === c.shownArtId) ? (c.shownArtId as string) : null,
       currentSceneId: scenes.some((s) => s.id === c.currentSceneId) ? (c.currentSceneId as string) : null,
       activeMapId: maps.some((m) => m.id === c.activeMapId) ? (c.activeMapId as string) : null,
       seen: {},

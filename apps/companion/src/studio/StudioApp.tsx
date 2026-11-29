@@ -48,6 +48,7 @@ import { MapEditor, MapsPanel } from "./MapsPanel";
 import { SessionPlay, SessionsPanel } from "./Sessions";
 import { ThemePicker } from "../components/ThemePicker";
 import { ScenePlay, ScenesPanel } from "./Scenes";
+import { TableArt } from "./TableArt";
 import { EncountersPanel, RunEncounters } from "./Encounters";
 import { BestiaryAdd, StatBlock, useMonsters, type NewCombatant } from "./Bestiary";
 import { Drawer } from "../components/Drawer";
@@ -476,6 +477,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 {combatPanel}
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
+                <TableArt campaign={campaign} update={update} />
                 {partySection}
                 {dice}
               </SidePanel>
@@ -486,6 +488,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 {combatPanel}
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
+                <TableArt campaign={campaign} update={update} />
                 {partySection}
                 {dice}
               </aside>
