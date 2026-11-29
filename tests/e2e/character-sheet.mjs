@@ -534,6 +534,21 @@ try {
   await page.getByRole("button", { name: /^Warlock/ }).click();
   check(/Warlock 1/.test(await page.locator(".builder-summary").innerText()), "the summary follows the chosen class");
   await page.getByRole("button", { name: /^Next: Species/ }).click();
+  // A species of the player's own: made in the builder, chosen at once, its traits shown like the SRD's.
+  await page.getByRole("button", { name: "Make your own species" }).click();
+  await page.getByLabel("Species name").fill("Mothfolk");
+  await page.getByLabel("Speed (feet)").fill("35");
+  await page.getByLabel("Darkvision").selectOption("60");
+  await page.getByLabel("Trait name").fill("Dusty wings");
+  await page.getByLabel("What it does").fill("You fall slowly, like a leaf.");
+  await shot("builder-own-species-form");
+  await page.getByRole("button", { name: "Create species" }).click();
+  await page.getByRole("heading", { name: "Mothfolk traits" }).waitFor();
+  check(/Mothfolk/.test(await page.locator(".builder-summary").innerText()), "the player's own species is chosen at once, and the summary follows it");
+  check((await page.getByRole("button", { name: /^Mothfolk.*Your own, Medium, speed 35 ft/ }).count()) === 1, "it is listed with the SRD's species, marked as the player's own");
+  await page.locator("details.feature summary", { hasText: "Dusty wings" }).click();
+  check(await page.getByText("You fall slowly, like a leaf.").isVisible(), "its trait opens like an SRD species' traits");
+  await shot("builder-own-species");
   await page.getByRole("button", { name: /^Dwarf/ }).click();
   await page.getByRole("button", { name: /^Next: Background/ }).click();
   await page.getByRole("button", { name: /^Soldier/ }).click();

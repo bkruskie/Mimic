@@ -353,12 +353,29 @@ export interface HomebrewSubclass {
   features: HomebrewSubclassFeature[];
 }
 
+/** A species the player makes up: the SRD's shape, without the special choices some SRD species offer. */
+export interface HomebrewSpecies {
+  /** Starts with "hb-" so it never collides with a content pack species. */
+  id: string;
+  name: string;
+  /** "Humanoid", "Fey"… */
+  creatureType: string;
+  sizes: ("medium" | "small")[];
+  /** Feet. */
+  speed: number;
+  /** Feet, or null for none. */
+  darkvision: number | null;
+  traits: SpeciesTrait[];
+}
+
 export interface Homebrew {
   features: HomebrewFeature[];
   attacks: HomebrewAttack[];
   bonuses: HomebrewBonus[];
   /** Missing on files saved before homebrew subclasses. */
   subclasses?: HomebrewSubclass[];
+  /** Missing on files saved before homebrew species. */
+  species?: HomebrewSpecies[];
 }
 
 export interface Character {

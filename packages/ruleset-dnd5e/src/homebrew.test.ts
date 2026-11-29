@@ -149,3 +149,44 @@ describe("homebrew subclasses", () => {
     expect(importCharacter(JSON.parse(JSON.stringify(exportCharacter(c, content))), content).homebrew?.subclasses).toEqual([oath]);
   });
 });
+
+describe("homebrew species", () => {
+  const mothfolk = { id: "hb-moth", name: "Mothfolk", creatureType: "Fey", sizes: ["medium", "small"] as ("medium" | "small")[], speed: 35, darkvision: 60, traits: [{ name: "Dusty wings", text: "You fall slowly." }] };
+  const asMoth = (c: Character) => {
+    const saved = saveHomebrew(c, "species", mothfolk);
+    return { ...saved, build: { ...saved.build, species: { id: "hb-moth", size: "small" as const, option: null, spellAbility: null, skill: null } } };
+  };
+
+  it("give the sheet their speed, darkvision, name and traits", () => {
+    const sheet = derive(asMoth(fighter()), content);
+    expect(sheet.speed.value).toBe(35);
+    expect(sheet.darkvision).toBe(60);
+    expect(sheet.speciesName).toBe("Mothfolk");
+    expect(sheet.features.some((f) => f.source === "Mothfolk" && f.name === "Dusty wings")).toBe(true);
+  });
+
+  it("travel in character files, and broken ones are refused", () => {
+    const c = asMoth(fighter());
+    const back = importCharacter(JSON.parse(JSON.stringify(exportCharacter(c, content))), content);
+    expect(back.homebrew?.species).toEqual([mothfolk]);
+    expect(derive(back, content).speciesName).toBe("Mothfolk");
+    for (const broken of [{ ...mothfolk, id: "moth" }, { ...mothfolk, sizes: ["huge"] }, { ...mothfolk, speed: 500 }, { ...mothfolk, darkvision: -5 }, { ...mothfolk, name: " " }, { ...mothfolk, traits: [{ name: 3 }] }]) {
+      const file = JSON.parse(JSON.stringify(exportCharacter(c, content)));
+      file.character.homebrew.species = [broken];
+      expect(() => importCharacter(file, content)).toThrow(/species list/);
+    }
+  });
+
+  it("refuse a species the file doesn't carry", () => {
+    const c = fighter();
+    const file = JSON.parse(JSON.stringify(exportCharacter({ ...c, build: { ...c.build, species: { ...c.build.species, id: "hb-gone" } } }, content)));
+    expect(() => importCharacter(file, content)).toThrow(/doesn't have/);
+  });
+
+  it("can't be removed while the character is one", () => {
+    const c = asMoth(fighter());
+    expect(removeHomebrew(c, "species", "hb-moth")).toBe(c);
+    const human = { ...c, build: { ...c.build, species: { ...c.build.species, id: "human", size: "medium" as const } } };
+    expect(removeHomebrew(human, "species", "hb-moth").homebrew?.species).toEqual([]);
+  });
+});

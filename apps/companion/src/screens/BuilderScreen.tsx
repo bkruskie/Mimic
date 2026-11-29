@@ -13,7 +13,8 @@ import {
   derive,
   findBackground,
   findClass,
-  findSpecies,
+  homebrewSpeciesDef,
+  speciesOf,
   fullHeal,
   grantEquipment,
   type Ability,
@@ -33,6 +34,7 @@ import {
   SpeciesEditor,
   WeaponMasteryEditor,
 } from "../components/editors";
+import { SpeciesForm } from "../components/homebrew";
 import { ClassSpellsEditor, MagicInitiateEditor } from "../components/spells";
 import { setBackground, setClass, setSpecies } from "../lib/edit";
 import { BackIcon } from "../lib/icons";
@@ -58,6 +60,8 @@ export function BuilderScreen() {
     createCharacter(content, { name: "", classId: "fighter", speciesId: "human", backgroundId: "soldier" }),
   );
   const [picked, setPicked] = useState({ class: false, species: false, background: false });
+  // The homebrew species form: "new", or the id of the species being edited.
+  const [speciesForm, setSpeciesForm] = useState<string | null>(null);
   const [step, setStep] = useState<StepId>("class");
   const [equipment, setEquipment] = useState<{ cls: string | null; bg: string | null }>({ cls: null, bg: null });
   const [saving, setSaving] = useState(false);
@@ -137,19 +141,45 @@ export function BuilderScreen() {
       {step === "species" && (
         <>
           <PickGrid
-            items={content.species.map((s) => ({ id: s.id, name: s.name, detail: `${s.sizeText.replace(/ \(.*/, "")}, speed ${s.speed} ft.` }))}
+            items={[...content.species, ...(draft.homebrew?.species ?? []).map(homebrewSpeciesDef)].map((s) => ({
+              id: s.id,
+              name: s.name,
+              detail: `${s.id.startsWith("hb-") ? "Your own, " : ""}${s.sizeText.replace(/ \(.*/, "")}, speed ${s.speed} ft.`,
+            }))}
             selected={picked.species ? draft.build.species.id : null}
             onPick={(id) => {
               setDraft((c) => setSpecies(c, content, id));
               setPicked((p) => ({ ...p, species: true }));
             }}
           />
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setSpeciesForm("new")}>
+              Make your own species
+            </button>
+            {picked.species && draft.build.species.id.startsWith("hb-") && (
+              <button type="button" className="btn btn-quiet" onClick={() => setSpeciesForm(draft.build.species.id)}>
+                Edit {speciesOf(content, draft).name}
+              </button>
+            )}
+          </div>
+          {speciesForm && (
+            <SpeciesForm
+              species={speciesForm === "new" ? null : (draft.homebrew?.species?.find((s) => s.id === speciesForm) ?? null)}
+              inUse={speciesForm === draft.build.species.id}
+              update={update}
+              onClose={() => setSpeciesForm(null)}
+              onCreated={(id) => {
+                setDraft((c) => setSpecies(c, content, id));
+                setPicked((p) => ({ ...p, species: true }));
+              }}
+            />
+          )}
           {picked.species && (
             <>
               <SpeciesEditor character={draft} sheet={sheet} update={update} />
               <section className="section">
-                <h3>{findSpecies(content, draft.build.species.id).name} traits</h3>
-                {findSpecies(content, draft.build.species.id).traits.map((t) => (
+                <h3>{speciesOf(content, draft).name} traits</h3>
+                {speciesOf(content, draft).traits.map((t) => (
                   <details key={t.name} className="feature">
                     <summary>{t.name}</summary>
                     <Markdown text={t.text} />

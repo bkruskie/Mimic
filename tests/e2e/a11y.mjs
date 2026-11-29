@@ -575,6 +575,17 @@ try {
   await player.getByRole("button", { name: /^Rogue/ }).click();
   await player.getByText("Sneak Attack").first().waitFor();
   await audit(player, "builder-class", { shapes: { phone: PHONE, "phone-landscape": PHONE_LANDSCAPE, desktop: DESKTOP } });
+  // The player's own species: the form, with a name and one trait filled in.
+  const openSpeciesForm = async () => {
+    if (!(await player.getByRole("heading", { name: "Make your own species" }).isVisible())) {
+      if (!(await player.getByRole("button", { name: "Make your own species" }).isVisible())) await player.getByRole("button", { name: /^Next: Species/ }).click();
+      await player.getByRole("button", { name: "Make your own species" }).click();
+    }
+    await player.getByLabel("Species name").fill("Mothfolk");
+    await player.getByLabel("Trait name").fill("Dusty wings");
+  };
+  await openSpeciesForm();
+  await audit(player, "builder-own-species", { prepare: openSpeciesForm });
   await player.goto(base);
   const chooser = player.waitForEvent("filechooser");
   await player.getByRole("button", { name: "Import a file" }).click();

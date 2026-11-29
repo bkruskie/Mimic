@@ -11,7 +11,7 @@ A free, local-first tabletop roleplaying platform. Players keep their characters
 - Tap any number to roll it, with Advantage, Disadvantage, damage and critical damage from the result, plus a free dice pad and a roll history.
 - Track HP, temporary HP, death saves, conditions, Exhaustion, limited-use features, spell slots and Pact Magic; Short and Long Rests.
 - Level up to 20 with average or rolled HP, including multiclassing. New choices (subclass, Ability Score Improvements, Eldritch Invocations, Metamagic, Epic Boons) appear under To do.
-- Homebrew: your own features, attacks, subclasses and bonuses, each shown where the numbers are explained.
+- Homebrew: your own features, attacks, subclasses, species and bonuses, each shown where the numbers are explained. A species of your own (name, creature type, size, speed, darkvision and traits) is made right in the builder.
 - Phone, tablet and desktop layouts.
 - Play at a DM's table: the DM opens `studio.html`, creates a campaign and shares the invite link or QR code. Players join from their sheet; the DM sees the party's sheets and rolls, can roll in secret, and can open a read-only table display (`display.html`) on a second screen. Devices meet through public Nostr relays and connect directly; nothing is stored on a server.
 - The DM can deal damage, heal, give temporary hit points and set conditions on a connected player's sheet; the player is told what changed.
