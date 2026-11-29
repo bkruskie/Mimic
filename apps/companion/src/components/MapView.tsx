@@ -1,15 +1,18 @@
 /**
  * A battle map: tiles, a grid of squares or hexes, tokens and, for the DM, the fog drawn over cells players can't see.
- * Used by the DM page, the player's sheet and the table display. Plain DOM and SVG, no canvas, so it stays crisp
- * when zoomed and simple to test.
+ * Used by the DM page, the player's sheet and the table display. DOM and SVG, with tokens drawn on one canvas.
  *
  * Kept fast with 200 tokens on a phone (docs/benchmarks.md): everything over the tiles is laid out in image pixels
- * and scaled with one CSS transform, so zooming re-renders only the tiles. Token borders and pins keep their size on
- * screen through the zoom, as the --k variable. Each layer is built once per change to what it
- * shows, and a dragged token re-renders alone. Fog and darkness are single paths of merged runs of cells.
+ * and scaled with one CSS transform, so zooming re-renders only the tiles and redraws the token canvas. Pins keep
+ * their size on screen through the zoom, as the --k variable. Tokens are drawn on a canvas covering the screen and
+ * a margin (tokenCanvas.ts), placed in screen pixels like the tiles; each token keeps an invisible button over it,
+ * so pointers, keyboards, screen readers and tests find it as before. A focused token's button shows the focus ring,
+ * inside the disc. Each layer is built once per change to what it shows, and a dragged token's button re-renders
+ * alone. Fog and darkness are single paths of merged runs of cells.
  */
 import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, distanceFeet, gridKind, gridPaths, polygonPath, rows, tokenSpotAt, type MapScene, type Point, type Token } from "@mimicbox/table";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { canvasDensity, contains, drawRegion, drawTokens, visibleRegion, type PlacedToken, type Region, type TokenLook } from "./tokenCanvas";
 
 export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "wall" | "erase" | "door" | "pin" | "light";
 /** Tools that paint across squares by dragging. */
@@ -86,6 +89,40 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
   }, [map.width, map.height, fit]);
 
   const scale = fitScale * zoom;
+  const W = map.width;
+  const H = map.height;
+
+  // The part of the map the token canvas covers: what's on screen and a margin, redrawn when a scroll leaves it.
+  const [region, setRegion] = useState<(Region & { scale: number }) | null>(null);
+  const view = useRef({ scale, W, H, region: region });
+  view.current.scale = scale;
+  view.current.W = W;
+  view.current.H = H;
+  const checkRegion = useCallback((force: boolean) => {
+    const el = box.current;
+    if (!el) return;
+    const { scale: s, W: w, H: h, region: current } = view.current;
+    const visible = visibleRegion(el, s, w, h);
+    if (!force && current && current.scale === s && contains(current, visible)) return;
+    const next = { ...drawRegion(visible, w, h), scale: s };
+    view.current.region = next;
+    setRegion(next);
+  }, []);
+  useLayoutEffect(() => checkRegion(true), [scale, W, H, checkRegion]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onChange = () => checkRegion(false);
+    el.addEventListener("scroll", onChange, { passive: true });
+    const ro = new ResizeObserver(onChange);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", onChange);
+      ro.disconnect();
+    };
+  }, [checkRegion]);
+  const [focusedTokenId, setFocusedTokenId] = useState<string | null>(null);
+  const look = useTheme();
   const cellAt = (e: PointerEvent): { x: number; y: number } => {
     const r = surface.current!.getBoundingClientRect();
     return gridCellAt(map, (e.clientX - r.left) / scale, (e.clientY - r.top) / scale);
@@ -162,8 +199,6 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     setDrag(null);
   }
 
-  const W = map.width;
-  const H = map.height;
   // Each layer is rebuilt only when what it shows changes: not on zoom, a drag, the ruler or painting.
   const tileLayer = useMemo(
     () =>
@@ -250,12 +285,35 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
       }),
     [pins, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const tokenLayer = tokens.map((t) => {
-    const at = drag?.token.id === t.id ? drag : t;
-    const { cx, cy } = center(at.x, at.y);
+  const placed = useMemo(
+    (): PlacedToken[] =>
+      tokens.map((t) => {
+        const at = drag?.token.id === t.id ? drag : t;
+        const c = cellCentre(map, at.x, at.y);
+        return { token: t, cx: c.x, cy: c.y };
+      }),
+    [tokens, drag, size, offsetX, offsetY, W, H, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const tokenLayer = placed.map(({ token: t, cx, cy }) => {
     const movable = tool === "move" || tool === "view" ? canMove(t) : false;
-    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} onGrab={grab} />;
+    // Only the focused token's button depends on the zoom: its focus ring keeps its size on screen.
+    const ring = t.id === focusedTokenId ? 1 / scale : null;
+    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
   });
+  // Draws the tokens. Skipped while the region is from an earlier zoom: a new one is on its way in this frame.
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = canvas.current;
+    if (!c || !region || region.scale !== scale) return;
+    const density = canvasDensity(region, scale, window.devicePixelRatio);
+    const w = Math.max(1, Math.round(region.w * density));
+    const h = Math.max(1, Math.round(region.h * density));
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId });
+  }, [placed, region, scale, size, activeTokenId, look]);
 
   return (
     <div className="map-view">
@@ -287,11 +345,17 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
                 </g>
               )}
             </svg>
-            {/* Pins and token borders keep their size on screen: --k is the zoom. */}
+            {/* Pins keep their size on screen: --k is the zoom. Token buttons don't use it, so zooming restyles none. */}
             <div className="map-marks" style={{ "--k": scale } as CSSProperties}>
               {pinLayer}
-              {tokenLayer}
             </div>
+          </div>
+          {/* Token drawings, in screen pixels like the tiles: a canvas inside the zoomed layer is rescaled every frame
+              while the map scrolls. */}
+          {region && <canvas ref={canvas} className="map-tokens" aria-hidden="true" style={{ left: region.x * scale, top: region.y * scale, width: region.w * scale, height: region.h * scale }} />}
+          {/* Token buttons over their drawings: they draw nothing but the focus ring. */}
+          <div className="map-layer" style={{ width: W, height: H, transform: `scale(${scale})` }}>
+            <div className="map-marks">{tokenLayer}</div>
           </div>
         </div>
       </div>
@@ -315,31 +379,46 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
   );
 }
 
-/** One token, laid out in image pixels. Re-renders only when it changes. */
-const TokenButton = memo(function TokenButton({ token: t, left, top, size, movable, acting, onGrab }: { token: Token; left: number; top: number; size: number; movable: boolean; acting: boolean; onGrab: (t: Token, pointerId: number) => void }) {
+/** One token's button, laid out in image pixels over its drawing on the canvas. Re-renders only when it changes. */
+const TokenButton = memo(function TokenButton({ token: t, left, top, size, movable, acting, ring, onGrab, onFocusChange }: { token: Token; left: number; top: number; size: number; movable: boolean; acting: boolean; ring: number | null; onGrab: (t: Token, pointerId: number) => void; onFocusChange: (id: string | null) => void }) {
   return (
     <button
       type="button"
       className={`token ${t.hidden ? "hidden" : ""} ${movable ? "movable" : ""} ${acting ? "acting" : ""}`}
       aria-label={`${t.name}${t.hidden ? " (hidden)" : ""}${acting ? ", acting now" : ""}`}
       title={t.name}
-      // In image pixels; the border, shadow and smallest text size keep their size on screen (styles.css).
-      style={{ left, top, width: size * 0.84, height: size * 0.84, background: t.color, fontSize: `max(calc(10px / var(--k)), ${size * 0.32}px)` }}
+      // With keyboard focus, `ring` is one screen pixel in image pixels: the outline is 3 of them, inside the disc.
+      style={{ left, top, width: size * 0.84, height: size * 0.84, ...(ring ? { outlineWidth: 3 * ring, outlineOffset: -3 * ring } : {}) }}
+      onFocus={(e) => onFocusChange(e.currentTarget.matches(":focus-visible") ? t.id : null)}
+      onBlur={() => onFocusChange(null)}
       onPointerDown={(e) => {
         if (!movable) return;
         e.stopPropagation();
         onGrab(t, e.pointerId);
       }}
-    >
-      {initials(t.name)}
-    </button>
+    />
   );
 });
 
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
+/** The theme's turn colour and display font for the canvas, read again when the theme changes or fonts load. */
+function useTheme(): Pick<TokenLook, "font" | "brass"> {
+  const read = () => {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    return { font: v("--font-display", "serif"), brass: v("--brass", "#c9973f") };
+  };
+  const [look, setLook] = useState(read);
+  useEffect(() => {
+    // Always a new object, so the canvas is drawn again, also when fonts load and the initials' font changes.
+    const update = () => setLook(read());
+    const mo = new MutationObserver(update);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    document.fonts?.ready.then(update);
+    document.fonts?.addEventListener?.("loadingdone", update);
+    return () => {
+      mo.disconnect();
+      document.fonts?.removeEventListener?.("loadingdone", update);
+    };
+  }, []);
+  return look;
+}
