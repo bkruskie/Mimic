@@ -117,7 +117,7 @@ export function runEncounter(c: HostCampaign, encounterId: string, dice: Encount
         const tokenId = newId();
         const x = Math.min(columns(map) - 1, Math.floor(columns(map) / 2) + (slot % 5));
         const y = Math.min(rows(map) - 1, Math.floor(rows(map) / 2) + Math.floor(slot / 5));
-        next = saveToken(next, map.id, { id: tokenId, name, x, y, memberId: null, hidden: g.hidden, color: "#D9476B" });
+        next = saveToken(next, map.id, { id: tokenId, name, x, y, memberId: null, hidden: g.hidden, color: "#D9476B", fight: true });
         combatant.tokenId = tokenId;
       }
       next = addCombatant(next, combatant);

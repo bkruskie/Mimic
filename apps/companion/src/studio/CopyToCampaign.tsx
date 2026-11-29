@@ -1,17 +1,19 @@
 /**
  * Prepare → Campaign → Copy to another campaign: the campaign library's first slice. The DM ticks maps, world
- * entries, handouts, encounters and adventures here and copies them into another campaign on this device, with
- * their pictures and map tiles. What a copy is lives in packages/table/src/library.ts.
+ * entries, handouts, encounters, adventures, pictures for the table and sounds here and copies them into another
+ * campaign on this device, with their pictures, map tiles and sound files. What a copy is lives in
+ * packages/table/src/library.ts.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
 import { copyToCampaign, countPick, describeCount, emptyPick, entriesInside, withNeeds, type LibraryPick } from "@mimicbox/table";
 import { useEffect, useState } from "react";
-import { getCampaign, listCampaigns, loadImage, loadTiles, saveCampaign, saveImage, saveTiles, STUDIO_CHANNEL, type StudioCampaign } from "./store";
+import { StoredImage } from "./pictures";
+import { getCampaign, listCampaigns, loadImage, loadSound, loadTiles, saveCampaign, saveImage, saveSound, saveTiles, STUDIO_CHANNEL, type StudioCampaign } from "./store";
 
-type Kind = "maps" | "entries" | "handouts" | "encounters" | "adventures" | "scenes";
+type Kind = keyof LibraryPick;
 
-/** One kind of thing, as check boxes. */
-function Choose({ legend, options, chosen, onToggle }: { legend: string; options: { id: string; label: string }[]; chosen: string[]; onToggle: (id: string, on: boolean) => void }) {
+/** One kind of thing, as check boxes; a picture shows beside its caption. */
+function Choose({ legend, options, chosen, onToggle }: { legend: string; options: { id: string; label: string; imageId?: string }[]; chosen: string[]; onToggle: (id: string, on: boolean) => void }) {
   if (!options.length) return null;
   return (
     <fieldset className="field scene-picks">
@@ -20,6 +22,11 @@ function Choose({ legend, options, chosen, onToggle }: { legend: string; options
         {options.map((o) => (
           <label key={o.id} className="check">
             <input type="checkbox" checked={chosen.includes(o.id)} onChange={(e) => onToggle(o.id, e.currentTarget.checked)} />
+            {o.imageId && (
+              <span className="pick-thumb">
+                <StoredImage id={o.imageId} alt="" />
+              </span>
+            )}
             {o.label}
           </label>
         ))}
@@ -51,7 +58,7 @@ export function CopyToCampaign({ campaign }: { campaign: StudioCampaign }) {
   const scenes = campaign.scenes ?? [];
   const loose = scenes.filter((s) => !s.adventureId);
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const anything = [campaign.maps, campaign.world, campaign.handouts, campaign.encounters, campaign.scenes].some((l) => (l ?? []).length > 0);
+  const anything = [campaign.maps, campaign.world, campaign.handouts, campaign.encounters, campaign.scenes, campaign.art, campaign.sounds].some((l) => (l ?? []).length > 0);
   if (!others || !anything) return null;
 
   const toggle = (kind: Kind, id: string, on: boolean) => {
@@ -87,17 +94,36 @@ export function CopyToCampaign({ campaign }: { campaign: StudioCampaign }) {
         const tiles = await loadTiles(t.from);
         if (tiles.size) await saveTiles(t.to, tiles);
       }
+      const lost = new Set<string>();
       for (const i of r.images) {
         const data = await loadImage(i.from);
         if (data) await saveImage(i.to, data);
+        else lost.add(i.to);
       }
-      await saveCampaign({ ...fresh, ...r.campaign });
+      // Scene art is nothing without its picture, and a sound without its file: those stay behind, and the DM is told.
+      let copied = r.campaign;
+      const dropped = [...r.dropped];
+      for (const a of (copied.art ?? []).filter((x) => lost.has(x.imageId))) {
+        dropped.push(`${a.caption || "A picture for the table"} wasn't copied: its picture isn't on this computer any more.`);
+        copied = { ...copied, art: (copied.art ?? []).filter((x) => x.id !== a.id) };
+      }
+      for (const s of r.sounds) {
+        const blob = await loadSound(s.from);
+        if (blob) await saveSound(s.to, blob);
+        else {
+          const track = (copied.sounds ?? []).find((x) => x.id === s.to);
+          dropped.push(`${track?.name ?? "A sound"} wasn't copied: its sound file isn't on this computer any more.`);
+          copied = { ...copied, sounds: (copied.sounds ?? []).filter((x) => x.id !== s.to) };
+        }
+      }
+      const count = { ...r.copied, art: r.copied.art - (r.campaign.art ?? []).length + (copied.art ?? []).length, sounds: r.copied.sounds - (r.campaign.sounds ?? []).length + (copied.sounds ?? []).length };
+      await saveCampaign({ ...fresh, ...copied });
       if (globalThis.BroadcastChannel) {
         const channel = new BroadcastChannel(STUDIO_CHANNEL);
         channel.postMessage({ t: "campaign-changed", id: target.id });
         channel.close();
       }
-      setResult({ id: target.id, name: target.name, text: describeCount(r.copied), dropped: r.dropped });
+      setResult({ id: target.id, name: target.name, text: describeCount(count), dropped });
       setPick(emptyPick());
     } catch (e) {
       setError(`Copying failed, so nothing was added to ${target.name}. ${e instanceof Error ? e.message : ""} Try again, or free some space on this device.`.replace(/\s+/g, " "));
@@ -111,12 +137,12 @@ export function CopyToCampaign({ campaign }: { campaign: StudioCampaign }) {
       <h2 id="copy-heading">Copy to another campaign</h2>
       {others.length === 0 ? (
         <p className="muted small" style={{ marginTop: 4 }}>
-          Maps, world entries, handouts, encounters and adventures can be copied into another campaign on this device. Create that campaign first, from <a href="#/">your campaigns</a>.
+          Maps, world entries, handouts, encounters, adventures, pictures for the table and sounds can be copied into another campaign on this device. Create that campaign first, from <a href="#/">your campaigns</a>.
         </p>
       ) : (
         <div className="stack" style={{ marginTop: 4 }}>
           <p className="muted small" style={{ margin: 0, maxWidth: "80ch" }}>
-            Copies arrive hidden from players, with nothing revealed; your players' tokens and the fight in progress stay here. Ticking an adventure or encounter also ticks what it uses, and a world entry the entries inside it.
+            Copies arrive hidden from players, with nothing revealed, shown or playing. Your players' tokens and the creatures a fight put on a map stay here, unless you've since moved them in Prepare. Ticking an adventure or encounter also ticks what it uses, and a world entry the entries inside it.
           </p>
           <label className="field" style={{ maxWidth: 420 }}>
             <span>Copy into</span>
@@ -133,6 +159,8 @@ export function CopyToCampaign({ campaign }: { campaign: StudioCampaign }) {
           <Choose legend="Maps" options={(campaign.maps ?? []).map((m) => ({ id: m.id, label: m.name }))} chosen={pick.maps} onToggle={(id, on) => toggle("maps", id, on)} />
           <Choose legend="World entries" options={(campaign.world ?? []).map((e) => ({ id: e.id, label: e.title }))} chosen={pick.entries} onToggle={(id, on) => toggle("entries", id, on)} />
           <Choose legend="Handouts" options={(campaign.handouts ?? []).map((h) => ({ id: h.id, label: h.title }))} chosen={pick.handouts} onToggle={(id, on) => toggle("handouts", id, on)} />
+          <Choose legend="Pictures for the table" options={(campaign.art ?? []).map((a) => ({ id: a.id, label: a.caption || "No caption", imageId: a.imageId }))} chosen={pick.art} onToggle={(id, on) => toggle("art", id, on)} />
+          <Choose legend="Sounds" options={(campaign.sounds ?? []).map((s) => ({ id: s.id, label: s.name }))} chosen={pick.sounds} onToggle={(id, on) => toggle("sounds", id, on)} />
           <div className="row">
             <button className="btn btn-primary" disabled={!total || !target || busy} onClick={() => void copy()}>
               {busy ? "Copying…" : `Copy to ${target?.name ?? "the campaign"}`}
@@ -147,7 +175,7 @@ export function CopyToCampaign({ campaign }: { campaign: StudioCampaign }) {
           {result && (
             <div className="notice notice-todo" role="status">
               <p style={{ margin: 0 }}>
-                Copied {result.text} to {result.name}, hidden from players. <a href={`#/c/${result.id}`}>Open {result.name}</a>
+                Copied {result.text} to {result.name}. None of it is shown to players or playing until you choose. <a href={`#/c/${result.id}`}>Open {result.name}</a>
               </p>
               {result.dropped.map((d) => (
                 <p key={d} style={{ margin: "4px 0 0" }}>

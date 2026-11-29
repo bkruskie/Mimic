@@ -961,6 +961,11 @@ try {
   await salt.getByLabel("Campaign name").fill("The Salt Road");
   await salt.getByRole("button", { name: "Create campaign" }).click();
   await salt.getByRole("heading", { name: "The Salt Road" }).waitFor();
+  // Rain plays in The Sunken Bell while the DM copies: copying doesn't change what's playing.
+  await dmTo(dm.page, "play");
+  const bellSound = dm.page.getByRole("region", { name: "Sound", exact: true });
+  await bellSound.getByRole("button", { name: "Play rain on the docks" }).click();
+  await eventually(async () => (await bellSound.getByRole("button", { name: "Stop rain on the docks" }).count()) === 1, "rain plays in The Sunken Bell");
   await dmTo(dm.page, "world");
   await dmTo(dm.page, "campaign");
   const copyBox = dm.page.getByRole("region", { name: "Copy to another campaign" });
@@ -974,10 +979,17 @@ try {
   );
   await copyBox.getByRole("group", { name: "World entries" }).getByLabel("Port Ashen", { exact: true }).check();
   check(await copyBox.getByRole("group", { name: "World entries" }).getByLabel("Mara the ferrywoman").isChecked(), "ticking Port Ashen ticks Mara, who is inside it");
+  await copyBox.getByRole("group", { name: "Pictures for the table" }).getByLabel("docks").check();
+  await eventually(async () => copyBox.getByRole("group", { name: "Pictures for the table" }).locator("img").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0), "the picture for the table shows beside its caption in the picker");
+  await copyBox.getByRole("group", { name: "Sounds" }).getByLabel("rain on the docks").check();
   await shot(dm.page, "dm-copy-to-campaign");
   await copyBox.getByRole("button", { name: "Copy to The Salt Road" }).click();
   const copiedNote = await copyBox.getByRole("status").innerText();
-  check(/Copied 1 map, \d world entr(y|ies), 1 handout, 1 encounter and 1 adventure with 2 scenes to The Salt Road/.test(copiedNote), `the DM copies them and is told what arrived (${copiedNote.split("\n")[0]})`);
+  check(/Copied 1 map, \d world entr(y|ies), 1 handout, 1 encounter, 1 adventure with 2 scenes, 1 picture for the table and 1 sound to The Salt Road\. None of it is shown/.test(copiedNote), `the DM copies them and is told what arrived (${copiedNote.split("\n")[0]})`);
+  await dmTo(dm.page, "play");
+  check((await bellSound.getByRole("button", { name: "Stop rain on the docks" }).getAttribute("aria-pressed")) === "true", "the rain is still playing in The Sunken Bell after the copy");
+  await bellSound.getByRole("button", { name: "Stop all" }).click();
+  await eventually(async () => (await bellSound.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "and stops with Stop all");
   // The other tab had The Salt Road open: it takes the copies instead of saving over them.
   await dmTo(salt, "world");
   await salt.getByRole("region", { name: "World" }).getByRole("button", { name: /Port Ashen/ }).first().click();
@@ -997,6 +1009,22 @@ try {
   await salt.getByRole("button", { name: "Run Docks ambush" }).click();
   await eventually(async () => (await salt.getByRole("group", { name: "docks, as you see it" }).locator(".token").count()) === tokensBefore + 3, "running the copied encounter puts its three creatures on the copied map");
   await shot(salt, "dm-copied-encounter");
+  // The copied picture goes up on The Salt Road's own display, and the copied sound plays there.
+  const saltTable = salt.getByRole("region", { name: "Table display" });
+  check((await saltTable.getByRole("button", { name: "Back to the map" }).count()) === 0, "the copied picture arrives not on the display");
+  const [saltDisplay] = await Promise.all([salt.waitForEvent("popup"), salt.getByRole("button", { name: "Open table display" }).click()]);
+  saltDisplay.on("pageerror", (e) => errors.push(`Salt Road display: ${e.message}`));
+  await saltDisplay.setViewportSize({ width: 1280, height: 720 });
+  await saltDisplay.locator(".display-map .map-surface").waitFor();
+  await saltTable.getByRole("button", { name: "Show docks on the display" }).click();
+  await eventually(async () => saltDisplay.locator(".display-art img").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0), "the copied picture goes up on The Salt Road's display, with its picture");
+  await saltTable.getByRole("button", { name: "Back to the map" }).click();
+  await saltDisplay.close();
+  const saltSound = salt.getByRole("region", { name: "Sound", exact: true });
+  await saltSound.getByRole("button", { name: "Play rain on the docks" }).click();
+  await eventually(async () => (await saltSound.getByRole("button", { name: "Stop rain on the docks" }).getAttribute("aria-pressed")) === "true", "the copied sound plays in The Salt Road");
+  await saltSound.getByRole("button", { name: "Stop all" }).click();
+  await eventually(async () => (await saltSound.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "and stops");
   await salt.close();
 
   const [vaultFile] = await Promise.all([bob.page.waitForEvent("download"), (async () => {
