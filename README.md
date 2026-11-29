@@ -35,6 +35,8 @@ Maps can be dark: the party sees only what light reaches, from lights the DM pla
 
 The table display has three layouts, picked on the display itself and kept for that window: the map edge to edge, the map beside the turn order and party, or the party and rolls with no map (for a wall TV beside a projected map). Its controls fade away when the pointer rests. Open more than one display (each picks its own layout), and put scene art up on them over the map: a tavern, a storm, a villain's face. Players' own devices never get it.
 
+Add your own ambient sound and music (rain, a tavern, a battle theme) and play it from the DM's computer: several at once, each looping at its own volume, fading in and out. Sound files stay on that computer and aren't in backups.
+
 Dark by default, with a light Parchment theme for bright rooms and projectors. Each device picks its own (or follows the device setting), and a table display opened from the studio follows the DM's choice.
 
 Plan the game as scenes, in order. Each holds the DM's notes, the map to show, the fight to run, and the handouts and world pages to reveal. In Play, the scene being played shows all of it with one tap each, and Next scene moves on and shows the next map.

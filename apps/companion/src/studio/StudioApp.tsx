@@ -49,6 +49,7 @@ import { SessionPlay, SessionsPanel } from "./Sessions";
 import { ThemePicker } from "../components/ThemePicker";
 import { ScenePlay, ScenesPanel } from "./Scenes";
 import { TableArt } from "./TableArt";
+import { SoundPanel, stopAllSound } from "./Sounds";
 import { EncountersPanel, RunEncounters } from "./Encounters";
 import { BestiaryAdd, StatBlock, useMonsters, type NewCombatant } from "./Bestiary";
 import { Drawer } from "../components/Drawer";
@@ -196,6 +197,8 @@ function CampaignLoader({ id }: { id: string }) {
 
 function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const host = useHost(initial);
+  // Leaving the campaign stops its sound.
+  useEffect(() => stopAllSound, []);
   const { campaign, update } = host;
   const members = Object.values(campaign.members).sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
   const here = members.filter((m) => host.connected.includes(m.userId)).length;
@@ -478,6 +481,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                 <TableArt campaign={campaign} update={update} />
+                <SoundPanel campaign={campaign} update={update} />
                 {partySection}
                 {dice}
               </SidePanel>
@@ -489,6 +493,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                 <TableArt campaign={campaign} update={update} />
+                <SoundPanel campaign={campaign} update={update} />
                 {partySection}
                 {dice}
               </aside>

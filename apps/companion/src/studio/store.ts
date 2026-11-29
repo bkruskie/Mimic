@@ -6,6 +6,16 @@ import type { HostCampaign } from "@mimicbox/table";
 export interface StudioCampaign extends HostCampaign {
   /** WebSocket relays the DM runs; empty means the public Nostr relays. */
   relays: string[];
+  /** Ambient sounds for this campaign, played from this computer. The audio itself is kept under "sound:<id>". */
+  sounds?: SoundTrack[];
+}
+
+export interface SoundTrack {
+  id: string;
+  name: string;
+  loop: boolean;
+  /** 0 to 1. */
+  volume: number;
 }
 
 const DB = "mimicbox-studio";
@@ -84,3 +94,14 @@ export const saveImage = (id: string, data: string) =>
   );
 export const loadImage = (id: string) => run<string | undefined>("readonly", (s) => s.get(`image:${id}`) as IDBRequest<string | undefined>, "tiles");
 export const deleteImage = (id: string) => run("readwrite", (s) => s.delete(`image:${id}`), "tiles").then(() => undefined);
+
+/** Ambient sound files, kept beside pictures under "sound:<id>". They stay on this computer: backups leave them out. */
+export const saveSound = (id: string, data: Blob) =>
+  run("readwrite", (s) => s.put(data, `sound:${id}`), "tiles").then(
+    () => undefined,
+    () => {
+      throw new Error("Saving the sound failed. The device may be out of space.");
+    },
+  );
+export const loadSound = (id: string) => run<Blob | undefined>("readonly", (s) => s.get(`sound:${id}`) as IDBRequest<Blob | undefined>, "tiles");
+export const deleteSound = (id: string) => run("readwrite", (s) => s.delete(`sound:${id}`), "tiles").then(() => undefined);
