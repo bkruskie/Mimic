@@ -19,6 +19,8 @@ export interface SoundTrack {
 }
 
 const DB = "mimicbox-studio";
+/** Tabs of the studio tell each other here when one saves into a campaign another may have open. */
+export const STUDIO_CHANNEL = "mimicbox-studio";
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

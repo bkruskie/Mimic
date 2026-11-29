@@ -40,7 +40,7 @@ export function SpellsTab({ character, sheet, update, ask }: SheetProps) {
     <>
       {sheet.spellcastingClasses.map((x) => (
         <section className="section" key={x.classId}>
-          {multiple && <h2>{findClass(content, x.classId).name} spells</h2>}
+          {multiple ? <h2>{findClass(content, x.classId).name} spells</h2> : <h2 className="sheet-wide-only">Spellcasting</h2>}
           <div className="ability-grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
             <div className="ability">
               <span className="abbr">Ability</span>

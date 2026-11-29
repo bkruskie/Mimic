@@ -930,6 +930,52 @@ try {
   await eventually(async () => (await laptop.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
   await laptop.context.close();
 
+  // ----- The campaign library: prepared things copied into another campaign, and used there -----
+  const salt = await dm.context.newPage();
+  salt.on("pageerror", (e) => errors.push(`DM, second tab: ${e.message}`));
+  salt.on("console", (m) => m.type() === "error" && errors.push(`DM, second tab: ${m.text()}`));
+  await salt.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}`);
+  await salt.getByLabel("Campaign name").fill("The Salt Road");
+  await salt.getByRole("button", { name: "Create campaign" }).click();
+  await salt.getByRole("heading", { name: "The Salt Road" }).waitFor();
+  await dmTo(dm.page, "world");
+  await dmTo(dm.page, "campaign");
+  const copyBox = dm.page.getByRole("region", { name: "Copy to another campaign" });
+  await copyBox.getByLabel("Copy into").selectOption({ label: "The Salt Road" });
+  await copyBox.getByRole("group", { name: "Adventures" }).getByLabel(/^The drowned choir/).check();
+  check(
+    (await copyBox.getByRole("group", { name: "Maps" }).getByLabel("docks").isChecked()) &&
+      (await copyBox.getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").isChecked()) &&
+      (await copyBox.getByRole("group", { name: "Handouts" }).getByLabel("The ferryman's letter").isChecked()),
+    "ticking an adventure ticks the map, fight and handout its scenes use",
+  );
+  await copyBox.getByRole("group", { name: "World entries" }).getByLabel("Port Ashen", { exact: true }).check();
+  check(await copyBox.getByRole("group", { name: "World entries" }).getByLabel("Mara the ferrywoman").isChecked(), "ticking Port Ashen ticks Mara, who is inside it");
+  await shot(dm.page, "dm-copy-to-campaign");
+  await copyBox.getByRole("button", { name: "Copy to The Salt Road" }).click();
+  const copiedNote = await copyBox.getByRole("status").innerText();
+  check(/Copied 1 map, \d world entr(y|ies), 1 handout, 1 encounter and 1 adventure with 2 scenes to The Salt Road/.test(copiedNote), `the DM copies them and is told what arrived (${copiedNote.split("\n")[0]})`);
+  // The other tab had The Salt Road open: it takes the copies instead of saving over them.
+  await dmTo(salt, "world");
+  await salt.getByRole("region", { name: "World" }).getByRole("button", { name: /Port Ashen/ }).first().click();
+  await eventually(async () => salt.locator("img.handout-image").evaluateAll((imgs) => imgs.some((i) => i.alt === "Port Ashen" && i.naturalWidth > 0)), "Port Ashen arrives in The Salt Road with its picture");
+  check((await salt.getByRole("button", { name: "Picture only for you" }).count()) === 1 && (await salt.getByRole("button", { name: "Picture shown to players" }).count()) === 0, "hidden from players, though it was shown in The Sunken Bell");
+  await dmTo(salt, "scenes");
+  const saltPlan = await salt.getByRole("region", { name: "Scenes", exact: true }).innerText();
+  check(/The drowned choir[\s\S]*Arrival at the docks[\s\S]*docks map, 1 handout[\s\S]*Trouble on the pier[\s\S]*Docks ambush/.test(saltPlan), "the adventure arrives with its scenes, linked to the copied map, handout and fight");
+  await dmTo(salt, "maps");
+  await salt.getByRole("button", { name: /^docks/ }).click();
+  const saltMap = salt.getByRole("group", { name: "docks, as you see it" });
+  await eventually(async () => (await saltMap.locator(".map-surface > img").count()) === 6, "the copied map shows its picture, all six tiles");
+  check(/0 of 66 squares revealed/.test(await salt.locator("main").innerText()), "with nothing revealed");
+  check((await saltMap.getByRole("button", { name: /Wren|Bram/ }).count()) === 0, "and without the other campaign's party");
+  const tokensBefore = await saltMap.locator(".token").count();
+  await dmTo(salt, "play");
+  await salt.getByRole("button", { name: "Run Docks ambush" }).click();
+  await eventually(async () => (await salt.getByRole("group", { name: "docks, as you see it" }).locator(".token").count()) === tokensBefore + 3, "running the copied encounter puts its three creatures on the copied map");
+  await shot(salt, "dm-copied-encounter");
+  await salt.close();
+
   const [vaultFile] = await Promise.all([bob.page.waitForEvent("download"), (async () => {
     await bob.page.goto(base);
     await bob.page.getByRole("button", { name: "Back up all characters" }).click();
