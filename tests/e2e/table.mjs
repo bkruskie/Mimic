@@ -9,7 +9,8 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/table.mjs
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -529,6 +530,26 @@ try {
   await second.locator(".display-map .map-surface").waitFor();
   check((await display.locator(".display-map .map-surface").count()) === 1, "a second display opens beside the first, each with its own window");
   await second.close();
+
+  // ----- Sound: the DM adds ambient sound and plays it from this computer -----
+  const wav = join(tmpdir(), "rain-on-the-docks.wav");
+  {
+    // Two seconds of quiet noise, as a WAV file.
+    const rate = 8000, n = rate * 2, buf = Buffer.alloc(44 + n * 2);
+    buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+    buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round((Math.random() - 0.5) * 2000), 44 + i * 2);
+    writeFileSync(wav, buf);
+  }
+  const soundBox = dm.page.getByRole("region", { name: "Sound", exact: true });
+  await soundBox.getByLabel("Sound files").setInputFiles(wav);
+  await soundBox.getByRole("button", { name: "Play rain on the docks" }).click();
+  await eventually(async () => (await soundBox.getByRole("button", { name: "Stop rain on the docks" }).getAttribute("aria-pressed")) === "true", "the DM adds a sound and plays it, looping");
+  check((await soundBox.getByRole("button", { name: "Stop all" }).count()) === 1, "with Stop all to hand");
+  await soundBox.getByLabel("Volume of rain on the docks").fill("0.3");
+  await shot(dm.page, "dm-sound");
+  await soundBox.getByRole("button", { name: "Stop all" }).click();
+  await eventually(async () => (await soundBox.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "Stop all stops it");
   await openSheet(alice.page);
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
   await dm.page.getByRole("button", { name: "End combat" }).first().click();

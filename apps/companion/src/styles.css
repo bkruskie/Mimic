@@ -2502,3 +2502,41 @@ body,
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--brass) 12%, transparent);
 }
+
+/* Sound: each track on one line where there's room, wrapping on a narrow panel. */
+.sound-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.sound-name {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sound-row input[type="range"] {
+  flex: 0 1 110px;
+  min-width: 80px;
+  accent-color: var(--brass);
+}
+.sound-row.playing .sound-name {
+  color: var(--brass-bright);
+}
+.sound-play {
+  min-width: 4.5em;
+}
+.sound-foot {
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.sound-master {
+  align-items: center;
+  gap: 8px;
+}
+.sound-master input {
+  accent-color: var(--brass);
+}
