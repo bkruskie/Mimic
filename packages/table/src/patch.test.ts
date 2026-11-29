@@ -368,7 +368,7 @@ describe("co-DMs sent only what changed", () => {
       expect(resyncs).toBeGreaterThan(0);
       expect(checks).toBeGreaterThan(300);
     }
-  });
+  }, 30_000); // 3,000 random changes: about 1.5 s here, slower on a busy machine
 
   it("sends the whole view first, then only changes, and nothing when nothing changed", () => {
     const c = hello(start(), "sam", "Sam");

@@ -266,7 +266,7 @@ describe("cached sight gives the same answers as the plain version", () => {
       c = setWalls(c, "m", [cell(), cell()], true);
       expectSame(m());
     }
-  });
+  }, 30_000); // about 2 s here, slower when the build runs alongside
 });
 
 describe("darkness and fog drawn as merged runs", () => {
