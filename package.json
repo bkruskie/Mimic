@@ -16,10 +16,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "srd:import": "node tools/srd-import/import.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build",
-    "test:e2e": "pnpm --filter @mimicbox/companion build && node tests/e2e/character-sheet.mjs && node tests/e2e/table.mjs"
+    "test:e2e": "pnpm --filter @mimicbox/companion build && node tests/e2e/character-sheet.mjs && node tests/e2e/table.mjs && node tests/e2e/a11y.mjs",
+    "test:a11y": "pnpm --filter @mimicbox/companion build && node tests/e2e/a11y.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.8",
     "playwright-core": "^1.65.1",
     "sharp": "~0.34.5",

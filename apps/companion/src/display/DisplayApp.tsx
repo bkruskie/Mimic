@@ -197,6 +197,7 @@ export function DisplayApp() {
     if (layout === "map")
       return (
         <main className="display display-fill layout-map">
+          <h1 className="visually-hidden">{view.campaign}</h1>
           {map}
           <div className="display-float">
             {spotlight}
@@ -207,8 +208,10 @@ export function DisplayApp() {
       );
     return (
       <main className="display display-fill layout-map-side">
+        <h1 className="visually-hidden">{view.campaign}</h1>
         {map}
-        <aside className="display-side" aria-label="Turns and party">
+        {/* Focusable so the panel can be scrolled from the keyboard when it overflows. */}
+        <aside className="display-side" aria-label="Turns and party" tabIndex={0}>
           {initiative}
           {spotlight}
           {freshRoll && rollLine(freshRoll)}

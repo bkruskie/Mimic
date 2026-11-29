@@ -302,7 +302,7 @@ try {
   await dm.page.getByRole("button", { name: "Add token" }).click();
   // Reveal the top-left two squares by dragging across them.
   await dm.page.getByRole("button", { name: "Reveal squares" }).click();
-  const dmSurface = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface");
+  const dmSurface = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface");
   const box = await dmSurface.boundingBox();
   const k = box.width / 1100;
   await dm.page.mouse.move(box.x + 50 * k, box.y + 50 * k);
@@ -314,7 +314,7 @@ try {
   await shot(dm.page, "dm-map");
 
   await openTable(alice.page);
-  const aliceMap = alice.page.getByRole("img", { name: "docks, the parts you can see" });
+  const aliceMap = alice.page.getByRole("group", { name: "docks, the parts you can see" });
   await eventually(async () => (await aliceMap.locator(".map-surface > img").count()) === 1, "Alice receives only the one tile with revealed squares");
   const pixel = async (x, y) =>
     aliceMap.locator(".map-surface > img").evaluate(
@@ -343,7 +343,7 @@ try {
   await alice.page.mouse.move(tb.x + tb.width / 2 + 100 * ak, tb.y + tb.height / 2, { steps: 5 });
   await alice.page.mouse.up();
   await shot(alice.page, "alice-map");
-  const dmToken = dm.page.getByRole("img", { name: "docks, as you see it" }).getByRole("button", { name: "Wren Ashdown" });
+  const dmToken = dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: "Wren Ashdown" });
   await eventually(async () => {
     const b = await dmToken.boundingBox();
     return b.x - box.x > 100 * k;
@@ -365,7 +365,7 @@ try {
   // Walls and a door: exploring reveals what Wren can see, and the door holds back the rest until it opens.
   // The help text changes with the tool, which can move the map: measure it again before each action.
   const at = async (px, py) => {
-    await dm.page.getByRole("img", { name: "docks, as you see it" }).scrollIntoViewIfNeeded();
+    await dm.page.getByRole("group", { name: "docks, as you see it" }).scrollIntoViewIfNeeded();
     const b = await dmSurface.boundingBox();
     const kk = b.width / 1100;
     return [b.x + px * kk, b.y + py * kk];
@@ -386,7 +386,7 @@ try {
   await dm.page.mouse.click(...(await at(150, 50)));
   await dm.page.getByLabel("Pin text").fill("Boat");
   await dm.page.mouse.click(...(await at(850, 450))); // a square nobody has revealed
-  const dmMapPins = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".pin");
+  const dmMapPins = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".pin");
   check((await dmMapPins.count()) === 3, "the DM places three pins: one only for themselves, two for players");
   await openTable(alice.page);
   await eventually(async () => (await aliceMap.getByLabel("Pin: Way out").count()) === 1, "Alice sees the players' pin on a revealed square");
@@ -438,7 +438,7 @@ try {
   await aliceMap.locator(".map-surface").waitFor();
   const aliceDoorsBefore = await aliceMap.locator(".map-overlay .door").count();
   await dm.page.mouse.click(...(await at(250, 150)));
-  const dmDoors = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-overlay .door.open");
+  const dmDoors = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay .door.open");
   const openBefore = await dmDoors.count();
   // Wait for this new door to reach Alice's map, not one she could already see.
   await eventually(async () => (await aliceMap.locator(".map-overlay .door").count()) > aliceDoorsBefore, "Alice sees the door next to her");
@@ -463,7 +463,7 @@ try {
   await eventually(async () => (await aliceMap.locator(".token").count()) === tokensInLight, "Wren lights a lantern and Alice sees the rat again");
   await dm.page.getByRole("button", { name: "Lights", exact: true }).click();
   await dm.page.mouse.click(...(await at(950, 450)));
-  const dmMap = dm.page.getByRole("img", { name: "docks, as you see it" });
+  const dmMap = dm.page.getByRole("group", { name: "docks, as you see it" });
   check((await dmMap.locator(".light-flame").count()) === 1, "the DM places a light on the map");
   await shot(dm.page, "dm-dark-map");
   check((await aliceMap.locator(".light-flame").count()) === 0, "players never get the light's marker");
@@ -667,7 +667,7 @@ try {
   await dm.page.getByRole("button", { name: "Run Docks ambush" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
   await eventually(async () => /Goblin Boss/.test(await order.innerText()) && (await order.getByText(/^Goblin Warrior \d+$/).count()) >= 2, "Run starts the fight with every creature in the turn order");
-  check((await dm.page.getByRole("img", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 1, "Alice's sheet shows the fight");
   await openTable(alice.page);
   check(!/Goblin Boss/.test(await alice.page.locator("body").innerText()), "but never the hidden Goblin Boss, in the turn order or on the map");
@@ -748,7 +748,7 @@ try {
   await sceneBox.getByRole("button", { name: "Begin Arrival at the docks" }).click();
   await eventually(async () => /Mara waits by the boat/.test(await sceneBox.innerText()), "in Play, the first scene begins with the DM's notes");
   check(/The drowned choir, scene 1 of 2/.test(await sceneBox.innerText()), "under the adventure's title");
-  check((await dm.page.getByRole("img", { name: "docks, as you see it" }).count()) === 1, "and its map showing");
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).count()) === 1, "and its map showing");
   await sceneBox.getByRole("button", { name: "Show The ferryman's letter" }).click();
   await eventually(async () => (await sceneBox.getByRole("button", { name: "Hide The ferryman's letter" }).count()) === 1, "its handout is shown from the scene");
   await sceneBox.getByRole("button", { name: "Hide The ferryman's letter" }).click();
@@ -765,7 +765,11 @@ try {
   await sceneBox.getByRole("button", { name: "Begin A side quest" }).click();
   await sceneBox.getByRole("button", { name: "Finish scene" }).click();
   await eventually(async () => /Every planned scene has been played/.test(await sceneBox.innerText()), "and finishing the last scene says the plan is done");
-  check(/Scene: Arrival at the docks/.test(await dm.page.getByRole("region", { name: "Session", exact: true }).innerText() + (await dm.page.getByRole("list", { name: "Session log" }).innerText())), "the session log marks where each scene began");
+  const sessionRegion = dm.page.getByRole("region", { name: "Session", exact: true });
+  await sessionRegion.getByRole("button", { name: /^Show all \d+ lines$/ }).click();
+  const sceneLog = await sessionRegion.getByRole("list", { name: "Session log" }).innerText();
+  check(/Adventure: The drowned choir/.test(sceneLog) && /Scene: Arrival at the docks/.test(sceneLog), "the session log marks where each adventure and scene began");
+  await sessionRegion.getByRole("button", { name: "Show the latest only" }).click();
   await alice.page.locator(".chip-table").click();
   check(!/Arrival at the docks|Mara waits|drowned choir|spring tide/i.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan or its adventures");
   await alice.page.keyboard.press("Escape");
@@ -865,7 +869,7 @@ try {
   );
   await dmTo(laptop.page, "maps");
   await laptop.page.getByRole("button", { name: /^docks/ }).click();
-  await eventually(async () => (await laptop.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
+  await eventually(async () => (await laptop.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
   await laptop.context.close();
 
   const [vaultFile] = await Promise.all([bob.page.waitForEvent("download"), (async () => {
@@ -1003,7 +1007,7 @@ try {
   await cabin.page.getByLabel("Hex width (px)").fill("100");
   await cabin.page.getByRole("button", { name: "Apply grid" }).click();
   await cabin.page.getByRole("button", { name: "Reveal hexes" }).click();
-  const hexSurface = cabin.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface");
+  const hexSurface = cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface");
   await hexSurface.scrollIntoViewIfNeeded();
   const hb = await hexSurface.boundingBox();
   const hk = hb.width / 1100;
@@ -1013,7 +1017,7 @@ try {
   await cabin.page.getByRole("button", { name: "Show this map to players" }).click();
   await shot(cabin.page, "dm-hex-map");
   await openTable(dana.page);
-  const danaMap = dana.page.getByRole("img", { name: "docks, the parts you can see" });
+  const danaMap = dana.page.getByRole("group", { name: "docks, the parts you can see" });
   await eventually(async () => (await danaMap.locator(".map-surface > img").count()) === 1, "Dana receives the one tile holding that hex");
   const danaPixel = (x, y) =>
     danaMap.locator(".map-surface > img").evaluate(
@@ -1045,7 +1049,7 @@ try {
   await cabin.page.mouse.move(nb.x + 400 * nk, nb.y + 500 * nk, { steps: 6 });
   await cabin.page.mouse.up();
   await eventually(async () => (await cabin.page.locator(".ruler-label").innerText()).trim() === "25 ft", "with no grid, the ruler measures a straight line: 300 by 400 pixels is 25 feet");
-  check((await cabin.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-overlay > path, .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
+  check((await cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay > path, .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
   await dana.context.close();
 
   await cabin.context.close();

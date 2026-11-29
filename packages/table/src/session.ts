@@ -161,6 +161,9 @@ export function describeChanges(before: HostCampaign, after: HostCampaign, now: 
   // The DM's own scenes: in the log as a marker, never in a recap, since their titles are the DM's.
   if (after.currentSceneId && after.currentSceneId !== before.currentSceneId) {
     const scene = (after.scenes ?? []).find((s) => s.id === after.currentSceneId);
+    const was = (before.scenes ?? []).find((s) => s.id === before.currentSceneId);
+    const adventure = scene?.adventureId ? (after.adventures ?? []).find((a) => a.id === scene.adventureId) : undefined;
+    if (adventure && adventure.id !== (was?.adventureId ?? null)) add("scene", `Adventure: ${adventure.title}.`);
     if (scene) add("scene", `Scene: ${scene.title}.`);
   }
 

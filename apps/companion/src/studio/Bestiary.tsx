@@ -260,7 +260,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
             <th scope="row">Check</th>
             {ABILITY_NAMES.map(([a, n]) => (
               <td key={a}>
-                <button type="button" className="roll-link" aria-label={`Roll a ${n} check`} onClick={() => roll(`1d20${monster.abilities[a].mod >= 0 ? "+" : ""}${monster.abilities[a].mod}`, `${n} check`)}>
+                <button type="button" className="roll-link" aria-label={`Roll a ${n} check, ${signed(monster.abilities[a].mod)}`} onClick={() => roll(`1d20${monster.abilities[a].mod >= 0 ? "+" : ""}${monster.abilities[a].mod}`, `${n} check`)}>
                   {signed(monster.abilities[a].mod)}
                 </button>
               </td>
@@ -270,7 +270,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
             <th scope="row">Save</th>
             {ABILITY_NAMES.map(([a, n]) => (
               <td key={a}>
-                <button type="button" className="roll-link" aria-label={`Roll a ${n} save`} onClick={() => roll(`1d20${monster.abilities[a].save >= 0 ? "+" : ""}${monster.abilities[a].save}`, `${n} save`)}>
+                <button type="button" className="roll-link" aria-label={`Roll a ${n} save, ${signed(monster.abilities[a].save)}`} onClick={() => roll(`1d20${monster.abilities[a].save >= 0 ? "+" : ""}${monster.abilities[a].save}`, `${n} save`)}>
                   {signed(monster.abilities[a].save)}
                 </button>
               </td>
@@ -295,7 +295,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
       )}
       {monster.sections.map((s) => (
         <section key={s.title}>
-          <h4>{s.title}</h4>
+          <h3>{s.title}</h3>
           {s.intro && <Markdown text={s.intro} />}
           {s.entries.map((e) =>
             e.text.includes("\n") ? (
@@ -316,7 +316,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
                       key={i}
                       type="button"
                       className="roll-link"
-                      aria-label={`Roll ${e.name} ${seg.kind === "attack" ? "attack" : "damage"}, ${seg.roll}`}
+                      aria-label={`Roll ${e.name} ${seg.kind === "attack" ? "attack" : "damage"}, ${seg.label}`}
                       onClick={() => roll(seg.roll, `${e.name} ${seg.kind === "attack" ? "attack" : "damage"}`)}
                     >
                       {seg.label}

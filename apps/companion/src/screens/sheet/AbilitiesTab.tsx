@@ -17,12 +17,12 @@ export function AbilitiesTab({ sheet, ask }: SheetProps) {
               <button
                 key={a}
                 className="ability"
-                aria-label={`${ABILITY_NAMES[a]} check, ${formatModifier(ab.mod)}`}
                 onClick={() => ask({ label: `${ABILITY_NAMES[a]} check`, expression: "", d20Modifier: ab.mod })}
               >
                 <span className="abbr">{ABILITY_NAMES[a]}</span>
                 <span className="mod">{formatModifier(ab.mod)}</span>
                 <span className="score">{ab.score.value}</span>
+                <span className="visually-hidden">, roll a check</span>
               </button>
             );
           })}

@@ -11,8 +11,10 @@
   --bone-dim: #b5a7b3;
   --brass: #c9973f;
   --brass-bright: #e6b55a;
-  --tongue: #d9476b;
+  /* Deep enough for white text on it (4.8:1); --tongue-text is the same pink lifted for text on dark surfaces. */
+  --tongue: #c93d62;
   --tongue-deep: #b2304f;
+  --tongue-text: #f27d97;
   --moss: #7fa66b;
   --warn: #e0a03a;
   /* DM-only things wear the violet veil. */
@@ -50,6 +52,8 @@
   --r-md: 12px;
   --r-lg: 20px;
   --pad: 16px;
+  /* The smallest thing a finger has to hit (docs/design.md). */
+  --target: 44px;
   --tabbar: 64px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
@@ -70,6 +74,7 @@
   --brass-bright: #74490a;
   --tongue: #b8324f;
   --tongue-deep: #922640;
+  --tongue-text: #a62a47;
   --moss: #4a7638;
   --warn: #935500;
   --veil: #6c4cb0;
@@ -119,6 +124,34 @@ button {
 :focus-visible {
   outline: 2px solid var(--brass-bright);
   outline-offset: 2px;
+}
+::placeholder {
+  color: var(--bone-dim);
+  opacity: 1;
+}
+/* Every control is at least --target tall, including disclosure rows and labels around a check box. */
+:where(summary) {
+  cursor: pointer;
+  min-height: var(--target);
+  padding-block: 10px;
+}
+:where(label:has(> input[type="checkbox"]), label:has(> input[type="radio"])) {
+  min-height: var(--target);
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* A focused control scrolls clear of fixed and sticky bars instead of under them (WCAG 2.4.11). */
+html:has(.tabbar) {
+  scroll-padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + 12px);
+}
+html:has(.builder-footer) {
+  scroll-padding-bottom: calc(var(--target) + 20px + var(--safe-bottom) + 12px);
+}
+html:has(.studio-bar) {
+  scroll-padding-top: calc(2 * var(--target) + 24px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -194,7 +227,8 @@ a {
 
 /* ---------- buttons and fields ---------- */
 .btn {
-  min-height: 44px;
+  min-height: var(--target);
+  min-width: var(--target);
   padding: 10px 16px;
   border-radius: var(--r-md);
   border: 1px solid var(--seam);
@@ -221,7 +255,7 @@ a {
 }
 .btn-danger {
   border-color: var(--tongue);
-  color: var(--tongue);
+  color: var(--tongue-text);
   background: transparent;
 }
 .btn:disabled {
@@ -262,14 +296,15 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--target);
   padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--seam);
   background: transparent;
   font-size: var(--t-sm);
 }
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
   background: var(--brass);
   border-color: var(--brass);
   color: var(--hollow);
@@ -286,6 +321,9 @@ textarea.input {
   background: color-mix(in srgb, var(--warn) 10%, transparent);
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
   font-size: var(--t-sm);
+}
+button.notice {
+  min-height: var(--target);
 }
 .notice-todo {
   border-left-color: var(--brass);
@@ -557,6 +595,10 @@ button.vital:hover {
   background: transparent;
   text-align: left;
 }
+.roll-row:focus-visible {
+  /* The list clips to its rounded corners: draw the ring inside the row. */
+  outline-offset: -2px;
+}
 .roll-row:hover {
   background: var(--grain) var(--lid-raised);
 }
@@ -612,7 +654,7 @@ button.vital:hover {
   flex-wrap: wrap;
 }
 .pill {
-  min-height: 40px;
+  min-height: var(--target);
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--seam);
@@ -632,18 +674,30 @@ button.vital:hover {
 }
 .pips {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
-  margin-top: 6px;
+  /* Each pip's target reaches 7 pixels past its coin: line the coins up with the text. */
+  margin: 0 -7px -7px;
 }
 .pip {
+  /* A 30-pixel coin in a 44-pixel target. */
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  display: grid;
+  place-items: center;
+}
+.pip::after {
+  content: "";
   width: 30px;
   height: 30px;
   border-radius: 50%;
   border: 2px solid var(--brass);
   background: var(--brass);
 }
-.pip[aria-pressed="true"] {
+.pip[aria-pressed="true"]::after {
   background: transparent;
   border-color: var(--seam);
 }
@@ -653,8 +707,8 @@ button.vital:hover {
   gap: 4px;
 }
 .stepper button {
-  width: 40px;
-  height: 40px;
+  width: var(--target);
+  height: var(--target);
   border-radius: var(--r-sm);
   border: 1px solid var(--seam);
   background: var(--hollow);
@@ -691,7 +745,13 @@ button.vital:hover {
   background: var(--grain) var(--lid);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   padding: 18px var(--pad) calc(18px + var(--safe-bottom));
+  /* Focus scrolls a control fully into view, ring included. */
+  scroll-padding: 12px;
   animation: rise 180ms ease-out;
+}
+.drawer:focus-visible {
+  /* The dialog takes focus when it opens so it is announced; its controls show the ring. */
+  outline: none;
 }
 @media (min-width: 720px) {
   .drawer {
@@ -729,7 +789,7 @@ button.vital:hover {
   text-shadow: 0 0 24px var(--brass-bright), 0 0 4px var(--brass);
 }
 .roll-result.fumble .total {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 .roll-result .flag {
   font-family: var(--font-display);
@@ -739,7 +799,7 @@ button.vital:hover {
   color: var(--brass-bright);
 }
 .roll-result.fumble .flag {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 @keyframes chomp {
   0% {
@@ -778,7 +838,7 @@ button.vital:hover {
   color: var(--bone);
 }
 .history .fumble {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 
 .dice-pad {
@@ -877,7 +937,10 @@ details.feature[open] {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding: 4px 0 12px;
+  /* Room for the focus ring inside the scrolling strip. */
+  padding: 6px 6px 12px;
+  margin: 0 -6px;
+  scroll-padding-inline: 12px;
   list-style: none;
   margin: 0;
 }
@@ -887,6 +950,7 @@ details.feature[open] {
   border: 1px solid var(--seam);
   background: transparent;
   padding: 6px 12px;
+  min-height: var(--target);
   font-size: var(--t-sm);
   color: var(--bone-dim);
 }
@@ -896,6 +960,10 @@ details.feature[open] {
 }
 .steps li button.done {
   color: var(--bone);
+}
+/* Finished steps say so with a mark, not only a brighter colour; screen readers hear "Done". */
+.steps li button.done::before {
+  content: "✓ " / "Done: ";
 }
 .choice-grid {
   display: grid;
@@ -1228,7 +1296,7 @@ details.feature[open] {
   font-size: clamp(18px, 1.6vw, 26px);
 }
 .display-conditions {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 .display-latest {
   background: var(--grain) var(--lid);
@@ -1247,7 +1315,7 @@ details.feature[open] {
   color: var(--moss);
 }
 .display-latest.fumble .display-total {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 .display-rolls ul {
   list-style: none;
@@ -1299,7 +1367,7 @@ details.feature[open] {
 }
 .combat-banner.your-turn {
   background: var(--tongue);
-  color: var(--bone);
+  color: var(--on-accent);
   font-weight: 700;
 }
 .initiative {
@@ -1332,7 +1400,7 @@ details.feature[open] {
 }
 .init-input {
   width: 3.4em;
-  min-height: 40px;
+  min-height: var(--target);
   padding: 6px;
   text-align: center;
 }
@@ -1422,6 +1490,10 @@ details.feature[open] {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: default;
 }
+.token:focus-visible {
+  /* Inside the token, so a token at the map's edge isn't cut off. */
+  outline-offset: -2px;
+}
 .token.movable {
   cursor: grab;
   touch-action: none;
@@ -1477,6 +1549,9 @@ details.feature[open] {
   align-content: start;
   background: var(--grain) var(--lid);
   border-left: 1px solid var(--seam);
+}
+.display-side:focus-visible {
+  outline-offset: -2px;
 }
 .display-side .initiative {
   display: grid;
@@ -1575,7 +1650,7 @@ details.feature[open] {
   margin-right: auto;
   font-family: var(--font-display);
   font-size: var(--t-lg);
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 .token.acting {
   border-color: var(--brass);
@@ -1655,7 +1730,7 @@ details.feature[open] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: var(--target);
   padding: 6px 10px;
 }
 .table-bar-name {
@@ -1678,7 +1753,7 @@ details.feature[open] {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-  min-height: 40px;
+  min-height: var(--target);
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--seam);
@@ -1742,6 +1817,7 @@ details.feature[open] {
 .table-resize {
   flex: none;
   width: 10px;
+  position: relative;
   cursor: col-resize;
   touch-action: none;
   background: linear-gradient(to right, transparent 4px, var(--seam) 4px, var(--seam) 6px, transparent 6px);
@@ -1749,11 +1825,21 @@ details.feature[open] {
 .table-resize:hover,
 .table-resize:focus-visible {
   background: linear-gradient(to right, transparent 3px, var(--brass) 3px, var(--brass) 7px, transparent 7px);
-  outline: none;
+}
+.table-resize:focus-visible {
+  outline-offset: -2px;
+}
+/* The bar is thin; the strip you can grab is a full target wide. */
+.table-resize::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc((10px - var(--target)) / 2);
+  z-index: 1;
 }
 .table-panel {
   flex: none;
   overflow-y: auto;
+  scroll-padding: 12px;
   padding: 12px 14px 90px;
 }
 .table-panel-tabs {
@@ -1786,7 +1872,7 @@ details.feature[open] {
   white-space: nowrap;
 }
 .table-bar .table-tools .chip {
-  min-height: 36px;
+  min-height: var(--target);
 }
 
 /* ---------- the DM's studio: Prepare and Play ---------- */
@@ -1827,7 +1913,7 @@ details.feature[open] {
   color: var(--bone-dim);
   font: inherit;
   padding: 6px 16px;
-  min-height: 38px;
+  min-height: var(--target);
   border-radius: 999px;
   cursor: pointer;
 }
@@ -1973,7 +2059,7 @@ details.feature[open] {
   margin-bottom: 10px;
 }
 .world-new .chip {
-  min-height: 34px;
+  min-height: var(--target);
   padding: 4px 10px;
 }
 .world-group h3 {
@@ -1998,7 +2084,7 @@ details.feature[open] {
   padding: 8px 10px;
   border-radius: var(--r-sm);
   cursor: pointer;
-  min-height: 40px;
+  min-height: var(--target);
 }
 .world-item:hover {
   background: var(--grain) var(--lid);
@@ -2020,6 +2106,11 @@ details.feature[open] {
 .entry-trail {
   margin: 0 0 8px;
   color: var(--bone-dim);
+}
+.entry-trail .wiki-link,
+.dm-initiative .wiki-link,
+.entry-aside .wiki-link {
+  min-height: var(--target);
 }
 .entry-picture {
   position: relative;
@@ -2151,12 +2242,16 @@ details.feature[open] {
   cursor: pointer;
   min-height: 0;
 }
+.stat-abilities .roll-link {
+  min-width: var(--target);
+  min-height: var(--target);
+}
 .roll-link:hover,
 .roll-link:focus-visible {
   background: var(--hollow);
   border-radius: 4px;
 }
-.stat-block h4 {
+.stat-block h3 {
   margin: 16px 0 6px;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--brass);
@@ -2266,7 +2361,7 @@ details.feature[open] {
   color: var(--brass-bright);
 }
 .session-log .log-fumble span {
-  color: var(--tongue);
+  color: var(--tongue-text);
 }
 .session-log .log-session span {
   color: var(--bone-dim);
@@ -2434,7 +2529,7 @@ body,
   background: none;
   border-radius: 999px;
   padding: 6px 14px;
-  min-height: 36px;
+  min-height: var(--target);
   color: var(--bone-dim);
 }
 .theme-picker button[aria-pressed="true"] {
@@ -2448,7 +2543,7 @@ body,
 }
 .input.input-small {
   width: auto;
-  min-height: 36px;
+  min-height: var(--target);
   padding: 4px 8px;
   font-size: var(--t-sm);
 }

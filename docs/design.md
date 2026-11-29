@@ -48,3 +48,27 @@ Every screen is built for all four shapes, and tested at each:
 ## Later polish
 
 Themes per game system (deep red and gold for Pathfinder, synthwave for Neon Odyssey) arrive with those rulesets, as more token sets. Richer motion comes later too. The polish goes on top of the layout rules here; it never adds dead space or buries the map.
+
+## Accessibility checks
+
+The targets are WCAG 2.2 AA contrast, 44-pixel touch targets, full keyboard paths and reduced-motion support, with colour never carrying meaning alone. `pnpm test:a11y` (also the last step of `pnpm test:e2e`) checks them on the real app: a DM hosts a game over a local relay and a player joins, so every screen has content. It walks the vault, the builder, the join screen, every sheet section, the roll, hit point and dice dialogs, the party drawer, a handout, the journal, the player's map in portrait and on its side, the studio's campaign list, every Prepare tab (empty, editing and filled), Play with combat running, a stat block, and the table display's map and party layouts. Each screen is checked at 390 and 1366 pixels wide (the display at 1280 by 720), in both themes, and screenshots of each land in `tests/e2e/screenshots/a11y/` with a JSON report.
+
+On every screen the audit:
+
+- measures the contrast of all visible text, field values and placeholders against the first opaque background behind them: the grain is ignored (the solid colour under it counts), and gradients such as the lamp glow are blended in at their strongest stop, keeping the worse result. 4.5:1, or 3:1 for large text;
+- lists controls smaller than 44 by 44 pixels, except links inside running text (a check box counts with its label);
+- presses Tab through the page and requires every control to be reached, to show a 2-pixel focus ring at 3:1 that no scrolling container clips, and not to sit hidden under a fixed bar; an open dialog must take focus and keep Tab inside it;
+- with reduced motion requested, finds no running transition, animation or smooth scrolling;
+- runs axe-core's WCAG A and AA rules other than contrast, for names, roles, headings and landmarks.
+
+Map art (tiles, tokens, pins, fog) looks the same on both themes and is left out of the contrast and size checks; the controls and labels laid over the map are checked like everything else. Exceptions live in the `WAIVERS` list in `tests/e2e/a11y.mjs`, each with its reason. There is one: the side panel's resize bar is drawn 10 pixels wide, but the strip that takes the drag is 44.
+
+What the first run found, and the fixes:
+
+- **Contrast.** White on the dark theme's pink was 4.15:1, so `--tongue` is a little deeper (4.8:1). Pink used as text (the danger button, fumbles, the ruler) was 3.4:1 on dark surfaces and 4.4:1 on parchment, so text now uses a new `--tongue-text` token. Placeholders were the browser's grey (3.5:1) and now use `--bone-dim`. The light theme's "Your turn" banner put dark ink on deep pink; it uses `--on-accent`.
+- **Touch targets.** Chips, segmented switches, builder steps, steppers, small inputs, toolbar buttons, world list items, disclosure rows, labels around check boxes, icon buttons and the stat block's roll links were 22 to 40 pixels. All now use the `--target` token (44 pixels); resource pips keep their 30-pixel coin inside a 44-pixel target.
+- **Keyboard.** Dialogs and drawers didn't take focus or keep Tab inside, so Tab wandered behind them; they now take focus, wrap Tab, and hand focus back when they close. The portrait picker was unreachable (a label around a hidden file field) and is a button. Following a link in the journal or a world page lost focus; it moves to the new page's title. Focus rings clipped by rounded lists, the builder's step strip, scrolling panels and the map's edge now draw inside or scroll clear, and focused controls scroll clear of the tab bar, the builder's footer and the studio's bar. The side panel's resize bar shows a ring, and the display's side panel can be scrolled from the keyboard.
+- **Semantics.** The map was an image with buttons inside, which screen readers flatten; it is a group described as a map. The player's map view gained a main landmark and a heading, the display's map layouts a heading, and heading levels no longer skip. Panel tabs use `aria-selected` only, the turn banner is a button that announces changes, and buttons whose names didn't contain their visible text (ability checks, hit points, stat block rolls, Adv) now do.
+- **Motion and colour.** The CSS already removed motion; the sheet's smooth scroll to To do now respects reduced motion too. Finished builder steps carry a check mark, not only brighter text.
+
+Not covered yet: the non-text contrast of field borders and the tab bar's current-tab line (both below 3:1 on either theme, though the current tab is also named and brighter), the later builder steps, level-up, homebrew forms and a second display, and a pass with a real screen reader.

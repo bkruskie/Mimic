@@ -228,3 +228,17 @@ describe("adventures", () => {
     expect(importCampaign(old, content, { room: "r3", key: "k3" }).campaign.adventures).toEqual([]);
   });
 });
+
+describe("adventures in the session log", async () => {
+  const { saveAdventure: addAdventure, saveScene: save, beginScene: begin, logChanges: log, runningSession: running, startSession: start, createCampaign: create } = await import("./index.js");
+  it("mark where an adventure begins, once", () => {
+    let c = create({ id: "c", name: "Bell", room: "r", key: "k" });
+    c = addAdventure(c, { id: "a1", title: "The drowned choir", summary: "" });
+    c = save(c, { id: "s1", title: "Arrival", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [], adventureId: "a1" });
+    c = save(c, { id: "s2", title: "The choir loft", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [], adventureId: "a1" });
+    c = start(c, "x", "2026-11-28T19:00:00.000Z");
+    c = log(c, begin(c, "s1"), "2026-11-28T19:01:00.000Z");
+    c = log(c, begin(c, "s2"), "2026-11-28T19:02:00.000Z");
+    expect(running(c)!.events.map((e) => e.text).slice(1)).toEqual(["Adventure: The drowned choir.", "Scene: Arrival.", "Scene: The choir loft."]);
+  });
+});
