@@ -28,7 +28,11 @@ import {
   handlePlayerMessage,
   handleCoDmMessage,
   coDmAudience,
+  coDmUpdate,
   coDmView,
+  applyCoDmUpdate,
+  parseCoDmHostMessage,
+  MAX_CO_DM_VIEW_BYTES,
   inviteCoDm,
   revokeCoDm,
   parsePlayerMessage,
@@ -319,5 +323,43 @@ describe("the co-DM door", () => {
     const again = inviteCoDm(c, "room-2", "key-2");
     expect(coDm(again, "sam", { t: "codm-hello", v, invite: "SECRET-codm-key", name: "Sam" }).campaign.coDms).toEqual({});
     expect(coDmAudience(again, ["sam"])).toEqual([]);
+  });
+
+  it("sends changes holding only what the whole view holds, and nothing to anyone else", () => {
+    let c = withCoDm();
+    let sent = coDmUpdate(null, coDmView(c, "sam", new Set(["alice"]))!, true).sent;
+    let page = sent;
+    let patches = 0;
+    for (const command of forged) {
+      c = coDm(c, "sam", { t: "codm", v, commandId: `cmd-${command.c}`, command }).campaign;
+      c = addLogNote(c, "SECRET note for the DM", new Date().toISOString());
+      const { msg, sent: next } = coDmUpdate(sent, coDmView(c, "sam", new Set(["alice"]))!, true);
+      sent = next;
+      if (!msg) continue;
+      const text = JSON.stringify(msg);
+      // Never the keys, rooms, invite or command history: a change is made from two whole views and nothing else.
+      for (const leak of ["SECRET-codm", '"seen"', '"coDmInvite"', '"room"', '"key"', "cmd-"]) expect(text).not.toContain(leak);
+      if (msg.t === "codm-patch") patches++;
+      page = applyCoDmUpdate(page, parseCoDmHostMessage(JSON.parse(text)) as never)!;
+      expect(page.view).toEqual(JSON.parse(JSON.stringify(coDmView(c, "sam", new Set(["alice"])))));
+    }
+    expect(patches).toBeGreaterThan(0);
+    // Asking for the whole view is not a way in: a player's device asking gets nothing, and the campaign is unchanged.
+    expect(coDm(c, "alice", { t: "codm-resync", v })).toEqual({ campaign: c, replies: [], changed: false });
+    expect(coDm(revokeCoDm(c), "sam", { t: "codm-resync", v }).replies).toEqual([]);
+  });
+
+  it("reads changes from the host as strictly as the whole view, with a size limit", () => {
+    const ok = { t: "codm-patch", v, seq: 2, change: { k: [["connected", { s: [] }]] } };
+    expect(parseCoDmHostMessage(ok)).toEqual(ok);
+    for (const bad of [
+      { ...ok, seq: 0 },
+      { ...ok, seq: 1.5 },
+      { ...ok, seq: "2" },
+      { ...ok, change: { k: [["connected", { evil: true }]] } },
+      { ...ok, change: { s: 1, a: [0, 0, []] } },
+      { ...ok, change: { s: "x".repeat(MAX_CO_DM_VIEW_BYTES) } },
+    ]) expect(parseCoDmHostMessage(bad)).toBeNull();
+    expect(parseCoDmHostMessage({ t: "codm-state", v, seq: 1, view: { campaign: "x", dmName: "y", you: "z", connected: [], game: { members: {}, rolls: [], maps: "not a list" } } })).toBeNull();
   });
 });

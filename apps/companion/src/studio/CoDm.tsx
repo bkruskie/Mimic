@@ -7,6 +7,7 @@ import { newId } from "@mimicbox/ruleset-dnd5e";
 import {
   PROTOCOL_VERSION,
   actingTokenId,
+  applyCoDmUpdate,
   columns,
   decodeInvite,
   decodeLanCode,
@@ -20,6 +21,7 @@ import {
   parseCoDmHostMessage,
   partyVision,
   type CoDmCommand,
+  type CoDmSent,
   type CoDmView,
   type HostCampaign,
   type Invite,
@@ -67,6 +69,9 @@ export function useCoDm(invite: Invite, name: string, lan?: TableLink) {
   const [tiles, setTiles] = useState<Map<string, string>>(new Map());
   const link = useRef<TableLink | null>(null);
   const welcomed = useRef(false);
+  // The view as the host last sent it, numbered, so changes apply in order; and when the whole view was last asked for.
+  const holds = useRef<CoDmSent | null>(null);
+  const askedAt = useRef(0);
   // Commands wait here until the DM's host confirms them, and go again after a reconnect; the host applies each once.
   const outbox = useRef<{ t: "codm"; v: number; commandId: string; command: CoDmCommand }[]>([]);
 
@@ -74,7 +79,8 @@ export function useCoDm(invite: Invite, name: string, lan?: TableLink) {
     let cancelled = false;
     welcomed.current = false;
     setStatus("connecting");
-    const hello = () => link.current?.send({ t: "codm-hello", v: PROTOCOL_VERSION, invite: invite.key, name }, invite.host);
+    holds.current = null;
+    const hello = () => link.current?.send({ t: "codm-hello", v: PROTOCOL_VERSION, invite: invite.key, name, patches: true }, invite.host);
     const retry = window.setInterval(() => {
       if (!cancelled && !welcomed.current && link.current?.connected().includes(invite.host)) hello();
     }, 2000);
@@ -100,6 +106,7 @@ export function useCoDm(invite: Invite, name: string, lan?: TableLink) {
           // A local connection doesn't come back by itself (ADR 0006): drop what it sent, and say what to do.
           cancelled = true;
           outbox.current = [];
+          holds.current = null;
           setView(null);
           setImages({});
           setTiles(new Map());
@@ -118,12 +125,24 @@ export function useCoDm(invite: Invite, name: string, lan?: TableLink) {
           setStatus("connected");
           setProblem(null);
           for (const cmd of outbox.current) l.send(cmd, invite.host);
-        } else if (m.t === "codm-state") setView(m.view);
+        } else if (m.t === "codm-state" || m.t === "codm-patch") {
+          const next = applyCoDmUpdate(holds.current, m);
+          if (next) {
+            holds.current = next;
+            askedAt.current = 0;
+            setView(next.view);
+          } else if (Date.now() - askedAt.current > 2000) {
+            // A change out of order or that doesn't fit: ask for the whole view, once until it comes or a while passes.
+            askedAt.current = Date.now();
+            l.send({ t: "codm-resync", v: PROTOCOL_VERSION }, invite.host);
+          }
+        }
         else if (m.t === "denied") {
           // Access ended or was never given: drop everything the DM's host sent, and stop listening.
           cancelled = true;
           welcomed.current = false;
           outbox.current = [];
+          holds.current = null;
           setView(null);
           setImages({});
           setTiles(new Map());

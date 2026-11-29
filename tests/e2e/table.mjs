@@ -853,6 +853,9 @@ try {
   await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
   await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
   await eventually(async () => Number(await dm.page.getByLabel("Goblin Warrior 1 hit points").inputValue()) === hpBefore - 2, `Sam deals Goblin Warrior 1 two damage: the DM sees ${hpBefore - 2} hit points`);
+  // The DM's own change reaches Sam too: after the first view, the host sends him only what changed.
+  await dm.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
+  await eventually(async () => Number(await sam.page.getByLabel("Goblin Warrior 1 hit points").inputValue()) === hpBefore - 3, `the DM deals one more, and Sam's studio shows ${hpBefore - 3} hit points`);
   // Sam hides a goblin and brings it back: Alice's turn order follows.
   const samGoblin2 = samOrder.getByRole("listitem").filter({ hasText: "Goblin Warrior 2" });
   await openTable(alice.page);
