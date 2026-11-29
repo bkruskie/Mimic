@@ -14,6 +14,8 @@ import {
   addDmRoll,
   addLogNote,
   addMap,
+  copyToCampaign,
+  emptyPick,
   beginScene,
   createCampaign,
   displayView,
@@ -158,5 +160,26 @@ describe("a whole campaign's secrets", () => {
     expect(r.campaign.maps![0]!.tokens.find((t) => t.id === "wren")).toMatchObject({ x: 0, y: 0 });
     const own = handlePlayerMessage(c, "bob", { t: "move", v, commandId: "c2", tokenId: "bram", x: 2, y: 1 }, content, newId);
     expect(own.campaign.maps![0]!.tokens.find((t) => t.id === "bram")).toMatchObject({ x: 2, y: 1 });
+  });
+  it("stay secret after everything is copied into another campaign, even with its map up", () => {
+    const src = everySecret();
+    let other = createCampaign({ id: "other", name: "The Salt Road", room: "r2", key: "k2" });
+    other = handlePlayerMessage(other, "alice", { t: "hello", v, invite: "k2", playerName: "Alice" }, content, newId).campaign;
+    other = saveHandout(other, { id: "notice", title: "A notice", body: "Road closed.", imageId: null });
+    other = setHandoutRevealed(other, "notice", true);
+    const all = { ...emptyPick(), maps: (src.maps ?? []).map((m) => m.id), entries: (src.world ?? []).map((e) => e.id), handouts: (src.handouts ?? []).map((h) => h.id), encounters: (src.encounters ?? []).map((e) => e.id), adventures: (src.adventures ?? []).map((a) => a.id), scenes: (src.scenes ?? []).map((s) => s.id) };
+    let c = copyToCampaign(src, other, all, newId).campaign;
+    const seeOther = () => [JSON.stringify(playerView(c, new Set(["alice"]), content, "alice")), JSON.stringify(displayView(c, new Set(["alice"]), content))];
+    for (const text of seeOther()) {
+      expect(text).not.toContain("SECRET");
+      expect(text).not.toContain("A wet letter"); // shown in the source, hidden in the copy
+      expect(text).not.toContain("ferrywoman");
+      expect(text).toContain("A notice");
+    }
+    c = setActiveMap(c, c.maps!.find((m) => m.name === "The docks")!.id);
+    for (const text of seeOther()) {
+      expect(text).toContain("The docks");
+      expect(text).not.toContain("SECRET");
+    }
   });
 });

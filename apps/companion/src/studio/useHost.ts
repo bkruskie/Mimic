@@ -25,7 +25,7 @@ import {
 } from "@mimicbox/table";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { coverTile } from "../lib/mapImages";
-import { loadImage, loadTiles, saveCampaign, type StudioCampaign } from "./store";
+import { getCampaign, loadImage, loadTiles, saveCampaign, STUDIO_CHANNEL, type StudioCampaign } from "./store";
 
 export type HostStatus = "starting" | "hosting" | "offline" | "error";
 
@@ -283,6 +283,18 @@ export function useHost(initial: StudioCampaign) {
   }, [initial.id, syncTiles]);
 
   useEffect(() => () => void saveCampaign(ref.current), []);
+
+  // Another tab copied things into this campaign (Prepare → Campaign → Copy to another campaign): take the saved
+  // campaign, so this tab doesn't write its older copy back over them.
+  useEffect(() => {
+    if (!globalThis.BroadcastChannel) return;
+    const channel = new BroadcastChannel(STUDIO_CHANNEL);
+    channel.onmessage = (e: MessageEvent<{ t?: string; id?: string }>) => {
+      if (e.data?.t !== "campaign-changed" || e.data.id !== ref.current.id) return;
+      void getCampaign(ref.current.id).then((saved) => saved && setCampaign({ ...ref.current, ...saved }));
+    };
+    return () => channel.close();
+  }, [setCampaign]);
 
   const inviteUrl = hostId && status !== "offline"
     ? `${new URL("./", location.href).href}#/join/${encodeInvite({ room: campaign.room, key: campaign.key, host: hostId, campaign: campaign.name, relays: campaign.relays })}`
