@@ -1542,8 +1542,17 @@ try {
   await shot(desk.page, "link-reply-wide");
   await pocket.page.getByLabel("Reply from your other device").fill(deskReply);
   await pocket.page.getByRole("button", { name: "Connect" }).click();
-  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 20000 });
-  check(true, "the phone reads the reply and the devices link over the local network");
+  // A direct link on the same machine can take a while when other browsers are busy: give it time, and say how long.
+  // On its own this links in well under a second (25 runs in a row); it once failed late in this long run. If it
+  // happens again, show what each device says, so the cause can be found.
+  const linking = Date.now();
+  try {
+    for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 60000 });
+  } catch (e) {
+    for (const [name, d] of [["phone", pocket], ["laptop", desk]]) console.error(`${name} shows: ${(await d.page.locator("main").innerText()).replace(/\n+/g, " | ").slice(0, 600)}`);
+    throw e;
+  }
+  check(true, `the phone reads the reply and the devices link over the local network (${((Date.now() - linking) / 1000).toFixed(1)} s)`);
   const pocketSummary = await summaryOf(pocket.page);
   const deskSummary = await summaryOf(desk.page);
   check(/Added Ilsa Marr\./.test(pocketSummary) && /Kept this device's copy of Wren Ashdown, because it is newer/.test(pocketSummary), `the phone adds Ilsa and keeps its newer Wren (${pocketSummary.replace(/\n/g, " ")})`);
@@ -1592,8 +1601,9 @@ try {
   await pocket.page.getByLabel("Code from your other device").fill(deskCode);
   await pocket.page.getByRole("button", { name: "Read the code" }).click();
   await shot(pocket.page, "link-reply-phone");
-  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 30000 });
-  check(true, "the devices link through the relay with no reply scanned");
+  const relayed = Date.now();
+  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 60000 });
+  check(true, `the devices link through the relay with no reply scanned (${((Date.now() - relayed) / 1000).toFixed(1)} s)`);
   const onlineSummary = await summaryOf(pocket.page);
   check(/Updated Ilsa Marr to the newer copy/.test(onlineSummary) && /Wren Ashdown and Bram Hollis were already the same|Bram Hollis and Wren Ashdown were already the same/.test(onlineSummary), `the phone takes the newer Ilsa and leaves the rest (${onlineSummary.replace(/\n/g, " ")})`);
   check(/Kept this device's copy of Ilsa Marr/.test(await summaryOf(desk.page)), "and the laptop keeps its own, newer Ilsa");

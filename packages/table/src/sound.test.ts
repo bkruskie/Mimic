@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HEARING, readHearing, soundListeners, streamChanges } from "./index.js";
+import { DEFAULT_HEARING, PROTOCOL_VERSION as v, parseHostMessage, readHearing, soundListeners, streamChanges } from "./index.js";
 
 const members = { alice: {}, bob: {}, "lan-carol": {} };
 const base = { enabled: true, audible: true, connected: ["bob", "alice", "lan-carol", "stranger"], members, local: new Set(["lan-carol"]) };
@@ -45,5 +45,14 @@ describe("a player's sound settings", () => {
     expect(readHearing({ hear: true, volume: -1 })).toEqual({ hear: true, volume: 0 });
     expect(readHearing({ hear: true, volume: Number.NaN })).toEqual({ hear: true, volume: DEFAULT_HEARING.volume });
     expect(readHearing(42)).toEqual(DEFAULT_HEARING);
+  });
+});
+
+describe("the DM saying whether they send sound", () => {
+  it("is a yes or a no, and nothing else", () => {
+    expect(parseHostMessage({ t: "sound", v, on: true })).toEqual({ t: "sound", v, on: true });
+    expect(parseHostMessage({ t: "sound", v, on: false })).toEqual({ t: "sound", v, on: false });
+    expect(parseHostMessage({ t: "sound", v, on: "yes" })).toBeNull();
+    expect(parseHostMessage({ t: "sound", v })).toBeNull();
   });
 });

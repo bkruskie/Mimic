@@ -140,7 +140,11 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [rolls, setRolls] = useState<SharedRoll[]>([]);
   // The DM's sound: the stream as it arrives, and this player's choice about it.
   const [dmStream, setDmStream] = useState<MediaStream | null>(null);
-  const [soundLive, setSoundLive] = useState(false);
+  const [trackLive, setTrackLive] = useState(false);
+  // What the DM last said about sending sound: null until they say anything (a host from before this message), when
+  // the audio track alone decides.
+  const [soundOffered, setSoundOffered] = useState<boolean | null>(null);
+  const soundLive = trackLive && soundOffered !== false;
   const [hearing, setHearing] = useState<HearingSettings>(readStoredHearing);
   const [playingSound, setPlayingSound] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -223,6 +227,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         welcomed.current = false;
         setStatus("waiting");
         setDmStream(null);
+        setSoundOffered(null);
       });
       // Only the DM's own device can send sound; anyone else's stream is ignored.
       l.onStream?.((stream, from) => !cancelled && from === invite.host && setDmStream(stream));
@@ -246,6 +251,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         } else if (m.t === "party") setParty(m.members);
         else if (m.t === "rolls") setRolls(m.rolls);
         else if (m.t === "combat") setCombat(m.combat);
+        else if (m.t === "sound") setSoundOffered(m.on);
         else if (m.t === "world") {
           const fresh = m.entries.filter((e) => knownWorld.current && !knownWorld.current.has(e.id));
           knownWorld.current = new Set(m.entries.map((e) => e.id));
@@ -290,6 +296,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
       window.clearInterval(retry);
       welcomed.current = false;
       setDmStream(null);
+      setSoundOffered(null);
       const l = link.current;
       link.current = null;
       if (l && l !== lanSeat.current?.link) void l.leave();
@@ -393,7 +400,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
   // Follow the DM's stream as its track comes and goes (the DM stops all sound, or turns sending off).
   useEffect(() => {
-    const follow = () => setSoundLive(hasAudio(dmStream));
+    const follow = () => setTrackLive(hasAudio(dmStream));
     follow();
     if (!dmStream) return;
     const tracks = new Set<MediaStreamTrack>();
