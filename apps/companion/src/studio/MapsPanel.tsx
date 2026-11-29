@@ -212,7 +212,8 @@ export function MapEditor({
   }, [map.id]);
 
   const center = { x: Math.floor(columns(map) / 2), y: Math.floor(rows(map) / 2) };
-  const addToken = (t: Omit<Token, "id">) => update((c) => ({ ...c, ...saveToken(c, map.id, { ...t, id: newId() }) }));
+  // A party token placed on a map revealed as the party explores shows what it can see at once.
+  const addToken = (t: Omit<Token, "id">) => update((c) => ({ ...c, ...explore(saveToken(c, map.id, { ...t, id: newId() }), map.id) }));
 
   return (
     <div className="stack" style={{ marginTop: 12 }}>

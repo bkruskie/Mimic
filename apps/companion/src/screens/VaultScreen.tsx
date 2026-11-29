@@ -1,7 +1,7 @@
 import { ThemePicker } from "../components/ThemePicker";
-import { exportVaultBackup, importVaultBackup, newId, type Character } from "@mimicbox/ruleset-dnd5e";
+import { SAMPLE_CHARACTERS, exportVaultBackup, importVaultBackup, newId, type Character } from "@mimicbox/ruleset-dnd5e";
 import { downloadJson } from "../lib/download";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { go } from "../App";
 import { content, summaryFor, useApp } from "../lib/state";
 import { portraitFromFile } from "../lib/edit";
@@ -65,6 +65,15 @@ export function VaultScreen() {
     toast(`Backed up ${characters.length} character${characters.length === 1 ? "" : "s"}`);
   }
 
+  const samples = useMemo(() => SAMPLE_CHARACTERS.map((s) => ({ s, name: s.make(content).name })), []);
+  async function takeSample(key: string) {
+    const c = SAMPLE_CHARACTERS.find((s) => s.key === key)!.make(content);
+    await vault!.put(c, summaryFor(c));
+    await refresh();
+    toast(`${c.name} is in your vault`);
+    go({ name: "sheet", id: c.id });
+  }
+
   async function openTrash() {
     setTrash(await vault!.trash());
     setShowTrash((s) => !s);
@@ -121,6 +130,22 @@ export function VaultScreen() {
           <img src="./icon.svg" alt="" />
           <h2>Your vault is empty</h2>
           <p className="muted">Build a character to start, or bring yours from another device with Link another device. Everything is saved on this device and works without an internet connection.</p>
+          <h3>Or try a sample character</h3>
+          <p className="muted small">Ready to play at level 1, and yours to change once it's in your vault.</p>
+          <ul className="vault-list sample-list">
+            {samples.map(({ s, name }) => (
+              <li key={s.key}>
+                <button className="vault-card" onClick={() => void takeSample(s.key)}>
+                  <Portrait name={name} src={null} />
+                  <span>
+                    <span className="name">{name}</span>
+                    <br />
+                    <span className="muted small">{s.blurb}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

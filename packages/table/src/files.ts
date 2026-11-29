@@ -2,7 +2,7 @@
  * Campaign files: a DM's backup of a campaign, and the way to move it to another device. Everything in an
  * imported file is checked; characters go through the ruleset's own import checks.
  */
-import { CharacterImportError, importCharacter, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
+import { CharacterImportError, importCharacter, readCreatures, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { readEncounters } from "./encounters.js";
 import { readSessions } from "./session.js";
 import { readAdventures, readScenes } from "./scenes.js";
@@ -35,7 +35,12 @@ export interface CampaignFile {
  * such as a truncated download or a sync conflict; it is not a signature and doesn't stop deliberate edits.
  */
 export function campaignChecksum(file: { campaign?: unknown; tiles?: unknown; images?: unknown }): string {
-  const text = JSON.stringify([file.campaign, file.tiles ?? null, file.images ?? null]);
+  return fnv1a64([file.campaign, file.tiles ?? null, file.images ?? null]);
+}
+
+/** The checksum behind campaign and library files, of any JSON value. */
+export function fnv1a64(value: unknown): string {
+  const text = JSON.stringify(value);
   let a = 0x811c9dc5;
   let b = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < text.length; i++) {
@@ -137,6 +142,44 @@ export function importCampaign(
   const rolls = c.rolls.filter(
     (r): r is SharedRoll => isRecord(r) && typeof r.id === "string" && typeof r.label === "string" && typeof r.total === "number" && (r.visibility === "public" || r.visibility === "dm"),
   );
+  const { handouts, images, maps, tiles, world, encounters, art, adventures, scenes, creatures } = readPrepared(c, raw);
+  const now = new Date().toISOString();
+  return {
+    tiles,
+    images,
+    campaign: {
+      id: c.id,
+      name: c.name.slice(0, 80),
+      room: fresh.room,
+      key: fresh.key,
+      members,
+      rolls,
+      handouts,
+      maps,
+      world,
+      encounters,
+      sessions: readSessions(c.sessions, handouts.map((h) => h.id)),
+      scenes,
+      adventures,
+      art,
+      shownArtId: art.some((a) => a.id === c.shownArtId) ? (c.shownArtId as string) : null,
+      currentSceneId: scenes.some((s) => s.id === c.currentSceneId) ? (c.currentSceneId as string) : null,
+      activeMapId: maps.some((m) => m.id === c.activeMapId) ? (c.activeMapId as string) : null,
+      ...(creatures.length ? { creatures } : {}),
+      seen: {},
+      createdAt: typeof c.createdAt === "string" ? c.createdAt : now,
+      updatedAt: now,
+    },
+    problems,
+  };
+}
+
+/**
+ * The prepared things in a campaign or library file, each checked: handouts, maps with their tiles, world entries,
+ * encounters, pictures for the table, adventures and scenes, and the DM's own creatures. Pictures come along only
+ * if something uses them and they are real images; links to things that didn't survive are dropped.
+ */
+export function readPrepared(c: Record<string, unknown>, raw: Record<string, unknown>) {
   const handouts: Handout[] = (Array.isArray(c.handouts) ? c.handouts : [])
     .filter((h): h is Record<string, unknown> => isRecord(h) && typeof h.id === "string" && typeof h.title === "string" && typeof h.body === "string")
     .map((h) => ({
@@ -185,36 +228,10 @@ export function importCampaign(
     }));
   const ids = new Set(world.map((e) => e.id));
   for (const e of world) if (e.parentId && !ids.has(e.parentId)) e.parentId = null;
-  const now = new Date().toISOString();
   const encounters = readEncounters(c.encounters, maps.map((m) => m.id));
   const art = readArt(c.art, keepImage);
   const adventures = readAdventures(c.adventures);
   const scenes = readScenes(c.scenes, { maps: maps.map((m) => m.id), encounters: encounters.map((e) => e.id), handouts: handouts.map((h) => h.id), entries: world.map((e) => e.id) }, adventures);
-  return {
-    tiles,
-    images,
-    campaign: {
-      id: c.id,
-      name: c.name.slice(0, 80),
-      room: fresh.room,
-      key: fresh.key,
-      members,
-      rolls,
-      handouts,
-      maps,
-      world,
-      encounters,
-      sessions: readSessions(c.sessions, handouts.map((h) => h.id)),
-      scenes,
-      adventures,
-      art,
-      shownArtId: art.some((a) => a.id === c.shownArtId) ? (c.shownArtId as string) : null,
-      currentSceneId: scenes.some((s) => s.id === c.currentSceneId) ? (c.currentSceneId as string) : null,
-      activeMapId: maps.some((m) => m.id === c.activeMapId) ? (c.activeMapId as string) : null,
-      seen: {},
-      createdAt: typeof c.createdAt === "string" ? c.createdAt : now,
-      updatedAt: now,
-    },
-    problems,
-  };
+  const creatures = readCreatures(c.creatures);
+  return { handouts, images, maps, tiles, world, encounters, art, adventures, scenes, creatures };
 }

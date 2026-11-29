@@ -557,7 +557,7 @@ async function dmTo(page, place) {
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
   if (place === "play") return;
-  const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", players: "Players", campaign: "Campaign" };
+  const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
 }
@@ -689,10 +689,10 @@ try {
   await encounterForm.getByLabel("Map").selectOption({ label: "docks" });
   await encounterForm.locator("summary", { hasText: "Add from the bestiary" }).click();
   await encounterForm.getByLabel("How many", { exact: true }).fill("2");
-  await encounterForm.getByLabel("Search the SRD monsters").fill("goblin war");
+  await encounterForm.getByLabel("Search the bestiary").fill("goblin war");
   await encounterForm.getByRole("button", { name: "Add 2 Goblin Warrior" }).click();
   await encounterForm.getByLabel("How many", { exact: true }).fill("1");
-  await encounterForm.getByLabel("Search the SRD monsters").fill("goblin boss");
+  await encounterForm.getByLabel("Search the bestiary").fill("goblin boss");
   await encounterForm.getByRole("button", { name: "Add Goblin Boss" }).click();
   await encounterForm.getByRole("list", { name: "Creatures in this encounter" }).getByRole("listitem").filter({ hasText: "Goblin Boss" }).getByRole("button", { name: "Seen" }).click();
   await audit(dm, "prepare-encounter-edit");
@@ -726,6 +726,19 @@ try {
   await dmTo(dm, "campaign");
   await dm.getByRole("region", { name: "Copy to another campaign" }).getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
   await audit(dm, "prepare-campaign-copy");
+  // Prepare → Library: empty at first; then the encounter and its map saved there, and ticked to add back.
+  await dmTo(dm, "library");
+  await dm.getByRole("region", { name: "Save to your library" }).waitFor();
+  await audit(dm, "prepare-library-empty");
+  {
+    const saveBox = dm.getByRole("region", { name: "Save to your library" });
+    await saveBox.getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
+    await saveBox.getByRole("button", { name: "Save to your library" }).click();
+    await saveBox.getByRole("status").waitFor();
+    const addBox = dm.getByRole("region", { name: "Add from your library" });
+    await addBox.getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
+  }
+  await audit(dm, "prepare-library");
 
   console.log("Play");
   await dmTo(dm, "play");
@@ -956,6 +969,43 @@ try {
   await dm.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}#/`);
   await dm.getByRole("heading", { name: "Your campaigns" }).waitFor();
   await audit(dm, "studio-campaigns");
+
+  // The DM's library: writing a creature (with what to fix shown), then the library with it and what was saved.
+  await dm.getByRole("link", { name: "Your library" }).click();
+  await dm.getByRole("heading", { name: "Your library", level: 1 }).waitFor();
+  await dm.getByRole("region", { name: "In your library" }).getByRole("group", { name: "Maps" }).waitFor();
+  await dm.getByRole("button", { name: "New creature" }).click();
+  {
+    const form = dm.getByRole("form", { name: "New creature" });
+    await form.getByLabel("Hit points (dice)").fill("8d8+16");
+    await form.getByRole("button", { name: "Constitution" }).click();
+    await form.getByRole("button", { name: "Add a trait or action" }).click();
+    const action = form.getByRole("group", { name: "Trait or action 1" });
+    await action.getByLabel("Kind").selectOption("Actions");
+    await action.getByLabel("Attack bonus").fill("5");
+    await action.getByLabel("Damage dice").fill("2d6+3");
+    await action.getByLabel("Description").fill("Slashing damage, reach 5 ft.");
+    await action.getByLabel("Name").fill("Claws");
+    await form.getByRole("button", { name: "Save creature" }).click();
+    await form.getByRole("alert").waitFor();
+    await form.getByLabel("Name", { exact: true }).first().fill("Bog hag");
+    await dm.getByRole("article", { name: "Bog hag stat block" }).waitFor();
+  }
+  await audit(dm, "library-creature-edit");
+  await dm.getByRole("form", { name: "New creature" }).getByRole("button", { name: "Save creature" }).click();
+  await dm.getByRole("region", { name: "Your creatures" }).getByRole("button", { name: "Edit Bog hag" }).waitFor();
+  await dm.getByRole("region", { name: "In your library" }).getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
+  await audit(dm, "library");
+
+  // The demo campaign, made from the campaign list: its note on where to start, and its adventure's plan.
+  console.log("Demo campaign");
+  await dm.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}#/`);
+  await dm.getByRole("heading", { name: "Your campaigns" }).waitFor();
+  await dm.getByRole("button", { name: "Try the demo campaign" }).click();
+  await dm.getByRole("heading", { name: "The Dark Lamp (demo)" }).waitFor({ timeout: 30000 });
+  await audit(dm, "demo-campaign");
+  await dmTo(dm, "scenes");
+  await audit(dm, "demo-scenes");
 } catch (e) {
   failed = e;
 }

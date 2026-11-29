@@ -132,7 +132,7 @@ describe("copying to another campaign", () => {
     expect(added.length).toBeGreaterThan(20);
     for (const id of added) expect(sourceIds.has(id)).toBe(false);
     expect(new Set(added).size).toBe(added.length);
-    expect(r.copied).toEqual({ maps: 2, entries: 4, handouts: 2, encounters: 2, adventures: 1, scenes: 3, art: 2, sounds: 2 });
+    expect(r.copied).toEqual({ maps: 2, entries: 4, handouts: 2, encounters: 2, adventures: 1, scenes: 3, art: 2, sounds: 2, creatures: 0 });
     expect(r.dropped).toEqual(["The docks map leaves out 1 creature from a fight (Spy)."]);
   });
 
@@ -259,12 +259,13 @@ describe("copying to another campaign", () => {
   });
 
   it("describes what was copied in words", () => {
-    const none = { maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0, art: 0, sounds: 0 };
+    const none = { maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0, art: 0, sounds: 0, creatures: 0 };
     expect(describeCount({ ...none, maps: 1, entries: 2, encounters: 1, adventures: 1, scenes: 3 })).toBe("1 map, 2 world entries, 1 encounter and 1 adventure with 3 scenes");
     expect(describeCount({ ...none, handouts: 1, scenes: 2 })).toBe("1 handout and 2 scenes");
     expect(describeCount({ ...none, maps: 1, art: 1, sounds: 2 })).toBe("1 map, 1 picture for the table and 2 sounds");
     expect(describeCount({ ...none, art: 3 })).toBe("3 pictures for the table");
     expect(describeCount({ ...none, sounds: 1 })).toBe("1 sound");
+    expect(describeCount({ ...none, encounters: 1, creatures: 2 })).toBe("1 encounter and 2 of your creatures");
     expect(describeCount(none)).toBe("nothing");
   });
 

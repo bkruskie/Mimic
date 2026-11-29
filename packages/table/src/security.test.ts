@@ -16,6 +16,12 @@ import {
   addMap,
   copyToCampaign,
   emptyPick,
+  addFromLibrary,
+  emptyLibrary,
+  keepCreature,
+  pickEverything,
+  runEncounter,
+  saveToLibrary,
   beginScene,
   createCampaign,
   displayView,
@@ -43,7 +49,7 @@ import {
   toggleLight,
   type HostCampaign,
 } from "./index.js";
-import { srdContent as content } from "@mimicbox/ruleset-dnd5e";
+import { blankCreature, srdContent as content } from "@mimicbox/ruleset-dnd5e";
 
 const v = PROTOCOL_VERSION;
 let n = 0;
@@ -196,6 +202,41 @@ describe("a whole campaign's secrets", () => {
     expect(alice).not.toContain(art.imageId);
     expect(display).toContain(art.imageId);
     expect(display!.replaceAll("SECRET art", "")).not.toContain("SECRET");
+  });
+
+  it("stay secret when everything goes through the DM's library into a campaign, and a library creature fights", () => {
+    // The DM's own creature, every word of it secret, in a hidden encounter group.
+    const secretCreature = { ...blankCreature("SECRET-creature"), name: "SECRET bog hag", type: "SECRET fey", hp: "8d8+16", senses: "SECRET senses", actions: [{ section: "Actions" as const, name: "SECRET claws", attack: 5, damage: "2d6+3", text: "SECRET drowning grip" }] };
+    let src = keepCreature(showArt(everySecret(), "SECRET-art"), secretCreature);
+    src = saveEncounter(src, { id: "SECRET-hag-fight", name: "SECRET hag fight", notes: "SECRET", mapId: "docks", groups: [{ id: "g", name: "SECRET bog hag", count: 2, hidden: true, monsterId: "home:SECRET-creature", initiativeBonus: 2, hp: 52, hpFormula: "8d8+16", ac: 15, xp: 700 }] });
+    const lib = saveToLibrary(emptyLibrary(), src, pickEverything({ ...emptyLibrary(), maps: src.maps!, world: src.world!, handouts: src.handouts!, encounters: src.encounters!, adventures: src.adventures!, scenes: src.scenes!, art: src.art!, creatures: src.creatures! }), newId).library;
+    let other = createCampaign({ id: "other", name: "The Salt Road", room: "r2", key: "k2" });
+    other = handlePlayerMessage(other, "alice", { t: "hello", v, invite: "k2", playerName: "Alice" }, content, newId).campaign;
+    other = saveHandout(other, { id: "notice", title: "A notice", body: "Road closed.", imageId: null });
+    other = setHandoutRevealed(other, "notice", true);
+    let c = addFromLibrary(lib, other, pickEverything(lib), newId).campaign;
+    expect(c.creatures!.map((x) => x.id)).toEqual(["SECRET-creature"]);
+    const see = () => [JSON.stringify(playerView(c, new Set(["alice"]), content, "alice")), JSON.stringify(displayView(c, new Set(["alice"]), content))];
+    for (const text of see()) {
+      expect(text).not.toContain("SECRET");
+      expect(text).toContain("A notice");
+    }
+    // Run the hag fight on its map, now shown: the creatures fight hidden, and their stat block stays with the DM.
+    const fight = c.encounters!.find((e) => e.name === "SECRET hag fight")!;
+    c = runEncounter(c, fight.id, { initiative: () => 15, hp: (g) => g.hp }, newId);
+    expect(c.combat!.combatants.filter((x) => x.monsterId === "home:SECRET-creature")).toHaveLength(2);
+    for (const text of see()) {
+      expect(text).toContain("The docks");
+      expect(text).not.toContain("SECRET");
+      expect(text).not.toContain("home:");
+    }
+    // Revealed, a creature shows its name in the turn order, but nothing of its stat block.
+    c = { ...c, combat: { ...c.combat!, combatants: c.combat!.combatants.map((x) => (x.monsterId ? { ...x, hidden: false, name: "Hag" } : x)) } };
+    for (const text of see()) {
+      expect(text).toContain("Hag");
+      expect(text).not.toContain("SECRET");
+      expect(text).not.toContain("home:");
+    }
   });
 });
 

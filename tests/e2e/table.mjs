@@ -248,7 +248,7 @@ try {
   await addCreature("Shadow assassin", 30, 30, true);
   // Monsters from the SRD bestiary: two goblins, numbered, with rolled initiative and their stat block's HP.
   await dm.page.locator("summary", { hasText: "Add monsters" }).click();
-  await dm.page.getByLabel("Search the SRD monsters").fill("goblin war");
+  await dm.page.getByLabel("Search the bestiary").fill("goblin war");
   await dm.page.getByLabel("How many").fill("2");
   await dm.page.getByRole("button", { name: "Add 2 Goblin Warrior" }).click();
   await eventually(async () => (await dm.page.getByLabel("Goblin Warrior 2 hit points").count()) === 1, "the DM adds two Goblin Warriors from the bestiary");
@@ -739,10 +739,10 @@ try {
   await encounterForm.getByLabel("Map").selectOption({ label: "docks" });
   await encounterForm.locator("summary", { hasText: "Add from the bestiary" }).click();
   await encounterForm.getByLabel("How many", { exact: true }).fill("2");
-  await encounterForm.getByLabel("Search the SRD monsters").fill("goblin war");
+  await encounterForm.getByLabel("Search the bestiary").fill("goblin war");
   await encounterForm.getByRole("button", { name: "Add 2 Goblin Warrior" }).click();
   await encounterForm.getByLabel("How many", { exact: true }).fill("1");
-  await encounterForm.getByLabel("Search the SRD monsters").fill("goblin boss");
+  await encounterForm.getByLabel("Search the bestiary").fill("goblin boss");
   await encounterForm.getByRole("button", { name: "Add Goblin Boss" }).click();
   const bossRow = encounterForm.getByRole("list", { name: "Creatures in this encounter" }).getByRole("listitem").filter({ hasText: "Goblin Boss" });
   await bossRow.getByRole("button", { name: "Seen" }).click();

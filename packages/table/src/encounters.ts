@@ -95,7 +95,23 @@ export function runEncounter(c: HostCampaign, encounterId: string, dice: Encount
   if (!next.combat) next = startCombat(next, newId);
   const map = (next.maps ?? []).find((m) => m.id === next.activeMapId) ?? null;
   const names = next.combat!.combatants.map((x) => x.name);
+  // Side by side from the middle of the map, five to a row, skipping squares with a token or a wall on them (the
+  // party may already stand in the middle). Past the map's edge, they stack on its last row as before.
+  const occupied = new Set((map?.tokens ?? []).map((t) => `${Math.round(t.x)},${Math.round(t.y)}`));
+  const walls = new Set(map?.walls ?? []);
   let slot = 0;
+  const spot = (): { x: number; y: number } => {
+    const cols = columns(map!);
+    for (;;) {
+      const x = Math.floor(cols / 2) + (slot % 5);
+      const y = Math.floor(rows(map!) / 2) + Math.floor(slot / 5);
+      slot++;
+      if (y > rows(map!) - 1) return { x: Math.min(cols - 1, x), y: rows(map!) - 1 };
+      if (x > cols - 1 || occupied.has(`${x},${y}`) || walls.has(y * cols + x)) continue;
+      occupied.add(`${x},${y}`);
+      return { x, y };
+    }
+  };
   for (const g of e.groups) {
     const taken = names.filter((x) => x === g.name || x.startsWith(`${g.name} `)).length;
     for (let i = 0; i < g.count; i++) {
@@ -113,15 +129,12 @@ export function runEncounter(c: HostCampaign, encounterId: string, dice: Encount
         tokenId: null,
       };
       if (map) {
-        // Side by side from the middle of the map, five to a row.
         const tokenId = newId();
-        const x = Math.min(columns(map) - 1, Math.floor(columns(map) / 2) + (slot % 5));
-        const y = Math.min(rows(map) - 1, Math.floor(rows(map) / 2) + Math.floor(slot / 5));
+        const { x, y } = spot();
         next = saveToken(next, map.id, { id: tokenId, name, x, y, memberId: null, hidden: g.hidden, color: "#D9476B", fight: true });
         combatant.tokenId = tokenId;
       }
       next = addCombatant(next, combatant);
-      slot++;
     }
   }
   return next;

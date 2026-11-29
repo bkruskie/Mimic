@@ -17,3 +17,4 @@ export * from "./art.js";
 export * from "./sound.js";
 export * from "./library.js";
 export * from "./codm.js";
+export * from "./dm-library.js";

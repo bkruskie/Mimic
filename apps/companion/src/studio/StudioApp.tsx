@@ -2,7 +2,7 @@
  * The DM's page: campaigns kept on this device, and hosting one so players can join from their sheets.
  */
 import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice } from "@mimicbox/dice";
-import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, derive, newId, srdContent as content } from "@mimicbox/ruleset-dnd5e";
+import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, creatureMonster, derive, homebrewCreatureId, newId, srdContent as content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import {
   CampaignImportError,
   HANDOUT_MAX_LENGTH,
@@ -26,6 +26,7 @@ import {
   campaignImageIds,
   exportCampaign,
   importCampaign,
+  keepCreature,
   randomSecret,
   removeHandout,
   removeMember,
@@ -59,8 +60,9 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
 import { CoDmScreen } from "./CoDm";
+import { LibraryScreen, PrepareLibrary } from "./Library";
 
-const route = () => /^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
 const coDmRoute = () => /^#\/co-dm\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
 
@@ -76,6 +78,7 @@ export function StudioApp() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   if (coDm) return <CoDmScreen key={coDm} code={coDm} />;
+  if (id === "library") return <LibraryScreen />;
   return id ? <CampaignLoader key={id} id={id} /> : <CampaignList />;
 }
 
@@ -103,6 +106,25 @@ function CampaignList() {
       setError(e instanceof SyntaxError ? "That file isn't valid JSON, so it can't be a campaign." : e instanceof CampaignImportError ? e.message : "That campaign file couldn't be read.");
     }
   }
+  const [makingDemo, setMakingDemo] = useState(false);
+  async function tryDemo() {
+    setError(null);
+    setMakingDemo(true);
+    try {
+      const { createDemoCampaign } = await import("./demo/demoCampaign");
+      const c = await createDemoCampaign();
+      sessionStorage.setItem(`demo:${c.id}`, "1");
+      location.hash = `#/c/${c.id}`;
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "The demo campaign couldn't be made. Try again.");
+      setMakingDemo(false);
+    }
+  }
+  const demoButton = (
+    <button className="btn" disabled={makingDemo} onClick={() => void tryDemo()}>
+      {makingDemo ? "Making the demo campaign…" : "Try the demo campaign"}
+    </button>
+  );
   async function create() {
     const c: StudioCampaign = { ...createCampaign({ id: newId(), name: name.trim(), room: randomSecret(), key: randomSecret() }), relays: relaysFromAddress() };
     await saveCampaign(c);
@@ -139,10 +161,14 @@ function CampaignList() {
           </button>
         </form>
       </section>
-      <div className="row" style={{ marginTop: 12 }}>
+      <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
+        <a className="btn" href="#/library">
+          Your library
+        </a>
         <button className="btn" onClick={() => fileInput.current?.click()}>
           Import a campaign
         </button>
+        {campaigns && campaigns.length > 0 && demoButton}
         <input
           ref={fileInput}
           type="file"
@@ -155,6 +181,16 @@ function CampaignList() {
           }}
         />
       </div>
+      {campaigns && campaigns.length === 0 && (
+        <section className="section panel demo-offer">
+          <h2>New here? Try the demo campaign</h2>
+          <p className="muted small">
+            The Dark Lamp: a short adventure for two to four level 1 characters, with two maps, two fights, handouts and world pages, ready to run. It becomes
+            a campaign of your own to change or delete, and nothing in it is shown to players until you reveal it.
+          </p>
+          {demoButton}
+        </section>
+      )}
       {campaigns && campaigns.length > 0 && (
         <section className="section">
           <h2>Your campaigns</h2>
@@ -216,6 +252,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [importProblems] = useState(() => sessionStorage.getItem(`import-problems:${initial.id}`));
   const [imported] = useState(() => sessionStorage.getItem(`imported:${initial.id}`) === "1");
+  const [demo, setDemo] = useState(() => sessionStorage.getItem(`demo:${initial.id}`) === "1");
   // Prepare and Play (docs/design.md): prep tools never crowd the play screen. Both are remembered per campaign.
   const [mode, setMode] = useStoredChoice<Mode>(`studio-mode:${initial.id}`, MODES, "prepare");
   const [prep, setPrep] = useStoredChoice<PrepTab>(`studio-prep:${initial.id}`, PREP_TABS, members.length ? "world" : "players");
@@ -253,7 +290,14 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       onNext={() => update((c) => ({ ...c, ...nextTurn(c) }))}
       onPrevious={() => update((c) => ({ ...c, ...previousTurn(c) }))}
       canPlace={Boolean(campaign.activeMapId)}
-      onAdd={(list, place) => update((c) => ({ ...c, ...addToFight(c, list, place, newId) }))}
+      creatures={campaign.creatures ?? []}
+      onAdd={(list, place, monster) =>
+        update((c) => {
+          // One of the DM's own creatures: the campaign keeps its stat block from now on.
+          const kept = monster.own ? keepCreature(c, monster.own) : c;
+          return { ...kept, ...addToFight(kept, list, place, newId) };
+        })
+      }
       onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))}
       onChange={(id, patch) => update((c) => ({ ...c, ...updateCombatant(c, id, patch) }))}
       onRemove={(id) => update((c) => ({ ...c, ...removeCombatant(c, id) }))}
@@ -371,6 +415,23 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
+      {demo && (
+        <div className="notice notice-todo studio-notice demo-notice">
+          <span>
+            The demo campaign is yours to change or delete. Invite players under Players, then begin its first scene in Play. Nothing is shown to players
+            until you reveal it.
+          </span>
+          <button
+            className="btn btn-quiet"
+            onClick={() => {
+              sessionStorage.removeItem(`demo:${initial.id}`);
+              setDemo(false);
+            }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
       {imported && <p className="notice notice-todo studio-notice">Imported. Send your players the new invite link (under Players): links from before the import don't work.</p>}
 
       {mode === "prepare" ? (
@@ -403,6 +464,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
               />
             )}
             {prep === "scenes" && <ScenesPanel campaign={campaign} update={update} />}
+            {prep === "library" && <PrepareLibrary campaign={campaign} update={update} />}
             {prep === "sessions" && <SessionsPanel campaign={campaign} update={update} open={openSession} onOpen={setOpenSession} />}
             {prep === "players" && (
               <>
@@ -515,9 +577,9 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 
 const MODES = ["prepare", "play"] as const;
 type Mode = (typeof MODES)[number];
-const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "players", "campaign"] as const;
+const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
-const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", players: "Players", campaign: "Campaign" };
+const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
 
 /** A choice remembered on this device, such as the studio's mode. */
 function useStoredChoice<T extends string>(key: string, options: readonly T[], fallback: T) {
@@ -1085,6 +1147,7 @@ export function CombatPanel({
   combat,
   canStart,
   canPlace,
+  creatures,
   onStart,
   onEnd,
   onNext,
@@ -1097,17 +1160,20 @@ export function CombatPanel({
   combat: Combat | null;
   canStart: boolean;
   canPlace: boolean;
+  /** The DM's own creatures this campaign carries, for their stat blocks. */
+  creatures: HomebrewCreature[];
   onStart: () => void;
   onEnd: () => void;
   onNext: () => void;
   onPrevious: () => void;
-  onAdd: (list: NewCombatant[], placeOnMap: boolean) => void;
+  onAdd: (list: NewCombatant[], placeOnMap: boolean, monster: { own?: HomebrewCreature }) => void;
   onChange: (id: string, patch: { initiative?: number | null; hidden?: boolean; hp?: { current: number; max: number } | null }) => void;
   onRemove: (id: string) => void;
   onRoll: (r: Omit<SharedRoll, "id" | "at">) => void;
 }) {
   const [statFor, setStatFor] = useState<string | null>(null);
-  const monsters = useMonsters(Boolean(statFor));
+  const statWho = combat?.combatants.find((c) => c.id === statFor);
+  const monsters = useMonsters(Boolean(statFor) && !homebrewCreatureId(statWho?.monsterId));
   const [name, setName] = useState("");
   const [mod, setMod] = useState("0");
   const [hp, setHp] = useState("");
@@ -1208,14 +1274,16 @@ export function CombatPanel({
           </li>
         ))}
       </ol>
-      <BestiaryAdd existing={combat.combatants.map((c) => c.name)} canPlace={canPlace} onAdd={onAdd} />
+      <BestiaryAdd existing={combat.combatants.map((c) => c.name)} canPlace={canPlace} onAdd={onAdd} extra={creatures} />
       {statFor &&
         (() => {
-          const who = combat.combatants.find((c) => c.id === statFor);
-          const monster = Array.isArray(monsters) ? monsters.find((m) => m.id === who?.monsterId) : undefined;
+          const who = statWho;
+          const ownId = homebrewCreatureId(who?.monsterId);
+          const own = ownId ? creatures.find((x) => x.id === ownId) : undefined;
+          const monster = own ? creatureMonster(own) : Array.isArray(monsters) ? monsters.find((m) => m.id === who?.monsterId) : undefined;
           return (
             <Drawer title={who?.name ?? "Stat block"} onClose={() => setStatFor(null)}>
-              {!who ? <p className="muted">That creature has left the fight.</p> : monsters === "unavailable" ? <p className="notice">The stat block isn't on this computer yet. Open the studio once while online and the bestiary is kept for play without internet.</p> : !monster ? <p className="muted">Loading the stat block…</p> : <StatBlock monster={monster} who={who.name} hp={who.hp} onRoll={onRoll} />}
+              {!who ? <p className="muted">That creature has left the fight.</p> : ownId && !own ? <p className="notice">This creature's stat block isn't in this campaign. Add it again from your library, in Prepare → Library.</p> : monster && who ? <StatBlock monster={monster} who={who.name} hp={who.hp} onRoll={onRoll} /> : monsters === "unavailable" ? <p className="notice">The stat block isn't on this computer yet. Open the studio once while online and the bestiary is kept for play without internet.</p> : <p className="muted">Loading the stat block…</p>}
             </Drawer>
           );
         })()}
@@ -1226,7 +1294,7 @@ export function CombatPanel({
           e.preventDefault();
           if (!name.trim() || Number.isNaN(modifier)) return;
           const roll = rollDice(`1d20${modifier >= 0 ? "+" : ""}${modifier}`).total;
-          onAdd([{ id: newId(), name: name.trim(), initiative: roll, hidden, hp: maxHp > 0 ? { current: maxHp, max: maxHp } : null }], canPlace && place);
+          onAdd([{ id: newId(), name: name.trim(), initiative: roll, hidden, hp: maxHp > 0 ? { current: maxHp, max: maxHp } : null }], canPlace && place, {});
           setName("");
           setHp("");
         }}
