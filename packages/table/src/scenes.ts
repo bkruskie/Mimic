@@ -51,7 +51,7 @@ const groupOf = (s: Scene): string | null => s.adventureId ?? null;
 const touch = (c: HostCampaign): HostCampaign => ({ ...c, updatedAt: new Date().toISOString() });
 
 /** Scenes in play order: by adventure, in the adventures' order, then those in none. Stable within each. */
-function inPlanOrder(scenes: Scene[], adventures: readonly Adventure[]): Scene[] {
+export function inPlanOrder(scenes: Scene[], adventures: readonly Adventure[]): Scene[] {
   const rank = new Map(adventures.map((a, i) => [a.id, i]));
   const at = (s: Scene) => rank.get(groupOf(s) ?? "") ?? adventures.length;
   return scenes.map((s, i) => ({ s, i })).sort((a, b) => at(a.s) - at(b.s) || a.i - b.i).map((x) => x.s);
