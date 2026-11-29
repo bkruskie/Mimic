@@ -8,6 +8,7 @@ import { go } from "../App";
 import { Drawer } from "../components/Drawer";
 import { findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useRef, useState } from "react";
+import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
 import { useTable } from "../lib/table";
 
@@ -289,5 +290,41 @@ export function JournalDrawer({ onClose }: { onClose: () => void }) {
     <Drawer title="Journal" onClose={onClose}>
       <JournalPanel />
     </Drawer>
+  );
+}
+
+/**
+ * The DM's sound, from the player's side: shown only while the DM sends it. Nothing plays until the player taps,
+ * which is also what browsers ask for before a page may play sound. The choice and volume stay on this device.
+ */
+export function DmSoundControl() {
+  const { dmSound } = useTable();
+  if (!dmSound.live) return null;
+  return (
+    <div className="dm-sound" role="group" aria-label="The DM's sound">
+      {dmSound.hearing ? (
+        <>
+          <button className="chip" onClick={dmSound.mute}>
+            <SpeakerOffIcon width={18} height={18} aria-hidden="true" />
+            Mute the DM's sound
+          </button>
+          <input
+            className="dm-sound-volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={dmSound.volume}
+            aria-label="Volume of the DM's sound"
+            onChange={(e) => dmSound.setVolume(Number(e.target.value))}
+          />
+        </>
+      ) : (
+        <button className="chip chip-sound" onClick={dmSound.hear}>
+          <SpeakerIcon width={18} height={18} aria-hidden="true" />
+          Tap to hear the DM's sound
+        </button>
+      )}
+    </div>
   );
 }

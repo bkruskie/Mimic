@@ -482,7 +482,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                 <TableArt campaign={campaign} update={update} />
-                <SoundPanel campaign={campaign} update={update} />
+                <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
                 {partySection}
                 {dice}
               </SidePanel>
@@ -494,7 +494,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                 <TableArt campaign={campaign} update={update} />
-                <SoundPanel campaign={campaign} update={update} />
+                <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
                 {partySection}
                 {dice}
               </aside>
