@@ -98,10 +98,11 @@ describe("a co-DM's commands", () => {
     expect(c.combat!.turnId).toBe("ogre");
     c = cmd(c, { c: "combatant", id: "ogre", hp: { current: 50, max: 59 }, hidden: false }).campaign;
     expect(c.combat!.combatants.find((x) => x.id === "ogre")).toMatchObject({ hp: { current: 50, max: 59 }, hidden: false });
-    c = cmd(c, { c: "add-combatants", place: true, list: [{ name: "Goblin Warrior", initiative: 15, hidden: true, hp: { current: 10, max: 10 }, monsterId: "goblin-warrior", ac: 15 }] }).campaign;
+    c = cmd(c, { c: "add-combatants", place: true, list: [{ name: "Goblin Warrior", initiative: 15, hidden: true, hp: { current: 10, max: 10 }, monsterId: "goblin-warrior", ac: 15, figure: "humanoid" }] }).campaign;
     const goblin = c.combat!.combatants.find((x) => x.name === "Goblin Warrior")!;
     expect(goblin).toMatchObject({ hidden: true, monsterId: "goblin-warrior" });
-    expect(c.maps![0]!.tokens.find((t) => t.id === goblin.tokenId)).toMatchObject({ hidden: true, fight: true });
+    expect(goblin).not.toHaveProperty("figure");
+    expect(c.maps![0]!.tokens.find((t) => t.id === goblin.tokenId)).toMatchObject({ hidden: true, fight: true, figure: "humanoid" });
     c = cmd(c, { c: "remove-combatant", id: goblin.id }).campaign;
     expect(c.combat!.combatants.some((x) => x.id === goblin.id)).toBe(false);
     c = cmd(c, { c: "end-combat" }).campaign;
@@ -171,6 +172,9 @@ describe("the messages themselves", () => {
     expect(parseCoDmMessage({ t: "codm", v, commandId: "c1", command: { c: "combatant", id: "x", hp: { current: "lots", max: 5 } } })).toBeNull();
     expect(parseCoDmMessage({ t: "codm", v, commandId: "../x", command: { c: "next-turn" } })).toBeNull();
     expect(parseCoDmMessage("hello")).toBeNull();
+    const fighter = { name: "Rat", initiative: 3, hidden: false, hp: null };
+    expect(parseCoDmMessage({ t: "codm", v, commandId: "c1", command: { c: "add-combatants", place: true, list: [{ ...fighter, figure: "beast" }] } })).not.toBeNull();
+    expect(parseCoDmMessage({ t: "codm", v, commandId: "c1", command: { c: "add-combatants", place: true, list: [{ ...fighter, figure: "<img src=x>" }] } })).toBeNull();
     expect(parseCoDmMessage({ t: "codm", v, commandId: "c1", command: { c: "roll", roll: { label: "x".repeat(300000), expression: "1d20", total: 1, breakdown: "1", visibility: "dm" } } })).toBeNull();
   });
 

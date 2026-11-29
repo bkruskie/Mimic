@@ -5,7 +5,7 @@
  */
 import { describeRoll, roll as rollDice } from "@mimicbox/dice";
 import { crValue, loadMonsters, newId, rollSegments, type HomebrewCreature, type MonsterDef } from "@mimicbox/ruleset-dnd5e";
-import type { SharedRoll } from "@mimicbox/table";
+import { figureForType, type Figure, type SharedRoll } from "@mimicbox/table";
 import { useEffect, useMemo, useState } from "react";
 import { Markdown, InlineMarkdown } from "../lib/markdown";
 import { useOwnMonsters } from "./useLibrary";
@@ -18,6 +18,8 @@ export interface NewCombatant {
   hp: { current: number; max: number } | null;
   monsterId?: string | null;
   ac?: number | null;
+  /** The figure for its token, from its creature type. */
+  figure?: Figure;
 }
 
 /** The bestiary, loaded once and shared: the list, null while loading, or "unavailable" if it couldn't load. */
@@ -131,6 +133,7 @@ export function BestiaryAdd({ existing, canPlace, onAdd, extra }: { existing: st
   const add = (m: MonsterDef) => {
     // Number them after any of the same monster already in the fight: Goblin Warrior 3, 4…
     const taken = existing.filter((x) => x === m.name || x.startsWith(`${m.name} `)).length;
+    const figure = figureForType(m.type);
     const list: NewCombatant[] = Array.from({ length: n }, (_, i) => {
       const hp = rolledHp ? rollHp(m.hp.formula, m.hp.average) : m.hp.average;
       return {
@@ -141,6 +144,7 @@ export function BestiaryAdd({ existing, canPlace, onAdd, extra }: { existing: st
         hp: { current: hp, max: hp },
         monsterId: m.id,
         ac: m.ac,
+        ...(figure ? { figure } : {}),
       };
     });
     onAdd(list, canPlace && place, m);

@@ -8,7 +8,7 @@ import type { Content } from "@mimicbox/ruleset-dnd5e";
 import { addCombatant, endCombat, nextTurn, previousTurn, removeCombatant, startCombat, updateCombatant, type Combatant } from "./combat.js";
 import { parseEffect, type Effect } from "./effects.js";
 import { columns, isGridless, rows } from "./grid.js";
-import { activeMap, explore, saveToken, setRevealed, type MapScene } from "./map.js";
+import { activeMap, explore, isFigure, saveToken, setRevealed, type Figure, type MapScene } from "./map.js";
 import { PROTOCOL_VERSION, messageSize, type HostMessage, type SharedRoll } from "./protocol.js";
 import { ROLL_LOG_LIMIT, SEEN_COMMANDS_LIMIT, setHandoutRevealed, type HostCampaign, type HostResult } from "./host.js";
 
@@ -58,6 +58,8 @@ export interface NewFighter {
   hp: { current: number; max: number } | null;
   monsterId?: string | null;
   ac?: number | null;
+  /** The figure for its token, from its creature type. */
+  figure?: Figure;
 }
 
 export type CoDmMessage =
@@ -157,7 +159,8 @@ function parseFighter(x: unknown): NewFighter | null {
   if (hp === undefined) return null;
   if (x.monsterId !== undefined && x.monsterId !== null && !id(x.monsterId)) return null;
   if (x.ac !== undefined && x.ac !== null && !int(x.ac, 0, 99)) return null;
-  return { name: x.name.trim(), initiative: x.initiative as number | null, hidden: x.hidden, hp, monsterId: (x.monsterId as string | undefined) ?? null, ac: (x.ac as number | undefined) ?? null };
+  if (x.figure !== undefined && !isFigure(x.figure)) return null;
+  return { name: x.name.trim(), initiative: x.initiative as number | null, hidden: x.hidden, hp, monsterId: (x.monsterId as string | undefined) ?? null, ac: (x.ac as number | undefined) ?? null, ...(isFigure(x.figure) ? { figure: x.figure } : {}) };
 }
 
 function parseCommand(x: unknown): CoDmCommand | null {
@@ -401,13 +404,13 @@ const CREATURE_COLOR = "#D9476B";
  */
 export function addToFight(c: HostCampaign, list: (NewFighter & { id: string })[], place: boolean, newId: () => string): HostCampaign {
   let next = c;
-  list.forEach((x, i) => {
+  list.forEach(({ figure, ...x }, i) => {
     const map = place ? activeMap(next) : null;
     if (map) {
       const cx = Math.min(columns(map) - 1, Math.floor(columns(map) / 2) + (i % 5));
       const cy = Math.min(rows(map) - 1, Math.floor(rows(map) / 2) + Math.floor(i / 5));
       const tokenId = newId();
-      next = saveToken(next, map.id, { id: tokenId, name: x.name, x: cx, y: cy, memberId: null, hidden: x.hidden, color: CREATURE_COLOR, fight: true });
+      next = saveToken(next, map.id, { id: tokenId, name: x.name, x: cx, y: cy, memberId: null, hidden: x.hidden, color: CREATURE_COLOR, fight: true, ...(figure ? { figure } : {}) });
       next = addCombatant(next, { ...x, tokenId });
     } else next = addCombatant(next, x);
   });
