@@ -72,6 +72,8 @@ function everySecret(): HostCampaign {
       { id: "wren", name: "Wren", x: 0, y: 0, memberId: "alice", hidden: false, color: "#7FA66B" },
       { id: "bram", name: "Bram", x: 1, y: 0, memberId: "bob", hidden: false, color: "#7FA66B" },
       { id: "SECRET-assassin", name: "SECRET assassin", x: 2, y: 0, memberId: null, hidden: true, color: "#D9476B" },
+      // A familiar handed to Alice, then hidden by the DM: not even Alice receives it.
+      { id: "SECRET-familiar", name: "SECRET familiar", x: 3, y: 0, memberId: null, hidden: true, color: "#D9476B", controller: "alice" },
       { id: "SECRET-lurker", name: "SECRET lurker in the fog", x: 9, y: 4, memberId: null, hidden: false, color: "#D9476B" },
     ],
   });

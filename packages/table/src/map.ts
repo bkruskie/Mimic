@@ -50,7 +50,19 @@ export interface Token {
   fight?: true;
   /** A creature's figure, drawn instead of its initials. Party tokens have none. */
   figure?: Figure;
+  /**
+   * A creature the DM hands to one player (a familiar, a summoned creature, a mount): that member moves it, always
+   * sees it, and it scouts for the party like their own token, until the DM hides it or takes it back. Never on a
+   * player's own token.
+   */
+  controller?: string;
 }
+
+/** Whether a member may move a token: their own, or a creature the DM handed them. */
+export const controls = (t: Token, memberId: string): boolean => t.memberId === memberId || (t.memberId === null && t.controller === memberId);
+
+/** Tokens that see for the party and that the party always sees: players' own, and creatures handed to a player and not hidden. */
+export const isPartyToken = (t: Token): boolean => t.memberId !== null || (!!t.controller && !t.hidden);
 
 /** A token the DM moved in Prepare: part of the prepared map from now on, even if a fight brought it. */
 export function placedByDm(t: Token): Token {
@@ -240,11 +252,11 @@ export function publicMap(m: MapScene, viewer: string | null, activeTokenId: str
   // Tokens on revealed squares (on a dark map, squares seen now), never hidden ones; a player always sees their own
   // token, and the party sees each other.
   const tokens = m.tokens.filter((t) => {
-    if (viewer !== null && t.memberId === viewer) return true;
+    if (viewer !== null && (t.memberId === viewer || (t.controller === viewer && !t.hidden))) return true;
     if (t.hidden) return false;
     const { x, y } = tokenCell(t);
     if (!shown(x, y)) return false;
-    return !seenSet || t.memberId !== null || seenSet.has(cellIndex(m, x, y));
+    return !seenSet || isPartyToken(t) || seenSet.has(cellIndex(m, x, y));
   }).map((t) => (t.fight ? placedByDm(t) : t));
   const doors = (m.doors ?? [])
     .map((d) => ({ x: d.index % cols, y: Math.floor(d.index / cols), open: d.open }))
@@ -329,11 +341,23 @@ export function removeToken(c: HostCampaign, mapId: string, tokenId: string): Ho
 export function movePlayerToken(c: HostCampaign, memberId: string, tokenId: string, x: number, y: number): HostCampaign | null {
   const m = (c.maps ?? []).find((s) => s.id === c.activeMapId);
   const token = m?.tokens.find((t) => t.id === tokenId);
-  if (!m || !token || token.memberId !== memberId) return null;
+  if (!m || !token || !controls(token, memberId) || (token.memberId === null && token.hidden)) return null;
   // Whole cells, except on a map with no grid, where a token stands anywhere (to 1/100 of a cell).
   const ok = (n: number) => (isGridless(m) ? Number.isFinite(n) && Math.round(n * 100) === n * 100 : Number.isInteger(n));
   if (!ok(x) || !ok(y) || x < 0 || y < 0 || x > columns(m) - 1 || y > rows(m) - 1) return null;
   return explore(saveToken(c, m.id, { ...token, x, y }), m.id);
+}
+
+/**
+ * Hands a creature to a player, or takes it back (null). Only creatures, and only to a member of the campaign. The
+ * party may now see further, so exploring runs again.
+ */
+export function setTokenController(c: HostCampaign, mapId: string, tokenId: string, memberId: string | null): HostCampaign {
+  const m = (c.maps ?? []).find((s) => s.id === mapId);
+  const token = m?.tokens.find((t) => t.id === tokenId);
+  if (!m || !token || token.memberId !== null || (memberId !== null && !c.members[memberId])) return c;
+  const { controller: _old, ...rest } = token;
+  return explore(saveToken(c, mapId, memberId ? { ...rest, controller: memberId } : rest), mapId);
 }
 
 /** The map players see, if any. */
@@ -486,7 +510,7 @@ export function partyVision(m: MapScene): number[] {
   const radius = m.explore?.radius ?? 0;
   const light = m.dark ? lit(m, g) : null;
   const out = new Set<number>();
-  for (const token of m.tokens.filter((x) => x.memberId)) {
+  for (const token of m.tokens.filter(isPartyToken)) {
     for (const i of tokenSight(m, g, tokenCell(token), radius, light, token.darkvision ?? 0)) out.add(i);
   }
   return [...out].sort((a, b) => a - b);
