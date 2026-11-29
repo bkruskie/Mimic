@@ -42,6 +42,7 @@ import {
   setActiveMap,
   setDark,
   setHandoutRevealed,
+  setCreatureCondition,
   setRevealed,
   showArt,
   startCombat,
@@ -115,6 +116,10 @@ function everySecret(): HostCampaign {
   c = addDmRoll(c, { by: "DM", characterName: "", label: "SECRET ambush check", expression: "1d20", total: 17, breakdown: "17", visibility: "dm" }, newId);
   c = startCombat(c, newId);
   c = addCombatant(c, { id: "SECRET-combatant", name: "SECRET hidden in the turn order", initiative: 30, hidden: true, hp: { current: 59, max: 59 } });
+  // A hidden creature's condition (Invisible is on no one else), and a visible one's duration, which is the DM's.
+  c = setCreatureCondition(c, "SECRET-combatant", "Invisible", 5);
+  c = addCombatant(c, { id: "gull", name: "Angry gull", initiative: 3, hidden: false, hp: null });
+  c = setCreatureCondition(c, "gull", "Prone", 7);
   c = setDark(c, "docks", true);
   c = toggleLight(c, "docks", { id: "SECRET-light", x: 2, y: 2, radius: 3 });
   return c;
@@ -134,6 +139,12 @@ describe("a whole campaign's secrets", () => {
     for (const text of [alice, bob, display]) {
       expect(text).not.toContain("SECRET");
       expect(text).toContain("A wet letter"); // the view is real, not empty
+    }
+    // The visible gull's condition shows; the hidden creature's, and every duration, don't.
+    for (const text of [alice, bob, display]) {
+      expect(text).toContain('"conditions":["Prone"]');
+      expect(text).not.toContain("Invisible");
+      expect(text).not.toContain("endsRound");
     }
     // Players' journals have Mara, but not her secret or the hidden place she belongs to.
     expect(alice).toContain("A ferrywoman.");

@@ -13,13 +13,18 @@ import {
   setDmName,
   DEFAULT_DM_NAME,
   endCombat,
+  conditionRoundsLeft,
   initiativeOrder,
   nextTurn,
+  removeCreatureCondition,
+  setCreatureCondition,
+  CONDITION_ROUNDS_MAX,
   previousTurn,
   removeCombatant,
   startCombat,
   updateCombatant,
   type Combat,
+  type Combatant,
   type Effect,
   createCampaign,
   LanCodeError,
@@ -328,6 +333,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       }
       onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))}
       onChange={(id, patch) => update((c) => ({ ...c, ...updateCombatant(c, id, patch) }))}
+      onCondition={(id, condition, rounds) => update((c) => ({ ...c, ...(rounds === false ? removeCreatureCondition(c, id, condition) : setCreatureCondition(c, id, condition, rounds)) }))}
       onRemove={(id) => update((c) => ({ ...c, ...removeCombatant(c, id) }))}
     />
   );
@@ -1214,6 +1220,7 @@ export function CombatPanel({
   onPrevious,
   onAdd,
   onChange,
+  onCondition,
   onRemove,
   onRoll,
 }: {
@@ -1228,6 +1235,8 @@ export function CombatPanel({
   onPrevious: () => void;
   onAdd: (list: NewCombatant[], placeOnMap: boolean, monster: { own?: HomebrewCreature }) => void;
   onChange: (id: string, patch: { initiative?: number | null; hidden?: boolean; hp?: { current: number; max: number } | null }) => void;
+  /** A creature's condition: on for a number of its turns (null until removed), or off (false). */
+  onCondition: (id: string, condition: string, rounds: number | null | false) => void;
   onRemove: (id: string) => void;
   onRoll: (r: Omit<SharedRoll, "id" | "at">) => void;
 }) {
@@ -1331,6 +1340,7 @@ export function CombatPanel({
             )}
             </span>
             )}
+            {!c.memberId && <CreatureConditions combat={combat} who={c} onCondition={(cond, rounds) => onCondition(c.id, cond, rounds)} />}
           </li>
         ))}
       </ol>
@@ -1408,6 +1418,74 @@ export function CombatPanel({
         )}
       </div>
     </section>
+  );
+}
+
+/** Reads a rounds field: a whole number from 1 up, or blank for "until removed". undefined when it isn't either. */
+function parseRounds(text: string): number | null | undefined {
+  const v = text.trim();
+  if (v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= CONDITION_ROUNDS_MAX ? n : undefined;
+}
+
+/**
+ * A creature's conditions, inside its row in the turn order: what it has and for how long, folded to one line,
+ * opening to change a duration, remove one or add another. Players see the names only.
+ */
+function CreatureConditions({ combat, who, onCondition }: { combat: Combat; who: Combatant; onCondition: (condition: string, rounds: number | null | false) => void }) {
+  const [lasts, setLasts] = useState("");
+  const rounds = parseRounds(lasts);
+  const active = who.conditions ?? [];
+  const has = new Set(active.map((x) => x.name));
+  const left = (x: (typeof active)[number]) => conditionRoundsLeft(combat, who.id, x);
+  const line = active.map((x) => {
+    const n = left(x);
+    return n === null ? x.name : `${x.name}, ${n} round${n === 1 ? "" : "s"} left`;
+  });
+  return (
+    <details className="small creature-conditions">
+      <summary>{active.length ? line.join("; ") : "Conditions"}</summary>
+      {active.length > 0 && (
+        <div className="creature-condition-list" role="group" aria-label={`${who.name}'s conditions`}>
+          {active.map((x) => (
+            <div key={x.name} className="row">
+              <span className="grow">{x.name}</span>
+              <input
+                className="input init-input"
+                inputMode="numeric"
+                aria-label={`Rounds of ${x.name.toLowerCase()} left for ${who.name}, empty until removed`}
+                value={left(x) ?? ""}
+                placeholder="–"
+                onChange={(e) => {
+                  const n = parseRounds(e.target.value);
+                  if (n !== undefined) onCondition(x.name, n);
+                }}
+              />
+              <span className="muted">rounds left</span>
+              <button className="btn btn-quiet small" aria-label={`Remove ${x.name.toLowerCase()} from ${who.name}`} onClick={() => onCondition(x.name, false)}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <label className="row" style={{ alignItems: "center", gap: 6, marginTop: 6 }}>
+        <span>New condition lasts</span>
+        <input className="input init-input" inputMode="numeric" aria-label={`Rounds a new condition lasts on ${who.name}, empty until removed`} value={lasts} placeholder="–" onChange={(e) => setLasts(e.target.value)} />
+        <span>rounds</span>
+      </label>
+      <p className="muted" style={{ margin: "4px 0" }}>
+        {rounds === undefined ? `Rounds must be a whole number from 1 to ${CONDITION_ROUNDS_MAX}.` : rounds === null ? "Leave rounds empty to keep a condition until you remove it." : rounds === 1 ? `Ends when ${who.name}'s turn ends.` : `Ends when ${who.name}'s turn has ended ${rounds} times.`}
+      </p>
+      <div className="row" role="group" aria-label={`Add a condition to ${who.name}`}>
+        {CONDITIONS.filter((x) => !has.has(x)).map((x) => (
+          <button key={x} className="chip" disabled={rounds === undefined} onClick={() => onCondition(x, rounds ?? null)}>
+            {x}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 }
 
