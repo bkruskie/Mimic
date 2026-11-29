@@ -1,22 +1,33 @@
 /**
- * Scenes: the DM's plan, in order (Prepare → Scenes), and the scene being played with everything it needs one
- * tap away (Play). See packages/table/src/scenes.ts.
+ * Scenes: the DM's plan, in order and grouped by adventure (Prepare → Scenes), and the scene being played with
+ * everything it needs one tap away (Play). See packages/table/src/scenes.ts.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
 import {
+  ADVENTURE_SUMMARY_MAX,
+  ADVENTURE_TITLE_MAX,
+  adventureScenes,
   beginScene,
+  currentAdventure,
   currentScene,
+  finishedAdventure,
+  moveAdventure,
   moveScene,
   nextScene,
+  removeAdventure,
   removeScene,
+  saveAdventure,
   saveScene,
+  sceneAdventure,
   SCENE_LINKS_MAX,
   SCENE_NOTES_MAX,
   SCENE_TITLE_MAX,
   setEntryRevealed,
   setHandoutRevealed,
   setSceneDone,
+  type Adventure,
   type Scene,
+  type SceneDraft,
 } from "@mimicbox/table";
 import { useState } from "react";
 import { Markdown } from "../lib/markdown";
@@ -24,7 +35,7 @@ import { runWithDice } from "./Encounters";
 import type { StudioCampaign } from "./store";
 
 type Update = (fn: (c: StudioCampaign) => StudioCampaign) => void;
-type Draft = Omit<Scene, "done">;
+type Draft = SceneDraft;
 
 /** What a scene gathers, in a few words: "docks map, Docks ambush, 2 handouts". */
 function sceneParts(c: StudioCampaign, s: Scene): string {
@@ -63,8 +74,12 @@ function Picks({ legend, options, chosen, onChange }: { legend: string; options:
 
 export function ScenesPanel({ campaign, update }: { campaign: StudioCampaign; update: Update }) {
   const scenes = campaign.scenes ?? [];
+  const adventures = campaign.adventures ?? [];
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [adventure, setAdventure] = useState<Adventure | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  if (adventure) return <AdventureForm campaign={campaign} update={update} draft={adventure} onDraft={setAdventure} />;
 
   if (draft) {
     const existing = scenes.some((s) => s.id === draft.id);
@@ -83,6 +98,19 @@ export function ScenesPanel({ campaign, update }: { campaign: StudioCampaign; up
             <span>Scene title</span>
             <input className="input" value={draft.title} maxLength={SCENE_TITLE_MAX} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Arrival at the docks" />
           </label>
+          {adventures.length > 0 && (
+            <label className="field">
+              <span>Adventure</span>
+              <select className="input" value={draft.adventureId ?? ""} onChange={(e) => setDraft({ ...draft, adventureId: e.target.value || null })}>
+                {adventures.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+                <option value="">No adventure</option>
+              </select>
+            </label>
+          )}
           <label className="field">
             <span>Notes for you</span>
             <textarea
@@ -156,44 +184,159 @@ export function ScenesPanel({ campaign, update }: { campaign: StudioCampaign; up
     );
   }
 
+  // A new scene joins the adventure being played, or else the last one planned.
+  const newScene = () =>
+    setDraft({ id: newId(), title: "", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [], adventureId: currentAdventure(campaign)?.id ?? adventures.at(-1)?.id ?? null });
+  const edit = (s: Scene) => setDraft({ id: s.id, title: s.title, notes: s.notes, mapId: s.mapId, encounterId: s.encounterId, handoutIds: s.handoutIds, entryIds: s.entryIds, adventureId: s.adventureId ?? null });
+  const loose = adventureScenes(campaign, null);
+
   return (
     <section className="section" aria-label="Scenes">
-      <div className="spread">
+      <div className="spread scenes-head">
         <h2>Scenes</h2>
-        <button className="btn btn-primary" onClick={() => setDraft({ id: newId(), title: "", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [] })}>
-          New scene
-        </button>
+        <span className="row scenes-new">
+          <button className="btn" onClick={() => setAdventure({ id: newId(), title: "", summary: "" })}>
+            New adventure
+          </button>
+          <button className="btn btn-primary" onClick={newScene}>
+            New scene
+          </button>
+        </span>
       </div>
-      {scenes.length === 0 && (
-        <p className="muted">Plan the game as scenes, in order. Each holds your notes, the map to show, the fight to run, and the handouts and pages to reveal, so in Play they're one tap away.</p>
+      {scenes.length === 0 && adventures.length === 0 && (
+        <p className="muted">
+          Plan the game as scenes, in order. Each holds your notes, the map to show, the fight to run, and the handouts and pages to reveal, so in Play they're one tap away. Group
+          scenes into adventures to plan a longer story.
+        </p>
       )}
-      <ol className="rows scene-list">
-        {scenes.map((s, i) => (
-          <li key={s.id} className={`resource spread${s.done ? " scene-done" : ""}`}>
-            <span className="scene-number" aria-hidden>
-              {i + 1}
-            </span>
-            <span className="scene-summary">
-              {s.title}
-              {s.id === campaign.currentSceneId && <span className="presence here"> Playing now</span>}
-              {s.done && <span className="muted small"> Played</span>}
-              <br />
-              <span className="muted small">{sceneParts(campaign, s) || "Notes only"}</span>
-            </span>
-            <span className="row scene-actions">
-              <button className="btn btn-quiet" aria-label={`Move ${s.title} earlier`} disabled={i === 0} onClick={() => update((c) => ({ ...c, ...moveScene(c, s.id, -1) }))}>
-                ↑
+      {adventures.map((a, i) => {
+        const list = adventureScenes(campaign, a.id);
+        return (
+          <section key={a.id} className="adventure" aria-label={`Adventure: ${a.title}`}>
+            <div className="spread adventure-head">
+              <div className="scene-summary">
+                <h3>{a.title}</h3>
+                {a.summary && <p className="muted small adventure-summary">{a.summary}</p>}
+              </div>
+              <span className="row scene-actions">
+                <button className="btn btn-quiet" aria-label={`Move ${a.title} earlier`} disabled={i === 0} onClick={() => update((c) => ({ ...c, ...moveAdventure(c, a.id, -1) }))}>
+                  ↑
+                </button>
+                <button className="btn btn-quiet" aria-label={`Move ${a.title} later`} disabled={i === adventures.length - 1} onClick={() => update((c) => ({ ...c, ...moveAdventure(c, a.id, 1) }))}>
+                  ↓
+                </button>
+                <button className="btn" aria-label={`Edit ${a.title}`} onClick={() => setAdventure(a)}>
+                  Edit
+                </button>
+              </span>
+            </div>
+            {list.length ? (
+              <SceneList campaign={campaign} update={update} scenes={list} onEdit={edit} />
+            ) : (
+              <p className="muted small adventure-empty">No scenes yet. Choose this adventure when you make or edit a scene.</p>
+            )}
+          </section>
+        );
+      })}
+      {loose.length > 0 && (
+        <section className={adventures.length ? "adventure" : undefined} aria-label="Scenes in no adventure">
+          {adventures.length > 0 && <h3 className="adventure-head">In no adventure</h3>}
+          <SceneList campaign={campaign} update={update} scenes={loose} onEdit={edit} />
+        </section>
+      )}
+    </section>
+  );
+}
+
+/** One adventure's scenes (or those in none), numbered from 1, moved within the group. */
+function SceneList({ campaign, update, scenes, onEdit }: { campaign: StudioCampaign; update: Update; scenes: Scene[]; onEdit: (s: Scene) => void }) {
+  return (
+    <ol className="rows scene-list">
+      {scenes.map((s, i) => (
+        <li key={s.id} className={`resource spread${s.done ? " scene-done" : ""}`}>
+          <span className="scene-number" aria-hidden>
+            {i + 1}
+          </span>
+          <span className="scene-summary">
+            {s.title}
+            {s.id === campaign.currentSceneId && <span className="presence here"> Playing now</span>}
+            {s.done && <span className="muted small"> Played</span>}
+            <br />
+            <span className="muted small">{sceneParts(campaign, s) || "Notes only"}</span>
+          </span>
+          <span className="row scene-actions">
+            <button className="btn btn-quiet" aria-label={`Move ${s.title} earlier`} disabled={i === 0} onClick={() => update((c) => ({ ...c, ...moveScene(c, s.id, -1) }))}>
+              ↑
+            </button>
+            <button className="btn btn-quiet" aria-label={`Move ${s.title} later`} disabled={i === scenes.length - 1} onClick={() => update((c) => ({ ...c, ...moveScene(c, s.id, 1) }))}>
+              ↓
+            </button>
+            <button className="btn" aria-label={`Edit ${s.title}`} onClick={() => onEdit(s)}>
+              Edit
+            </button>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Naming an adventure, or removing it: its scenes stay, in no adventure. */
+function AdventureForm({ campaign, update, draft, onDraft }: { campaign: StudioCampaign; update: Update; draft: Adventure; onDraft: (a: Adventure | null) => void }) {
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const existing = (campaign.adventures ?? []).some((a) => a.id === draft.id);
+  const count = adventureScenes(campaign, draft.id).length;
+  return (
+    <section className="section" aria-label="Adventure">
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          update((c) => ({ ...c, ...saveAdventure(c, draft) }));
+          onDraft(null);
+        }}
+      >
+        <h2>{existing ? "Edit adventure" : "New adventure"}</h2>
+        <label className="field">
+          <span>Adventure title</span>
+          <input className="input" value={draft.title} maxLength={ADVENTURE_TITLE_MAX} onChange={(e) => onDraft({ ...draft, title: e.target.value })} placeholder="The drowned choir" />
+        </label>
+        <label className="field">
+          <span>Summary for you</span>
+          <textarea
+            className="input"
+            style={{ minHeight: 80 }}
+            value={draft.summary}
+            maxLength={ADVENTURE_SUMMARY_MAX}
+            onChange={(e) => onDraft({ ...draft, summary: e.target.value })}
+            placeholder="The cult wants the bell to call something up from the harbour. It ends when the bell is silenced or rung."
+          />
+        </label>
+        <div className="row">
+          <button className="btn btn-primary">Save adventure</button>
+          <button type="button" className="btn" onClick={() => onDraft(null)}>
+            Cancel
+          </button>
+          {existing &&
+            (confirmRemove ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  update((c) => ({ ...c, ...removeAdventure(c, draft.id) }));
+                  onDraft(null);
+                }}
+              >
+                Remove {draft.title || "this adventure"}
+                {count ? `, keep its ${count === 1 ? "scene" : `${count} scenes`}` : ""}
               </button>
-              <button className="btn btn-quiet" aria-label={`Move ${s.title} later`} disabled={i === scenes.length - 1} onClick={() => update((c) => ({ ...c, ...moveScene(c, s.id, 1) }))}>
-                ↓
+            ) : (
+              <button type="button" className="btn btn-quiet" onClick={() => setConfirmRemove(true)}>
+                Remove
               </button>
-              <button className="btn" aria-label={`Edit ${s.title}`} onClick={() => setDraft({ id: s.id, title: s.title, notes: s.notes, mapId: s.mapId, encounterId: s.encounterId, handoutIds: s.handoutIds, entryIds: s.entryIds })}>
-                Edit
-              </button>
-            </span>
-          </li>
-        ))}
-      </ol>
+            ))}
+        </div>
+      </form>
     </section>
   );
 }
@@ -205,38 +348,60 @@ export function ScenePlay({ campaign, update }: { campaign: StudioCampaign; upda
   if (!(campaign.scenes ?? []).length) return null;
   const begin = (id: string) => update((c) => ({ ...c, ...beginScene(c, id) }));
 
-  if (!scene)
+  if (!scene) {
+    const finished = finishedAdventure(campaign);
+    const nextAdventure = next ? sceneAdventure(campaign, next) : null;
     return (
       <section className="section" aria-label="Scene">
         <div className="spread">
-          <h2>Scene</h2>
+          <div className="scene-summary">
+            {nextAdventure && !finished && <span className="muted small scene-adventure">{nextAdventure.title}</span>}
+            <h2>Scene</h2>
+          </div>
           {next && (
             <button className="btn btn-primary" onClick={() => begin(next.id)}>
               Begin {next.title}
             </button>
           )}
         </div>
+        {finished && (
+          <p className="muted small">
+            {finished.title} is finished: every scene in it has been played.
+            {next && (nextAdventure ? ` Next adventure: ${nextAdventure.title}.` : " Next, the scenes in no adventure.")}
+          </p>
+        )}
         {!next && <p className="muted small">Every planned scene has been played. Plan more in Prepare.</p>}
       </section>
     );
+  }
 
+  const adventure = sceneAdventure(campaign, scene);
+  const group = adventureScenes(campaign, adventure?.id ?? null);
   const handouts = scene.handoutIds.flatMap((id) => (campaign.handouts ?? []).filter((h) => h.id === id));
   const pages = scene.entryIds.flatMap((id) => (campaign.world ?? []).filter((e) => e.id === id));
   const fight = (campaign.encounters ?? []).find((e) => e.id === scene.encounterId) ?? null;
   return (
     <section className="section scene-play" aria-label="Scene">
       <div className="spread">
-        <h2>{scene.title}</h2>
+        <div className="scene-summary">
+          {adventure && (
+            <span className="muted small scene-adventure">
+              {adventure.title}, scene {group.findIndex((s) => s.id === scene.id) + 1} of {group.length}
+            </span>
+          )}
+          <h2>{scene.title}</h2>
+        </div>
         {next ? (
           <button className="btn" aria-label={`Next scene: ${next.title}`} title={next.title} onClick={() => begin(next.id)}>
             Next scene
           </button>
         ) : (
           <button className="btn" onClick={() => update((c) => ({ ...c, ...setSceneDone(c, scene.id, true) }))}>
-            Finish scene
+            {adventure ? "Finish adventure" : "Finish scene"}
           </button>
         )}
       </div>
+      {!next && adventure && <p className="muted small">The last scene of {adventure.title}.</p>}
       {scene.notes && <Markdown text={scene.notes} className="prose scene-notes" />}
       {(fight || handouts.length > 0 || pages.length > 0) && (
         <ul className="rows" aria-label="In this scene">
