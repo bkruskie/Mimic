@@ -305,7 +305,7 @@ describe("darkness and fog drawn as merged runs", () => {
         }
       }
       expect(checked).toBeGreaterThan(100);
-    });
+    }, 30_000); // checks every pixel of 200 cells: about 3 s here, slower on CI runners
   }
 });
 
