@@ -765,7 +765,11 @@ try {
   await sceneBox.getByRole("button", { name: "Begin A side quest" }).click();
   await sceneBox.getByRole("button", { name: "Finish scene" }).click();
   await eventually(async () => /Every planned scene has been played/.test(await sceneBox.innerText()), "and finishing the last scene says the plan is done");
-  check(/Scene: Arrival at the docks/.test(await dm.page.getByRole("region", { name: "Session", exact: true }).innerText() + (await dm.page.getByRole("list", { name: "Session log" }).innerText())), "the session log marks where each scene began");
+  const sessionRegion = dm.page.getByRole("region", { name: "Session", exact: true });
+  await sessionRegion.getByRole("button", { name: /^Show all \d+ lines$/ }).click();
+  const sceneLog = await sessionRegion.getByRole("list", { name: "Session log" }).innerText();
+  check(/Adventure: The drowned choir/.test(sceneLog) && /Scene: Arrival at the docks/.test(sceneLog), "the session log marks where each adventure and scene began");
+  await sessionRegion.getByRole("button", { name: "Show the latest only" }).click();
   await alice.page.locator(".chip-table").click();
   check(!/Arrival at the docks|Mara waits|drowned choir|spring tide/i.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan or its adventures");
   await alice.page.keyboard.press("Escape");
