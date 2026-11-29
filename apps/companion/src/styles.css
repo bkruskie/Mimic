@@ -7,6 +7,8 @@
   --lid: #33263a;
   --lid-raised: #3f3047;
   --seam: #4c3a54;
+  /* The edge of a text field: 3:1 against every surface, so an empty field can be found (WCAG 1.4.11). */
+  --edge: #8f7c97;
   --bone: #efe4d2;
   --bone-dim: #b5a7b3;
   --brass: #c9973f;
@@ -68,6 +70,7 @@
   --lid: #f6efe1;
   --lid-raised: #fffaf0;
   --seam: #d3c3a6;
+  --edge: #86725f;
   --bone: #2b2129;
   --bone-dim: #625259;
   --brass: #87590f;
@@ -278,7 +281,7 @@ textarea.input {
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--r-sm);
-  border: 1px solid var(--seam);
+  border: 1px solid var(--edge);
   background: var(--hollow);
 }
 textarea.input {
@@ -500,7 +503,7 @@ button.vital:hover {
 }
 .tabbar button[aria-current="page"] {
   color: var(--bone);
-  box-shadow: inset 0 3px 0 var(--tongue);
+  box-shadow: inset 0 3px 0 var(--tongue-text);
 }
 .tabbar svg {
   width: 22px;

@@ -141,3 +141,7 @@ Before: the base of this branch (`e400196`). After: this branch. Both were measu
 **Unchanged.** What players receive, what they see, every rule and every existing test. One end-to-end check was made more exact: "no grid lines are drawn" now ignores the fog path, which on squares used to be `<rect>` elements.
 
 Screenshots from `pnpm test:e2e` were compared pixel by pixel with the base. The maps differ only in anti-aliasing at the edges of tokens and lines, a fraction of a percent of pixels.
+
+## Planned: drawing tokens without per-token layout
+
+Tracked for later (owner decision, Nov 29, 2026). Zoom steps on a phone with every token in view still cost about two frames, because each of 200 tokens is its own element that is resized and repainted. The fix is to draw tokens on a canvas, or with the PixiJS renderer the architecture plans, keeping an accessible list of tokens for keyboard and screen-reader users, and to skip tokens that are off screen. Re-run `pnpm bench` before and after; the target is a zoom step inside one frame (≤ 33 ms of main-thread time on the throttled phone).

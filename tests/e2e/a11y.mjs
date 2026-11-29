@@ -10,6 +10,7 @@
  * - text contrast (WCAG 2.2 AA: 4.5:1, or 3:1 for large text) of every visible piece of text, placeholders and
  *   field values against the first opaque background behind it. The grain texture is ignored (the solid colour under
  *   it is used); gradients such as the lamp glow are blended in at their strongest stop, and the worse result counts;
+ * - non-text contrast (WCAG 1.4.11, 3:1): text fields' edges against what's around them, and the current tab's mark;
  * - interactive elements smaller than 44 by 44 CSS pixels (docs/design.md), except links inside running text;
  * - every interactive element can be reached with Tab, shows a visible focus ring (2 pixels, 3:1 against the
  *   background, not clipped by a scrolling container), is not hidden behind something else, and a modal dialog
@@ -230,6 +231,44 @@ function install() {
     return [...out];
   }
 
+  /**
+   * Non-text contrast (WCAG 1.4.11, 3:1): a text field's edge against what's around it, unless the field's own
+   * fill already stands out, and the tab bar's mark under the current tab.
+   */
+  function edges() {
+    const out = new Set();
+    const root = scope();
+    const worstAgainst = (color, el) => {
+      const bgs = backgrounds(el);
+      if (!bgs) return null;
+      const fg = parse(color);
+      let worst = Infinity;
+      for (const bg of bgs.candidates) worst = Math.min(worst, ratio(over(fg, bg), bg));
+      return worst;
+    };
+    for (const el of root.querySelectorAll("input, textarea, select")) {
+      if (el.closest(MAP_ART) || disabled(el) || !visible(el) || ["checkbox", "radio", "range", "color", "file", "hidden"].includes(el.type)) continue;
+      const s = getComputedStyle(el);
+      const around = el.parentElement;
+      if (!around) continue;
+      const edge = parseFloat(s.borderTopWidth) > 0 ? worstAgainst(s.borderTopColor, around) : 0;
+      const fill = worstAgainst(s.backgroundColor, around) ?? 0;
+      if (edge === null) continue;
+      if (Math.max(edge, fill) + 0.005 < 3) out.add(`edge of ${describe(el)}: ${Math.max(edge, fill).toFixed(2)}:1, needs 3:1`);
+    }
+    for (const el of root.querySelectorAll('.tabbar [aria-current="page"]')) {
+      if (!visible(el)) continue;
+      const m = /rgba?\([^)]*\)/.exec(getComputedStyle(el).boxShadow);
+      if (!m) {
+        out.add(`current tab ${describe(el)} has no mark`);
+        continue;
+      }
+      const r = worstAgainst(m[0], el);
+      if (r !== null && r + 0.005 < 3) out.add(`current-tab mark ${describe(el)}: ${r.toFixed(2)}:1, needs 3:1`);
+    }
+    return [...out];
+  }
+
   /** The box you can hit: a check box or file field counts with its label. */
   function hitBox(el) {
     const label = el.closest("label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
@@ -375,7 +414,7 @@ function install() {
     return [...out];
   }
 
-  window.__a11y = { contrast, targets, focused, startKeyboard, unreached, motion, modal: () => !!modal() };
+  window.__a11y = { contrast, edges, targets, focused, startKeyboard, unreached, motion, modal: () => !!modal() };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -473,6 +512,7 @@ async function audit(page, screen, { shapes = { phone: PHONE, desktop: DESKTOP }
       await page.screenshot({ path: join(SHOTS, `${String(++shotIndex).padStart(3, "0")}-${screen}-${shape}-${theme}.png`) });
       const before = findings.length;
       record(screen, shape, theme, "contrast", await page.evaluate(() => window.__a11y.contrast()));
+      record(screen, shape, theme, "edges", await page.evaluate(() => window.__a11y.edges()));
       record(screen, shape, theme, "target", await page.evaluate(() => window.__a11y.targets()));
       // Names, roles and keyboard reachability don't change with the theme: check them once per width.
       if (theme === "dark") record(screen, shape, theme, "axe", await axe(page));
