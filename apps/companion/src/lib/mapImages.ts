@@ -49,6 +49,19 @@ export async function cutMap(file: File): Promise<{ width: number; height: numbe
   }
 }
 
+/** Draws an SVG document (the demo campaign's pictures) to a JPEG data URL at its own size. */
+export async function svgToJpeg(svg: string): Promise<string> {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = await loadImage(url);
+    const [c, ctx] = canvas(img.naturalWidth, img.naturalHeight);
+    ctx.drawImage(img, 0, 0);
+    return c.toDataURL("image/jpeg", QUALITY);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * A tile with everything outside the kept cell outlines painted solid, re-encoded so the covered pixels are gone.
  * The tile rectangle and the outlines form one even-odd path: inside an outline is kept, the rest is painted.
