@@ -24,6 +24,7 @@ import { columns, isGridless, rows } from "./grid.js";
 import { activeMap, explore, isFigure, saveToken, setRevealed, type Figure, type MapScene } from "./map.js";
 import { PROTOCOL_VERSION, messageSize, type HostMessage, type SharedRoll } from "./protocol.js";
 import { ROLL_LOG_LIMIT, SEEN_COMMANDS_LIMIT, setHandoutRevealed, type HostCampaign, type HostResult } from "./host.js";
+import { applyChange, diffJson, parseChange, type Change, type Json } from "./patch.js";
 
 /** A co-DM's own invite: a separate signalling room and key, so a player's link never opens it. */
 export interface CoDmInvite {
@@ -44,6 +45,8 @@ export const DEFAULT_DM_NAME = "the DM";
 export const MAX_CO_DM_MESSAGE_BYTES = 256 * 1024;
 /** Most squares one reveal or hide may touch: every cell of the largest map. */
 export const MAX_REVEAL_CELLS = 20000;
+/** Largest view, or change to it, a co-DM's page accepts from the host. Pictures and tiles travel apart. */
+export const MAX_CO_DM_VIEW_BYTES = 32 * 1024 * 1024;
 /** Most creatures added to a fight at once, as the bestiary allows. */
 export const MAX_ADD_AT_ONCE = 20;
 
@@ -79,8 +82,11 @@ export interface NewFighter {
 }
 
 export type CoDmMessage =
-  | { t: "codm-hello"; v: number; invite: string; name: string }
-  | { t: "codm"; v: number; commandId: string; command: CoDmCommand };
+  /** `patches`: the co-DM's page applies changes (codm-patch); without it the host sends the whole view each time. */
+  | { t: "codm-hello"; v: number; invite: string; name: string; patches?: boolean }
+  | { t: "codm"; v: number; commandId: string; command: CoDmCommand }
+  /** The co-DM's page couldn't apply a change and asks for the whole view. */
+  | { t: "codm-resync"; v: number };
 
 /** What a co-DM receives of the campaign: everything the DM sees, except what gives access to the game. */
 export type CoDmGame = Omit<HostCampaign, "room" | "key" | "seen" | "coDmInvite">;
@@ -97,7 +103,10 @@ export interface CoDmView {
 
 export type CoDmHostMessage =
   | { t: "codm-welcome"; v: number; campaign: string; dmName: string }
-  | { t: "codm-state"; v: number; view: CoDmView }
+  /** The whole view. `seq` numbers what the host sends each co-DM; missing from hosts before changes were sent. */
+  | { t: "codm-state"; v: number; seq?: number; view: CoDmView }
+  /** What changed since the view numbered `seq - 1`. */
+  | { t: "codm-patch"; v: number; seq: number; change: Change }
   | Extract<HostMessage, { t: "denied" | "ack" | "image" | "tile" }>;
 
 // ---------- the DM's side: inviting and ending access ----------
@@ -153,6 +162,48 @@ export function coDmView(c: HostCampaign, coDmId: string, connected: ReadonlySet
     updatedAt: c.updatedAt,
   };
   return { campaign: c.name, dmName: c.dmName || DEFAULT_DM_NAME, you: me.name, connected: [...connected].filter((id) => c.members[id]), game };
+}
+
+// ---------- sending co-DMs only what changed ----------
+
+/** The view one co-DM holds, exactly as it travelled (JSON), and the number of the message that made it. */
+export interface CoDmSent {
+  seq: number;
+  view: CoDmView;
+}
+
+/**
+ * What to send one co-DM now. `last` is what the host sent them before (null after they joined, reconnected or
+ * asked for the whole view). With `patches`, the message is what changed since then, unless that would be larger
+ * than the whole view; otherwise the whole view. Null when nothing changed. The host keeps the returned `sent`.
+ */
+export function coDmUpdate(last: CoDmSent | null, view: CoDmView, patches: boolean): { msg: CoDmHostMessage | null; sent: CoDmSent } {
+  const text = JSON.stringify(view);
+  const now = JSON.parse(text) as CoDmView; // as the co-DM's page will hold it
+  const seq = (last?.seq ?? 0) + 1;
+  if (last) {
+    const change = diffJson(last.view as unknown as Json, now as unknown as Json);
+    if (!change) return { msg: null, sent: last };
+    const patch = send<CoDmHostMessage & { v: number }>({ t: "codm-patch", seq, change });
+    if (patches && JSON.stringify(patch).length < text.length) return { msg: patch, sent: { seq, view: now } };
+  }
+  return { msg: send<CoDmHostMessage & { v: number }>({ t: "codm-state", seq, view: now }), sent: { seq, view: now } };
+}
+
+/**
+ * The co-DM's page applying a view or a change from the host. Returns the view it now holds, or null when the
+ * change doesn't follow the last message it applied or doesn't fit: the page then asks for the whole view
+ * (codm-resync) and keeps showing what it has until it comes.
+ */
+export function applyCoDmUpdate(have: CoDmSent | null, m: Extract<CoDmHostMessage, { t: "codm-state" | "codm-patch" }>): CoDmSent | null {
+  if (m.t === "codm-state") return { seq: m.seq ?? 0, view: m.view };
+  if (!have || m.seq !== have.seq + 1) return null;
+  try {
+    const view = applyChange(have.view as unknown as Json, m.change);
+    return isCoDmView(view) && messageSize(view) <= MAX_CO_DM_VIEW_BYTES ? { seq: m.seq, view } : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------- checking what arrives ----------
@@ -248,13 +299,26 @@ function parseCommand(x: unknown): CoDmCommand | null {
 export function parseCoDmMessage(raw: unknown): CoDmMessage | null {
   if (!isRecord(raw) || typeof raw.v !== "number" || messageSize(raw) > MAX_CO_DM_MESSAGE_BYTES) return null;
   if (raw.t === "codm-hello") {
-    return str(raw.invite, 100) && str(raw.name, 60) ? { t: "codm-hello", v: raw.v, invite: raw.invite, name: raw.name.trim() || "Co-DM" } : null;
+    return str(raw.invite, 100) && str(raw.name, 60)
+      ? { t: "codm-hello", v: raw.v, invite: raw.invite, name: raw.name.trim() || "Co-DM", ...(raw.patches === true ? { patches: true } : {}) }
+      : null;
   }
+  if (raw.t === "codm-resync") return { t: "codm-resync", v: raw.v };
   if (raw.t === "codm") {
     const command = parseCommand(raw.command);
     return id(raw.commandId) && command ? { t: "codm", v: raw.v, commandId: raw.commandId, command } : null;
   }
   return null;
+}
+
+const listOrMissing = (x: unknown) => x === undefined || Array.isArray(x);
+/** Whether a whole co-DM view, sent or made by applying changes, has the shape the co-DM's page reads. */
+export function isCoDmView(v: unknown): v is CoDmView {
+  if (!isRecord(v) || !str(v.campaign, 200) || !str(v.dmName, 80) || !str(v.you, 80) || !Array.isArray(v.connected) || !v.connected.every((x) => typeof x === "string")) return false;
+  const g = v.game;
+  if (!isRecord(g) || !isRecord(g.members) || !Array.isArray(g.rolls)) return false;
+  if (!(g.combat === undefined || g.combat === null || isRecord(g.combat))) return false;
+  return [g.handouts, g.world, g.encounters, g.maps, g.sessions, g.scenes, g.adventures, g.art].every(listOrMissing);
 }
 
 /** Returns the message if it is a well-formed message from the host to a co-DM, otherwise null. */
@@ -263,11 +327,14 @@ export function parseCoDmHostMessage(raw: unknown): CoDmHostMessage | null {
   switch (raw.t) {
     case "codm-welcome":
       return str(raw.campaign, 200) && str(raw.dmName, 80) ? (raw as CoDmHostMessage) : null;
-    case "codm-state": {
-      const v = raw.view;
-      return isRecord(v) && str(v.campaign, 200) && str(v.dmName, 80) && str(v.you, 80) && Array.isArray(v.connected) && isRecord(v.game) && isRecord(v.game.members) && Array.isArray(v.game.rolls)
-        ? (raw as CoDmHostMessage)
-        : null;
+    case "codm-state":
+      if (raw.seq !== undefined && !int(raw.seq, 0, Number.MAX_SAFE_INTEGER)) return null;
+      return isCoDmView(raw.view) && messageSize(raw) <= MAX_CO_DM_VIEW_BYTES ? (raw as CoDmHostMessage) : null;
+    case "codm-patch": {
+      // As strict as the whole view: the change must be well formed and in size, and what it makes passes isCoDmView.
+      if (!int(raw.seq, 1, Number.MAX_SAFE_INTEGER) || messageSize(raw) > MAX_CO_DM_VIEW_BYTES) return null;
+      const change = parseChange(raw.change);
+      return change ? { t: "codm-patch", v: raw.v, seq: raw.seq, change } : null;
     }
     case "denied":
       return str(raw.reason, 300) ? (raw as CoDmHostMessage) : null;
@@ -333,6 +400,8 @@ export function handleCoDmMessage(
     };
   }
 
+  // Asking for the whole view changes nothing in the campaign: the host's link sends it (coDmUpdate).
+  if (m.t === "codm-resync") return nothing;
   const me = invite ? campaign.coDms?.[from] : undefined;
   if (!me) return nothing;
   const ack = reply(send({ t: "ack", commandId: m.commandId }));

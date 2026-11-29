@@ -8,7 +8,9 @@ import {
   shownArt,
   campaignImageIds,
   coDmAudience,
+  coDmUpdate,
   coDmView,
+  parseCoDmMessage,
   handleCoDmMessage,
   PROTOCOL_VERSION,
   activeMap,
@@ -25,6 +27,7 @@ import {
   startLanHost,
   startLanCoDmHost,
   LAN_CO_DM_PREFIX,
+  type CoDmSent,
   type Effect,
   type LanPeer,
   type TableLink,
@@ -82,6 +85,15 @@ export function useHost(initial: StudioCampaign) {
   // Co-DMs on the DM's network without internet, by the identity this host gave each connection. Kept apart from
   // players: their messages only ever reach the co-DM rules, and players' only the player rules.
   const coDmLan = useRef(new Map<string, LanPeer>());
+  // What each co-DM's page holds, as last sent, so the next message carries only what changed; and which of them
+  // apply changes (newer pages say so in their hello). Forgotten when they join, leave or ask for the whole view.
+  const coDmHolds = useRef(new Map<string, CoDmSent>());
+  const coDmPatches = useRef(new Set<string>());
+  /** A co-DM's connection is new, gone or out of step: forget what was sent, so they get everything again. */
+  const forgetCoDm = (id: string) => {
+    sent.current.delete(`codm:${id}`);
+    coDmHolds.current.delete(id);
+  };
   /** Everyone connected on either co-DM path, whether or not they have said hello. */
   const coDmPresent = () => [...coDmConnected.current, ...coDmLan.current.keys()];
   /** Sends to one co-DM, over whichever path they came in on. */
@@ -184,10 +196,14 @@ export function useHost(initial: StudioCampaign) {
   const syncCoDms = useCallback(() => {
     const c = ref.current;
     const audience = coDmAudience(c, coDmPresent());
-    if (!audience.length) return;
+    if (!audience.length) return void coDmHolds.current.clear();
+    for (const id of [...coDmHolds.current.keys()]) if (!audience.includes(id)) coDmHolds.current.delete(id);
     for (const id of audience) {
       const view = coDmView(c, id, connectedRef.current);
-      if (view) coDmSend({ t: "codm-state", v: PROTOCOL_VERSION, view }, id);
+      if (!view) continue;
+      const { msg, sent: holds } = coDmUpdate(coDmHolds.current.get(id) ?? null, view, coDmPatches.current.has(id));
+      coDmHolds.current.set(id, holds);
+      if (msg) coDmSend(msg, id);
     }
     coDmQueue.current = coDmQueue.current.then(async () => {
       const cur = ref.current;
@@ -269,6 +285,18 @@ export function useHost(initial: StudioCampaign) {
   /** A message on the co-DM link: only co-DMs with the current key are listened to (handleCoDmMessage). */
   const receivedFromCoDm = useCallback(
     (raw: unknown, from: string) => {
+      const m = parseCoDmMessage(raw);
+      if (m?.t === "codm-hello") {
+        // A hello starts again: the whole view goes next, as changes only if this page applies them.
+        coDmHolds.current.delete(from);
+        if (m.patches) coDmPatches.current.add(from);
+        else coDmPatches.current.delete(from);
+      } else if (m?.t === "codm-resync") {
+        // Only a co-DM with access is sent anything (syncCoDms sends to the co-DM audience alone).
+        coDmHolds.current.delete(from);
+        syncCoDms();
+        return;
+      }
       const result = handleCoDmMessage(ref.current, from, raw, { content, newId, connected: connectedRef.current });
       for (const r of result.replies) {
         if (r.to === from) coDmSend(r.msg, from);
@@ -276,7 +304,7 @@ export function useHost(initial: StudioCampaign) {
       }
       if (result.campaign !== ref.current) setCampaign({ ...ref.current, ...result.campaign }, result.changed);
     },
-    [sendTo, coDmSend, setCampaign],
+    [sendTo, coDmSend, setCampaign, syncCoDms],
   );
 
   // The co-DM link, open while there is a co-DM invite and this computer is online. A new invite or ending access
@@ -298,12 +326,12 @@ export function useHost(initial: StudioCampaign) {
       const changed = () => setCoDmHere(coDmPresent());
       l.onJoin((id) => {
         coDmConnected.current.add(id);
-        sent.current.delete(`codm:${id}`);
+        forgetCoDm(id);
         changed();
       });
       l.onLeave((id) => {
         coDmConnected.current.delete(id);
-        sent.current.delete(`codm:${id}`);
+        forgetCoDm(id);
         changed();
       });
       l.onMessage((raw, from) => {
@@ -314,7 +342,7 @@ export function useHost(initial: StudioCampaign) {
       cancelled = true;
       const l = coDmLink.current;
       coDmLink.current = null;
-      for (const id of coDmConnected.current) sent.current.delete(`codm:${id}`);
+      for (const id of coDmConnected.current) forgetCoDm(id);
       if (l) {
         const denied = { t: "denied", v: PROTOCOL_VERSION, reason: "The DM has ended your co-DM access. Ask them for a new co-DM link to help again." };
         for (const id of coDmConnected.current) l.send(denied, id);
@@ -398,7 +426,7 @@ export function useHost(initial: StudioCampaign) {
         const changed = () => setCoDmHere(coDmPresent());
         peer.onOpen(() => {
           coDmLan.current.set(id, peer);
-          sent.current.delete(`codm:${id}`);
+          forgetCoDm(id);
           changed();
         });
         peer.onMessage((m) => {
@@ -407,7 +435,7 @@ export function useHost(initial: StudioCampaign) {
         peer.onClose(() => {
           if (coDmLan.current.get(id) !== peer) return;
           coDmLan.current.delete(id);
-          sent.current.delete(`codm:${id}`);
+          forgetCoDm(id);
           changed();
         });
         return { player: id };
@@ -426,7 +454,7 @@ export function useHost(initial: StudioCampaign) {
     firstCoDmKey.current = coDmKey;
     const peers = [...coDmLan.current.entries()];
     coDmLan.current = new Map();
-    for (const [id] of peers) sent.current.delete(`codm:${id}`);
+    for (const [id] of peers) forgetCoDm(id);
     setCoDmHere(coDmPresent());
     const denied = { t: "denied", v: PROTOCOL_VERSION, reason: "The DM has ended your co-DM access. Ask them for a new co-DM code to help again." };
     for (const [, p] of peers) p.send(denied);
