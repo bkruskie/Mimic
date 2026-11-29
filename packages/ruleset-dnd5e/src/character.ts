@@ -329,6 +329,9 @@ export function importCharacter(raw: unknown, content: Content, options: { newId
   if (!Number.isInteger(version) || version < 1) throw new CharacterImportError("The character file has no valid schema version.");
   if (version > CURRENT_SCHEMA_VERSION) throw new CharacterImportError("This character was saved by a newer version of Mimic Box. Update the app to open it.");
   const c = doc as unknown as Character;
+  if (typeof c.id !== "string" || !/^[\w-]{1,100}$/.test(c.id)) throw new CharacterImportError("The character file has no valid id.");
+  if (typeof c.updatedAt !== "string" || Number.isNaN(Date.parse(c.updatedAt))) throw new CharacterImportError("The character file has no valid time of its last change.");
+  if (typeof c.name !== "string") throw new CharacterImportError("The character file has no name.");
   if (!isRecord(c.build) || !Array.isArray(c.build.classes) || c.build.classes.length === 0) throw new CharacterImportError("The character file is missing its class.");
   if (!isRecord(c.state) || !Array.isArray(c.inventory)) throw new CharacterImportError("The character file is incomplete.");
   for (const a of ABILITIES) {

@@ -39,15 +39,38 @@ async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionS
   return new Uint8Array(await out.arrayBuffer());
 }
 
-export async function encodeLanCode(payload: LanOffer | LanAnswer): Promise<string> {
+/** Packs a payload as compressed JSON behind a prefix, for a QR code or text. Shared with device-linking codes. */
+export async function packCode(prefix: string, payload: unknown): Promise<string> {
   const packed = await pipe(new TextEncoder().encode(JSON.stringify(payload)), new CompressionStream("deflate-raw"));
-  return LAN_CODE_PREFIX + toBase64Url(packed);
+  return prefix + toBase64Url(packed);
+}
+
+/** Finds a code with this prefix inside any text, such as a shared message. */
+export function codeFrom(prefix: string, text: string): string | null {
+  const m = new RegExp(`${prefix.replace(".", "\\.")}[A-Za-z0-9_-]+`).exec(text);
+  return m ? m[0] : null;
+}
+
+/** Unpacks a code found by `codeFrom`; null when it is damaged. */
+export async function unpackCode(prefix: string, code: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw: unknown = JSON.parse(new TextDecoder().decode(await pipe(fromBase64Url(code.slice(prefix.length)), new DecompressionStream("deflate-raw"))));
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A WebRTC description as a code carries it: checked for size and shape before the browser sees it. */
+export const isSdp = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 20000 && /^v=0\r?\n/.test(v);
+
+export async function encodeLanCode(payload: LanOffer | LanAnswer): Promise<string> {
+  return packCode(LAN_CODE_PREFIX, payload);
 }
 
 /** Finds a code inside any text, such as a shared message. */
 export function lanCodeFrom(text: string): string | null {
-  const m = new RegExp(`${LAN_CODE_PREFIX.replace(".", "\\.")}[A-Za-z0-9_-]+`).exec(text);
-  return m ? m[0] : null;
+  return codeFrom(LAN_CODE_PREFIX, text);
 }
 
 export async function decodeLanCode(text: string, expected: "offer"): Promise<LanOffer>;
@@ -55,17 +78,13 @@ export async function decodeLanCode(text: string, expected: "answer"): Promise<L
 export async function decodeLanCode(text: string, expected: "offer" | "answer"): Promise<LanOffer | LanAnswer> {
   const code = lanCodeFrom(text);
   if (!code) throw new LanCodeError(expected === "offer" ? "That isn't a code from a DM's Mimic Box." : "That isn't a reply code from a player's Mimic Box.");
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(new TextDecoder().decode(await pipe(fromBase64Url(code.slice(LAN_CODE_PREFIX.length)), new DecompressionStream("deflate-raw"))));
-  } catch {
-    throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
-  }
+  const raw = await unpackCode(LAN_CODE_PREFIX, code);
+  if (!raw) throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
   const str = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
   if (raw.k !== expected) {
     throw new LanCodeError(expected === "offer" ? "That's a player's reply code. Scan the code on the DM's screen instead." : "That's the DM's own code. Scan the reply code on the player's phone instead.");
   }
-  if (!str(raw.sdp, 20000) || !/^v=0\r?\n/.test(raw.sdp as string)) throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
+  if (!isSdp(raw.sdp)) throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
   if (expected === "offer") {
     if (!str(raw.campaign, 120) || !str(raw.key, 100)) throw new LanCodeError("That code is incomplete. Ask the DM for a new one.");
     return { k: "offer", sdp: raw.sdp as string, campaign: raw.campaign as string, key: raw.key as string };
@@ -193,7 +212,7 @@ function framedPeer(pc: RTCPeerConnection, channel: Promise<RTCDataChannel>): La
  * Usually that takes well under a second. After a few seconds a description with at least one address is good
  * enough; one with none could never connect, so that waits longer.
  */
-async function gathered(pc: RTCPeerConnection): Promise<string> {
+async function gathered(pc: RTCPeerConnection, noNetwork: string): Promise<string> {
   const hasAddress = () => /\r?\na=candidate:/.test(pc.localDescription?.sdp ?? "");
   const started = Date.now();
   while (pc.iceGatheringState !== "complete") {
@@ -201,27 +220,72 @@ async function gathered(pc: RTCPeerConnection): Promise<string> {
     if ((waited >= GATHER_TIMEOUT_MS && hasAddress()) || waited >= GATHER_MAX_MS) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  if (!hasAddress()) throw new LanCodeError("This device found no network to connect over. Turn on Wi-Fi, join the DM's network, then try again.");
+  if (!hasAddress()) throw new LanCodeError(noNetwork);
   return pc.localDescription!.sdp;
 }
 
-/** The DM's side: makes a code for one player, then connects once the player's reply is given. */
-export async function startLanHost(campaign: string, key: string): Promise<{ code: string; peer: LanPeer; accept: (reply: string) => Promise<LanAnswer> }> {
+/**
+ * The side that shows the first code: makes an offer with no ICE servers, so it lists only this device's own
+ * network addresses. `accept` finishes with the other device's answer.
+ */
+export async function openLanOffer(noNetwork: string): Promise<{ sdp: string; peer: LanPeer; accept: (answerSdp: string) => Promise<boolean> }> {
   const pc = new RTCPeerConnection({ iceServers: [] });
   const channel = pc.createDataChannel("mimicbox", { ordered: true });
   const peer = framedPeer(pc, Promise.resolve(channel));
   await pc.setLocalDescription(await pc.createOffer());
-  const code = await encodeLanCode({ k: "offer", sdp: await gathered(pc), campaign, key });
+  let sdp: string;
+  try {
+    sdp = await gathered(pc, noNetwork);
+  } catch (e) {
+    pc.close();
+    throw e;
+  }
+  return {
+    sdp,
+    peer,
+    accept: async (answerSdp) => {
+      try {
+        await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/** The side that reads the first code: answers its offer. The link opens once the first side takes the answer. */
+export async function answerLanOffer(offerSdp: string, noNetwork: string): Promise<{ sdp: string; peer: LanPeer }> {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const channel = new Promise<RTCDataChannel>((resolve) => (pc.ondatachannel = (e) => resolve(e.channel)));
+  const peer = framedPeer(pc, channel);
+  try {
+    await pc.setRemoteDescription({ type: "offer", sdp: offerSdp });
+  } catch {
+    pc.close();
+    throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
+  }
+  await pc.setLocalDescription(await pc.createAnswer());
+  try {
+    return { sdp: await gathered(pc, noNetwork), peer };
+  } catch (e) {
+    pc.close();
+    throw e;
+  }
+}
+
+const NO_DM_NETWORK = "This device found no network to connect over. Turn on Wi-Fi, join the DM's network, then try again.";
+
+/** The DM's side: makes a code for one player, then connects once the player's reply is given. */
+export async function startLanHost(campaign: string, key: string): Promise<{ code: string; peer: LanPeer; accept: (reply: string) => Promise<LanAnswer> }> {
+  const { sdp, peer, accept } = await openLanOffer(NO_DM_NETWORK);
+  const code = await encodeLanCode({ k: "offer", sdp, campaign, key });
   return {
     code,
     peer,
     accept: async (reply) => {
       const answer = await decodeLanCode(reply, "answer");
-      try {
-        await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
-      } catch {
-        throw new LanCodeError("That reply doesn't match this code. Ask the player to scan the code on your screen again.");
-      }
+      if (!(await accept(answer.sdp))) throw new LanCodeError("That reply doesn't match this code. Ask the player to scan the code on your screen again.");
       return answer;
     },
   };
@@ -230,17 +294,8 @@ export async function startLanHost(campaign: string, key: string): Promise<{ cod
 /** The player's side: reads the DM's code and makes the reply. The link opens once the DM scans the reply. */
 export async function joinLan(code: string, player: string): Promise<{ offer: LanOffer; reply: string; peer: LanPeer }> {
   const offer = await decodeLanCode(code, "offer");
-  const pc = new RTCPeerConnection({ iceServers: [] });
-  const channel = new Promise<RTCDataChannel>((resolve) => (pc.ondatachannel = (e) => resolve(e.channel)));
-  const peer = framedPeer(pc, channel);
-  try {
-    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
-  } catch {
-    pc.close();
-    throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
-  }
-  await pc.setLocalDescription(await pc.createAnswer());
-  const reply = await encodeLanCode({ k: "answer", sdp: await gathered(pc), player });
+  const { sdp, peer } = await answerLanOffer(offer.sdp, NO_DM_NETWORK);
+  const reply = await encodeLanCode({ k: "answer", sdp, player });
   return { offer, reply, peer };
 }
 

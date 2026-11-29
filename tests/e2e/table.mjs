@@ -1050,6 +1050,133 @@ try {
 
   await cabin.context.close();
 
+  // ----- Linking a player's two devices: characters swapped directly, the newer copy kept -----
+  // The phone has Wren (changed since the laptop last saw her) and Bram; the laptop has the older Wren and Ilsa.
+  const wrenFile = JSON.parse(readFileSync(join(FIXTURES, "wren.mimicbox-character"), "utf8"));
+  const bramFile = JSON.parse(readFileSync(join(FIXTURES, "bram.mimicbox-character"), "utf8"));
+  const newerWren = { ...wrenFile, character: { ...wrenFile.character, updatedAt: "2026-11-27T10:00:00.000Z", state: { ...wrenFile.character.state, hp: 5 } } };
+  const ilsa = { ...bramFile, character: { ...bramFile.character, id: "e2e-ilsa-marr", name: "Ilsa Marr", updatedAt: "2026-11-25T08:00:00.000Z" } };
+  const asFile = (name, doc) => ({ name: `${name}.mimicbox-character`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(doc)) });
+  // Wi-Fi with no internet: the app reads navigator.onLine. Chrome's own offline mode would block WebRTC too.
+  const linkDevice = async (name, viewport) => {
+    const d = await device(name, viewport);
+    await d.context.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => localStorage.getItem("e2e-offline") !== "1" }));
+    await d.page.goto(`${base}?relay=${encodeURIComponent(relayUrl)}`);
+    await d.page.getByText("Your vault is empty").waitFor();
+    return d;
+  };
+  const importInto = async (page, files) => {
+    for (const f of files) {
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Import a file" }).click();
+      await (await chooser).setFiles(f);
+      await page.getByText(`Imported ${JSON.parse(f.buffer).character.name}`).waitFor();
+    }
+  };
+  const vaultOf = (page) =>
+    page.evaluate(
+      () =>
+        new Promise((done) => {
+          const req = indexedDB.open("mimicbox");
+          req.onsuccess = () => {
+            const all = req.result.transaction("characters").objectStore("characters").getAll();
+            all.onsuccess = () => done(Object.fromEntries(all.result.map((e) => [e.doc.name, { updatedAt: e.doc.updatedAt, hp: e.doc.state.hp }])));
+          };
+        }),
+    );
+  const summaryOf = (page) => page.getByRole("list", { name: "What changed on this device" }).innerText();
+  const pocket = await linkDevice("Pocket", { width: 390, height: 844 });
+  const desk = await linkDevice("Desk", { width: 1366, height: 900 });
+  await importInto(pocket.page, [asFile("wren", newerWren), asFile("bram", bramFile)]);
+  await importInto(desk.page, [asFile("wren", wrenFile), asFile("ilsa", ilsa)]);
+  for (const d of [pocket, desk]) {
+    await d.page.evaluate(() => localStorage.setItem("e2e-offline", "1"));
+    await d.page.reload();
+    await d.page.getByRole("button", { name: "Link another device" }).click();
+    await d.page.getByRole("heading", { name: "Link another device" }).waitFor();
+  }
+  const linkContacted = [];
+  for (const d of [pocket, desk]) {
+    d.page.on("websocket", (ws) => linkContacted.push(ws.url()));
+    d.page.on("request", (r) => !r.url().startsWith(base) && !r.url().startsWith("data:") && linkContacted.push(r.url()));
+  }
+  await shot(pocket.page, "link-start-phone");
+  await shot(desk.page, "link-start-wide");
+  await pocket.page.getByRole("button", { name: "Show a code on this device" }).click();
+  const pocketCode = await pocket.page.getByRole("textbox", { name: "Code for your other device" }).inputValue();
+  check(/^MB-LINK1\./.test(pocketCode), `with no internet, the phone shows a linking code (${pocketCode.length} characters)`);
+  check(/This device is offline/.test(await text(pocket.page)), "and says both devices need the same Wi-Fi");
+  await shot(pocket.page, "link-code-phone");
+  await desk.page.getByLabel("Code from your other device").fill("MB-LAN1.abc");
+  await desk.page.getByRole("button", { name: "Read the code" }).click();
+  await desk.page.getByText("That's a code for joining a DM's game").waitFor();
+  check(true, "a DM's join code is turned away with a plain message");
+  await desk.page.getByLabel("Code from your other device").fill(pocketCode);
+  await desk.page.getByRole("button", { name: "Read the code" }).click();
+  const deskReply = await desk.page.getByRole("textbox", { name: "Your reply" }).inputValue();
+  check(/^MB-LINK1\./.test(deskReply), `the laptop reads it and makes a reply (${deskReply.length} characters)`);
+  await shot(desk.page, "link-reply-wide");
+  await pocket.page.getByLabel("Reply from your other device").fill(deskReply);
+  await pocket.page.getByRole("button", { name: "Connect" }).click();
+  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 20000 });
+  check(true, "the phone reads the reply and the devices link over the local network");
+  const pocketSummary = await summaryOf(pocket.page);
+  const deskSummary = await summaryOf(desk.page);
+  check(/Added Ilsa Marr\./.test(pocketSummary) && /Kept this device's copy of Wren Ashdown, because it is newer/.test(pocketSummary), `the phone adds Ilsa and keeps its newer Wren (${pocketSummary.replace(/\n/g, " ")})`);
+  check(/Added Bram Hollis\./.test(deskSummary) && /Updated Wren Ashdown to the newer copy/.test(deskSummary), `the laptop adds Bram and takes the newer Wren (${deskSummary.replace(/\n/g, " ")})`);
+  check(/now has 3 characters/.test(await text(pocket.page)) && /now has 3 characters/.test(await text(desk.page)), "both say they now have 3 characters");
+  await eventually(async () => /other device has this device's characters too/.test(await text(pocket.page)) && /other device has this device's characters too/.test(await text(desk.page)), "and both confirm the other side got theirs");
+  await shot(pocket.page, "link-done-phone");
+  await shot(desk.page, "link-done-wide");
+  const pocketVault = await vaultOf(pocket.page);
+  const deskVault = await vaultOf(desk.page);
+  check(JSON.stringify(Object.keys(pocketVault).sort()) === JSON.stringify(["Bram Hollis", "Ilsa Marr", "Wren Ashdown"]) && JSON.stringify(pocketVault) === JSON.stringify(Object.fromEntries(Object.keys(pocketVault).map((k) => [k, deskVault[k]]))), "both vaults hold the same three characters");
+  check(deskVault["Wren Ashdown"].hp === 5 && deskVault["Wren Ashdown"].updatedAt === "2026-11-27T10:00:00.000Z", "the laptop's Wren is now the newer copy");
+  check(linkContacted.length === 0, `neither device contacted a relay or server${linkContacted.length ? `: ${linkContacted.join(", ")}` : ""}`);
+  await desk.page.getByRole("button", { name: "Back to the vault" }).last().click();
+  await desk.page.getByRole("button", { name: "Deleted characters" }).click();
+  check(/Wren Ashdown/.test(await text(desk.page)), "the laptop's older Wren waits in Deleted characters");
+
+  // Online, across networks: the laptop shows a code, the phone reads it, and no reply is needed.
+  await desk.page.getByRole("button", { name: /Ilsa Marr/ }).click();
+  await desk.page.locator(".hp-vital").click();
+  await desk.page.getByLabel("Amount").fill("3");
+  await desk.page.getByRole("button", { name: "Take damage", exact: true }).click();
+  await desk.page.keyboard.press("Escape");
+  await desk.page.waitForTimeout(700); // autosave
+  for (const d of [pocket, desk]) {
+    await d.page.evaluate(() => localStorage.removeItem("e2e-offline"));
+    await d.page.goto(`${base}?relay=${encodeURIComponent(relayUrl)}#/`);
+    await d.page.getByRole("button", { name: "Link another device" }).click();
+    await d.page.getByRole("heading", { name: "Link another device" }).waitFor();
+  }
+  await desk.page.getByRole("button", { name: "Show a code on this device" }).click();
+  const deskCode = await desk.page.getByRole("textbox", { name: "Code for your other device" }).inputValue();
+  check(/No internet\?/.test(await text(desk.page)), "online, the code works across networks and the reply is only for no internet");
+  await shot(desk.page, "link-code-wide");
+  const deskQr = await desk.page.getByRole("img", { name: "QR code for your other device" }).screenshot();
+  const deskPixels = await desk.page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return { w: c.width, h: c.height, data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data) };
+  }, deskQr.toString("base64"));
+  check(jsQR(Uint8ClampedArray.from(deskPixels.data), deskPixels.w, deskPixels.h)?.data === deskCode, `the linking QR code on screen reads back as the exact code (${deskCode.length} characters, ${deskPixels.w} pixels)`);
+  await pocket.page.getByLabel("Code from your other device").fill(deskCode);
+  await pocket.page.getByRole("button", { name: "Read the code" }).click();
+  await shot(pocket.page, "link-reply-phone");
+  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 30000 });
+  check(true, "the devices link through the relay with no reply scanned");
+  const onlineSummary = await summaryOf(pocket.page);
+  check(/Updated Ilsa Marr to the newer copy/.test(onlineSummary) && /Wren Ashdown and Bram Hollis were already the same|Bram Hollis and Wren Ashdown were already the same/.test(onlineSummary), `the phone takes the newer Ilsa and leaves the rest (${onlineSummary.replace(/\n/g, " ")})`);
+  check(/Kept this device's copy of Ilsa Marr/.test(await summaryOf(desk.page)), "and the laptop keeps its own, newer Ilsa");
+  check((await vaultOf(pocket.page))["Ilsa Marr"].hp === (await vaultOf(desk.page))["Ilsa Marr"].hp, "Ilsa's damage reached the phone");
+  await pocket.context.close();
+  await desk.context.close();
+
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   console.log(`\nAll table checks passed. Screenshots in ${SHOTS}`);
 } catch (e) {

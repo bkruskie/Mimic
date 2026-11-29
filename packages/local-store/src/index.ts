@@ -201,3 +201,4 @@ export async function requestPersistence(nav: Navigator | undefined = globalThis
   const estimate = await storage.estimate?.();
   return { persisted, usageBytes: estimate?.usage ?? null, quotaBytes: estimate?.quota ?? null };
 }
+export * from "./merge.js";
