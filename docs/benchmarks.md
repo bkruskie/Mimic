@@ -142,6 +142,34 @@ Before: the base of this branch (`e400196`). After: this branch. Both were measu
 
 Screenshots from `pnpm test:e2e` were compared pixel by pixel with the base. The maps differ only in anti-aliasing at the edges of tokens and lines, a fraction of a percent of pixels.
 
-## Planned: drawing tokens without per-token layout
+## Second round: tokens on a canvas
 
-Tracked for later (owner decision, Nov 29, 2026). Zoom steps on a phone with every token in view still cost about two frames, because each of 200 tokens is its own element that is resized and repainted. The fix is to draw tokens on a canvas, or with the PixiJS renderer the architecture plans, keeping an accessible list of tokens for keyboard and screen-reader users, and to skip tokens that are off screen. Re-run `pnpm bench` before and after; the target is a zoom step inside one frame (≤ 33 ms of main-thread time on the throttled phone).
+Done (owner decision, Nov 29, 2026). Zoom steps on a phone with every token in view took about two frames, because each of 200 tokens was its own styled element that was restyled, laid out and repainted on every step.
+
+**What changed (`apps/companion/src/components/tokenCanvas.ts`, `MapView.tsx`)**
+- **One canvas.** Tokens are drawn on one canvas: each disc in its colour, its border (dashed and faded when hidden), its initials, and the turn ring and glow. Shadows are a soft disc below rather than a blur, which costs far less on 200 tokens.
+- **Only what's near the screen.** The canvas covers what's on screen plus half a screen on every side, and draws only the tokens there. Scrolling within that margin needs no redraw; leaving it draws a new region. Its pixels are capped at 8 million, so a big laptop screen at 2× can't run out of memory.
+- **Placed in screen pixels, like the tiles.** A first try put the canvas inside the zoomed layer, sized in image pixels. Zoom steps got faster, but panning and dragging fell from 60 to about 13 fps: the browser rescaled the canvas on every frame the map scrolled. Hiding the canvas brought them back, and giving it its own compositor layer didn't, so the canvas now sits in screen pixels with no transform.
+- **Buttons kept.** Every token keeps a button, now drawing nothing, in a second zoomed layer over the canvas. Pointers, keyboards, screen readers and the tests find tokens as before. The buttons use no zoom-dependent styles, so a zoom step restyles none of them. The one exception is the focused token, whose focus ring is sized to the zoom and sits inside the disc, so it isn't cut off at the map's edge.
+- **Theme and fonts.** The canvas reads the turn colour and the display font from the theme. It draws again when the theme changes or fonts finish loading.
+- **Tests.** `tokenCanvas.test.ts` checks the regions, the density limit, which tokens are drawn and in what order, and what each token's drawing contains. The accessibility audit caught the first version's focus ring: one drawn on the canvas, which the audit can't see, and then one outside the disc, which the map box clipped at its edge.
+
+**Results.** One run of 3 repeats each, before (the base, `co-dm`) and after, on the same machine within the hour, phone at 4× CPU slowdown.
+
+| scene | measure | target | before | after |
+| --- | --- | --- | --- | --- |
+| square-lit | phone: zoom step, main thread (ms) | ≤ 33.3 | 56.7 | 24.3 |
+| square-lit | phone: zoom step frame (ms) | ≤ 33.3 | 60.6 | 24.9 |
+| square-lit | phone: pan / drag (fps) | ≥ 30 | 60.0 / 60.0 | 59.2 / 60.0 |
+| square-lit | laptop: zoom step, main thread (ms) | ≤ 16.7 | 17.7 | 13.3 |
+| square-lit | laptop: zoom step frame (ms) | ≤ 16.7 | 33.8 | 22.9 |
+| square-dark | phone: zoom step, main thread (ms) | ≤ 33.3 | 30.6 | 22.9 |
+| square-dark | laptop: zoom step, main thread (ms) | ≤ 16.7 | 18.8 | 13.7 |
+| square-dark | laptop: zoom step frame (ms) | ≤ 16.7 | 44.9 | 34.9 |
+| hex-dark | phone: zoom step, main thread (ms) | ≤ 33.3 | 30.6 | 24.0 |
+| hex-dark | laptop: zoom step, main thread (ms) | ≤ 16.7 | 18.3 | 14.2 |
+| hex-dark | laptop: zoom step frame (ms) | ≤ 16.7 | 50.0 | 40.2 |
+
+Pan and drag stay at 60 fps on both devices in every scene, and moves and the host's work are unchanged.
+
+**What this says about the gate.** Every phone measure now passes on the throttled approximation, zoom steps included. On the laptop every main-thread measure passes. Its full zoom frame time still misses, and most of it is this machine rasterising in software (see Caveats); a laptop's GPU does that far faster. The gate still needs a run on a real mid-range phone. Drawing tokens with PixiJS, as the architecture plans for the full map renderer, stays open for effects this canvas doesn't need yet.

@@ -1754,36 +1754,33 @@ html:has(.tabbar.rail) {
   fill: rgba(18, 13, 20, 0.85);
 }
 /*
- * Tokens are laid out in image pixels inside the zoomed map layer; --k is the zoom, so lengths divided by it keep
- * their size on screen.
+ * Tokens are drawn on one canvas (.map-tokens, see components/tokenCanvas.ts), over the map layer in screen pixels.
+ * Each also has a button over its drawing, laid out in image pixels in a second zoomed layer, for pointers,
+ * keyboards and screen readers. The buttons draw
+ * nothing and use no zoom-dependent styles, so zooming restyles, lays out and repaints none of them.
  */
+.map-tokens {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
 .token {
-  --px: calc(1px / var(--k, 1));
   position: absolute;
   border-radius: 50%;
-  /* Map art looks the same on either theme. */
-  border: calc(2 * var(--px)) solid #efe4d2;
-  color: #241a26;
-  font-family: var(--font-display);
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  border: 0;
   padding: 0;
-  line-height: 1;
-  box-shadow: 0 calc(2 * var(--px)) calc(6 * var(--px)) rgba(0, 0, 0, 0.5);
+  background: none;
+  color: transparent;
   cursor: default;
 }
 .token:focus-visible {
-  /* Inside the token, so a token at the map's edge isn't cut off. */
-  outline-offset: -2px;
+  /* Inside the token, so a token at the map's edge isn't cut off. MapView sizes it for the zoom. */
+  outline: 3px solid var(--brass-bright);
+  outline-offset: -3px;
 }
 .token.movable {
   cursor: grab;
   touch-action: none;
-}
-.token.hidden {
-  opacity: 0.55;
-  border-style: dashed;
 }
 .map-zoom {
   justify-content: flex-end;
@@ -1936,10 +1933,7 @@ html:has(.tabbar.rail) {
   color: var(--tongue-text);
 }
 .token.acting {
-  border-color: var(--brass);
-  box-shadow:
-    0 0 0 calc(3 * var(--px)) var(--brass),
-    0 0 calc(18 * var(--px)) calc(4 * var(--px)) rgba(201, 151, 63, 0.7);
+  /* On top, so its button takes the tap where tokens overlap. Its ring is drawn on the canvas. */
   z-index: 1;
 }
 .world-block { padding: 10px 12px; border-radius: var(--r-md); background: var(--hollow); }
