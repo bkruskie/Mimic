@@ -400,6 +400,32 @@ try {
   await alice.page.mouse.move(as.x + 350 * ak, as.y + 150 * ak, { steps: 6 });
   await alice.page.mouse.up();
   check((await alice.page.getByRole("status").filter({ hasText: "ft" }).innerText()) === "15 ft", "measuring three squares across and one down reads 15 ft");
+  // Area templates: Alice places a 15-foot cone, and the DM and the display see it. It covers the square where the
+  // hidden Spy stands: the DM's list names it, Alice's doesn't.
+  await alice.page.getByRole("button", { name: "Templates", exact: true }).click();
+  await alice.page.getByLabel("Shape").selectOption("cone");
+  await alice.page.getByLabel("Length (ft)").fill("15");
+  const ts = await aliceMap.locator(".map-surface").boundingBox();
+  await alice.page.mouse.move(ts.x + 300 * ak, ts.y + 350 * ak); // the middle of a square's left edge
+  await alice.page.mouse.down();
+  await alice.page.mouse.move(ts.x + 650 * ak, ts.y + 352 * ak, { steps: 6 });
+  check((await alice.page.getByRole("status").filter({ hasText: "cone" }).innerText()) === "15 ft cone", "dragging shows the cone being placed");
+  await alice.page.mouse.up();
+  const coneLabel = "Template: Wren Ashdown: 15 ft cone";
+  await eventually(async () => (await aliceMap.getByLabel(coneLabel).count()) === 1 && (await aliceMap.locator(".template").count()) === 1, "Alice places a 15-foot cone, labelled with her character's name");
+  const aliceRow = alice.page.getByRole("list", { name: "Templates on the map" });
+  check(/Wren Ashdown: 15 ft cone/.test(await aliceRow.innerText()) && !/Spy/.test(await aliceRow.innerText()), "her list shows it, without the hidden Spy under it");
+  await shot(alice.page, "alice-template");
+  const dmTemplateMap = dm.page.getByRole("group", { name: "docks, as you see it" });
+  await eventually(async () => (await dmTemplateMap.getByLabel(coneLabel).count()) === 1 && (await dmTemplateMap.locator(".template").count()) === 1, "the DM sees Alice's cone");
+  await eventually(async () => (await display.locator(".display-map").getByLabel(coneLabel).count()) === 1 && (await display.locator(".display-map .template").count()) === 1, "and so does the table display");
+  await shot(display, "display-template");
+  await dm.page.getByRole("button", { name: "Templates", exact: true }).click();
+  check(/Wren Ashdown: 15 ft cone\s*Covers: Spy/.test(await dm.page.getByRole("list", { name: "Templates on the map" }).innerText()), "the DM's list says the cone covers the hidden Spy");
+  await shot(dm.page, "dm-template");
+  await dm.page.getByRole("button", { name: "Clear templates" }).click();
+  await eventually(async () => (await aliceMap.locator(".template").count()) === 0 && (await display.locator(".display-map .template").count()) === 0 && (await dmTemplateMap.locator(".template").count()) === 0, "the DM clears templates, and the cone leaves every map");
+  await dm.page.getByRole("button", { name: "Reveal squares" }).click();
   await alice.page.getByRole("button", { name: "Move my token" }).click();
   await openSheet(alice.page);
   await eventually(async () => (await display.locator(".display-map .map-surface > img").count()) === 1, "the display shows the revealed part of the map");

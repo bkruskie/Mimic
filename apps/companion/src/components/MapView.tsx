@@ -11,12 +11,14 @@
  * inside the disc. Each layer is built once per change to what it shows, and a dragged token's button re-renders
  * alone. Fog and darkness are single paths of merged runs of cells.
  */
-import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, distanceFeet, gridKind, gridPaths, polygonPath, rows, tokenSpotAt, type MapScene, type Point, type Token } from "@mimicbox/table";
+import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, coveredCells, describeTemplate, distanceFeet, gridKind, gridPaths, isRadial, polygonPath, rows, snapOrigin, templatePath, tokenSpotAt, type MapScene, type Point, type TemplatePlacement, type TemplateSpec, type Token } from "@mimicbox/table";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { figureSprite } from "./figures";
 import { canvasDensity, contains, drawRegion, drawTokens, visibleRegion, type PlacedToken, type Region, type TokenLook } from "./tokenCanvas";
 
-export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "wall" | "erase" | "door" | "pin" | "light";
+export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "template" | "wall" | "erase" | "door" | "pin" | "light";
+/** An area template to draw: where it is, and whose it is. */
+export type ShownTemplate = TemplatePlacement & { id: string; label: string; dmOnly?: boolean };
 /** Tools that paint across squares by dragging. */
 export type PaintTool = "reveal" | "hide" | "wall" | "erase";
 
@@ -56,10 +58,16 @@ interface Props {
   conditions?: ReadonlyMap<string, readonly string[]>;
   /** Fit the whole map in the box instead of its width (the table display). */
   fit?: "width" | "contain";
+  /** Area templates on the map, everyone's. */
+  templates?: ShownTemplate[];
+  /** With the template tool: the template to place, by dragging from its origin. */
+  templateSpec?: TemplateSpec;
+  /** With the template tool, a template dropped on the map. Without it, the tool places nothing. */
+  onTemplate?: (t: TemplatePlacement) => void;
   label: string;
 }
 
-export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", label }: Props) {
+export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, label }: Props) {
   const [ruler, setRuler] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -155,8 +163,25 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
   };
   const painting = tool === "reveal" || tool === "hide" || tool === "wall" || tool === "erase";
   const [measuring, setMeasuring] = useState(false);
+  // The ruler belongs to the Measure tool: it goes when another tool is picked, so it can't be taken for a template.
+  useEffect(() => {
+    if (tool !== "measure") setRuler(null);
+  }, [tool]);
+  // A template being placed: pressed at its origin and dragged the way it points (round ones follow the pointer).
+  const [draft, setDraft] = useState<TemplatePlacement | null>(null);
+  const pointAt = (e: PointerEvent): Point => {
+    const r = surface.current!.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(W, (e.clientX - r.left) / scale)), y: Math.max(0, Math.min(H, (e.clientY - r.top) / scale)) };
+  };
 
   function down(e: PointerEvent) {
+    if (tool === "template") {
+      if (!templateSpec || !onTemplate) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const origin = snapOrigin(map, templateSpec.shape, pointAt(e));
+      setDraft({ ...templateSpec, origin, toward: origin });
+      return;
+    }
     if (tool === "measure") {
       e.currentTarget.setPointerCapture(e.pointerId);
       const c = spotAt(e);
@@ -190,7 +215,13 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     setPaint(new Map([[c.y * cols + c.x, c]]));
   }
   function moveOver(e: PointerEvent) {
-    if (measuring && ruler) {
+    if (draft) {
+      const p = pointAt(e);
+      if (isRadial(draft.shape)) {
+        const origin = snapOrigin(map, draft.shape, p);
+        if (origin.x !== draft.origin.x || origin.y !== draft.origin.y) setDraft({ ...draft, origin, toward: origin });
+      } else setDraft({ ...draft, toward: { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 } });
+    } else if (measuring && ruler) {
       const c = spotAt(e);
       if (c.x !== ruler.to.x || c.y !== ruler.to.y) setRuler({ ...ruler, to: c });
     } else if (paint) {
@@ -199,6 +230,9 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     } else if (drag) setDrag({ ...drag, ...spotAt(e) });
   }
   function up() {
+    // A cone, cube or line needs a drag to point it; a tap places nothing.
+    if (draft && onTemplate && (isRadial(draft.shape) || Math.hypot(draft.toward.x - draft.origin.x, draft.toward.y - draft.origin.y) >= size / 4)) onTemplate(draft);
+    setDraft(null);
     setMeasuring(false);
     if (paint && onPaint && painting) onPaint([...paint.values()], tool as PaintTool);
     setPaint(null);
@@ -292,6 +326,37 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
       }),
     [pins, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  // Area templates: the cells each covers (none with no grid) and its outline, with its label at its origin.
+  const templateMark = (t: TemplatePlacement, key: string, className: string) => {
+    const cells = kind === "none" ? "" : cellsPath(map, coveredCells(map, t));
+    return (
+      <g key={key} className={`template ${className}`}>
+        {cells && <path className="template-cells" d={cells} />}
+        <path className="template-shape" fillRule="evenodd" d={templatePath(map, t)} strokeWidth={Math.max(2, size / 25)} />
+      </g>
+    );
+  };
+  const templateLayer = useMemo(
+    () => templates?.map((t) => templateMark(t, t.id, t.dmOnly ? "dm" : "")),
+    [templates, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const templateLabels = useMemo(
+    () =>
+      templates?.map((t) => {
+        const text = `${t.label}: ${describeTemplate(t)}`;
+        return (
+          <span
+            key={t.id}
+            className={`pin template-label ${t.dmOnly ? "dm" : ""}`}
+            aria-label={`Template: ${text}${t.dmOnly ? " (only you)" : ""}`}
+            style={{ left: t.origin.x, top: t.origin.y, transform: "scale(calc(1 / var(--k))) translate(-50%, calc(-100% - 6px))", transformOrigin: "0 0", fontSize: `clamp(11px, calc(${size * 0.2}px * var(--k)), 15px)` }}
+          >
+            {text}
+          </span>
+        );
+      }),
+    [templates, size],
+  );
   const placed = useMemo(
     (): PlacedToken[] =>
       tokens.map((t) => {
@@ -328,7 +393,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
       <div className="map-box" ref={box} role="group" aria-roledescription="map" aria-label={label}>
         <div
           ref={surface}
-          className={`map-surface ${painting || tool === "measure" || tool === "door" || tool === "pin" || tool === "light" ? "painting" : ""}`}
+          className={`map-surface ${painting || tool === "measure" || tool === "template" || tool === "door" || tool === "pin" || tool === "light" ? "painting" : ""}`}
           style={{ width: W * scale, height: H * scale }}
           onPointerDown={down}
           onPointerMove={moveOver}
@@ -345,6 +410,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
               {lightLayer}
               {wallLayer}
               {doorLayer}
+              {templateLayer}
+              {draft && templateMark(draft, "draft", "draft")}
               {paint && [...paint.values()].map((c) => shape(c.x, c.y, `paint-${tool}`, `p${c.x}:${c.y}`))}
               {ruler && (
                 <g className="ruler">
@@ -356,6 +423,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
             {/* Pins keep their size on screen: --k is the zoom. Token buttons don't use it, so zooming restyles none. */}
             <div className="map-marks" style={{ "--k": scale } as CSSProperties}>
               {pinLayer}
+              {templateLabels}
             </div>
           </div>
           {/* Token drawings, in screen pixels like the tiles: a canvas inside the zoomed layer is rescaled every frame
@@ -369,9 +437,14 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
       </div>
       {zoomControls && (
       <div className="row map-zoom">
-        {ruler && (
+        {ruler && !draft && (
           <span className="ruler-label" role="status">
             {distanceFeet(ruler.from, ruler.to, map)} ft
+          </span>
+        )}
+        {draft && (
+          <span className="ruler-label" role="status">
+            {describeTemplate(draft)}
           </span>
         )}
         <button type="button" className="btn btn-quiet" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(0.5, z / 1.25))}>

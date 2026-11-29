@@ -11,6 +11,7 @@ import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene 
 import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
+import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
 import {
   PROTOCOL_VERSION,
   parsePlayerMessage,
@@ -77,6 +78,11 @@ export interface HostCampaign {
   /** Battle maps, and the one players see. */
   maps?: MapScene[];
   activeMapId?: string | null;
+  /**
+   * Area templates on the map in play, everyone's: play state, cleared when the map stops being shown and never in
+   * backups. Those marked dmOnly reach the DM and co-DMs only.
+   */
+  templates?: AreaTemplate[];
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */
@@ -180,6 +186,12 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
 
+  if (m.t === "template" || m.t === "template-remove") {
+    const by = { kind: "member" as const, id: from };
+    const next = m.t === "template" ? placeTemplate(campaign, by, m.template, newId) : removeTemplate(campaign, by, m.id);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
   if (m.t === "initiative") {
     const next = setMemberInitiative(campaign, from, m.total);
     const acked = { to: from, msg: msg({ t: "ack", commandId: m.commandId }) };
@@ -232,7 +244,9 @@ export function removeMember(campaign: HostCampaign, userId: string): HostCampai
   delete seen[userId];
   // Creatures they controlled go back to the DM.
   const maps = campaign.maps?.map((m) => (m.tokens.some((t) => t.controller === userId) ? { ...m, tokens: m.tokens.map(({ controller, ...t }) => (controller === userId ? t : { ...t, ...(controller ? { controller } : {}) })) } : m));
-  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}) });
+  // So do their templates.
+  const templates = campaign.templates?.filter((t) => !(t.by.kind === "member" && t.by.id === userId));
+  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}), ...(templates ? { templates } : {}) });
 }
 
 /** A new room and key: every earlier invite link stops working, and members need the new link. */
@@ -273,7 +287,7 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "rolls", rolls: campaign.rolls.filter((r) => r.visibility === "public").slice(-30) }),
     msg({ t: "handouts", handouts: revealedHandouts(campaign) }),
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
-    msg({ t: "map", map }),
+    msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
   ];
 }
@@ -294,7 +308,7 @@ export function displayView(campaign: HostCampaign, connected: ReadonlySet<strin
       return a ? { imageId: a.imageId, caption: a.caption } : null;
     })(),
     combat: publicCombat(campaign, tokenIds(map)),
-    map,
+    map: map ? { ...map, templates: publicTemplates(campaign, null) } : null,
   };
 }
 

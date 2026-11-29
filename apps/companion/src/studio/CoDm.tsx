@@ -22,6 +22,9 @@ import {
   openLink,
   parseCoDmHostMessage,
   partyVision,
+  liveTemplates,
+  tokensInTemplate,
+  type TemplateSpec,
   type CoDmCommand,
   type CoDmSent,
   type CoDmView,
@@ -33,7 +36,8 @@ import {
   type TableLink,
 } from "@mimicbox/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapView, type MapTool } from "../components/MapView";
+import { MapView, type MapTool, type ShownTemplate } from "../components/MapView";
+import { TemplateTools } from "../components/TemplateTools";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { BackIcon } from "../lib/icons";
 import { PictureSource } from "./pictures";
@@ -480,7 +484,12 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
     ["hide", `Hide ${cellWord}`],
     ["door", "Doors"],
     ["measure", "Measure"],
+    ["template", "Templates"],
   ];
+  const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
+  const [templateSecret, setTemplateSecret] = useState(false);
+  const templates = useMemo(() => liveTemplates(game), [game]);
+  const shownTemplates = useMemo((): ShownTemplate[] => templates.map((t) => ({ ...t, label: t.byName, dmOnly: t.dmOnly })), [templates]);
   const revealed = useMemo(() => new Set(map.revealed), [map.revealed]);
   const walls = useMemo(() => new Set(map.walls ?? []), [map.walls]);
   const seen = useMemo(() => (map.dark ? new Set(partyVision(map)) : undefined), [map]);
@@ -526,9 +535,20 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
             hide: `Drag across ${cellWord} to hide them again.`,
             door: "Tap a door to open or close it. The DM places doors when preparing the map.",
             measure: "Drag between two points to measure.",
+            template: "",
           }[tool as "move"]
         }
       </p>
+      {tool === "template" && (
+        <TemplateTools
+          spec={templateSpec}
+          onSpec={setTemplateSpec}
+          rows={templates.map((t) => ({ id: t.id, label: t.byName, spec: t, covers: tokensInTemplate(map, t, map.tokens).map((k) => k.name), canRemove: true, dmOnly: t.dmOnly }))}
+          onRemove={(id) => send({ c: "template-remove", mapId: map.id, id })}
+          onClear={() => send({ c: "templates-clear", mapId: map.id })}
+          secret={{ on: templateSecret, set: setTemplateSecret, label: "Only you and the DM" }}
+        />
+      )}
       <MapView
         label={`${map.name}, as you see it`}
         map={map}
@@ -547,6 +567,9 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         onMove={(t, x, y) => send({ c: "move", mapId: map.id, tokenId: t.id, x, y })}
         onPaint={(cells, paintTool) => (paintTool === "reveal" || paintTool === "hide") && send({ c: "reveal", mapId: map.id, cells, revealed: paintTool === "reveal" })}
         onDoor={(x, y) => send({ c: "door", mapId: map.id, x, y })}
+        templates={shownTemplates}
+        templateSpec={templateSpec}
+        onTemplate={tool === "template" ? (template) => send({ c: "template", mapId: map.id, template, dmOnly: templateSecret }) : undefined}
       />
     </div>
   );

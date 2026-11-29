@@ -55,8 +55,9 @@ export function fnv1a64(value: unknown): string {
 export class CampaignImportError extends Error {}
 
 export function exportCampaign(c: HostCampaign, tiles?: Record<string, Record<string, string>>, images?: Record<string, string>): CampaignFile {
-  // Access to the game stays on this computer: a backup carries no invite keys and no co-DMs (ADR 0009).
-  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, ...rest } = c;
+  // Access to the game stays on this computer: a backup carries no invite keys and no co-DMs (ADR 0009). Area
+  // templates are play state of the map in play, so they stay behind too; importing never reads them.
+  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, templates: _templates, ...rest } = c;
   const file: CampaignFile = {
     format: CAMPAIGN_FORMAT,
     formatVersion: CAMPAIGN_FORMAT_VERSION,

@@ -31,14 +31,21 @@ import {
   placePin,
   placedByDm,
   removePin,
+  clearTemplates,
+  liveTemplates,
+  placeTemplate,
+  removeTemplate,
+  tokensInTemplate,
   type GridKind,
+  type TemplateSpec,
   type PinLayer,
   type MapScene,
   type Token,
 } from "@mimicbox/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWideTable } from "../components/SidePanel";
-import { MapView, type MapTool } from "../components/MapView";
+import { MapView, type MapTool, type ShownTemplate } from "../components/MapView";
+import { TemplateTools } from "../components/TemplateTools";
 import { cutMap } from "../lib/mapImages";
 import { deleteTiles, loadTiles, saveTiles, type StudioCampaign } from "./store";
 
@@ -166,6 +173,9 @@ export function MapEditor({
   const [tool, setTool] = useState<MapTool>("move");
   // Condition markers: every creature's in the fight, hidden ones too, and the party's.
   const conditions = useMemo(() => campaignTokenConditions(campaign, map.tokens), [campaign.combat, campaign.members, map.tokens]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = campaign.activeMapId === map.id;
+  const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
+  const [templateSecret, setTemplateSecret] = useState(false);
   const [grid, setGridDraft] = useState({ size: String(map.grid.size), offsetX: String(map.grid.offsetX), offsetY: String(map.grid.offsetY), kind: gridKind(map) });
   const kind = gridKind(map);
   // With no grid, fog, walls and doors still use invisible squares; the tools call them areas.
@@ -182,11 +192,13 @@ export function MapEditor({
     ["pin", "Pins"],
     ...(map.dark ? ([["light", "Lights"]] as [MapTool, string][]) : []),
     ["measure", "Measure"],
+    // Templates are play state of the map players see.
+    ...(live ? ([["template", "Templates"]] as [MapTool, string][]) : []),
   ];
   const [lightReach, setLightReach] = useState(8);
   useEffect(() => {
-    if (!map.dark && tool === "light") setTool("move");
-  }, [map.dark, tool]);
+    if ((!map.dark && tool === "light") || (!live && tool === "template")) setTool("move");
+  }, [map.dark, live, tool]);
   const [creature, setCreature] = useState("");
   const [hiddenCreature, setHiddenCreature] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -195,7 +207,8 @@ export function MapEditor({
   const [pinHint, setPinHint] = useState<string | null>(null);
   // What the DM shows on their own map. Players' views never change with these.
   const [show, setShow] = useState({ shading: true, walls: true, myPins: true });
-  const live = campaign.activeMapId === map.id;
+  const templates = useMemo(() => (live ? liveTemplates(campaign) : []), [live, campaign.templates, campaign.activeMapId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownTemplates = useMemo((): ShownTemplate[] => templates.map((t) => ({ ...t, label: t.byName, dmOnly: t.dmOnly })), [templates]);
   const revealed = useMemo(() => new Set(map.revealed), [map.revealed]);
   const walls = useMemo(() => new Set(map.walls ?? []), [map.walls]);
   const exploring = map.explore?.on ?? false;
@@ -282,6 +295,7 @@ export function MapEditor({
             erase: "Drag across walls and doors to remove them.",
             light: `Tap a ${cellOne} to place a light there; tap it again to take it away. Players see what it lights, never the light's marker.`,
             pin: `Tap a ${cellOne} to place the pin there. Tap a pin's ${cellOne} again to remove it. Players see their pins once the ${cellOne} is revealed.`,
+            template: "",
             measure: kind === "square" ? "Drag from one square to another to measure. Diagonal steps count 5 feet." : kind === "none" ? "Drag between any two points to measure in a straight line." : "Drag from one hex to another to measure. Each hex counts 5 feet.",
             view: "",
           }[tool]
@@ -304,6 +318,16 @@ export function MapEditor({
         </div>
       )}
       {pinHint && tool === "pin" && <p className="notice small">{pinHint}</p>}
+      {tool === "template" && (
+        <TemplateTools
+          spec={templateSpec}
+          onSpec={setTemplateSpec}
+          rows={templates.map((t) => ({ id: t.id, label: t.byName, spec: t, covers: tokensInTemplate(map, t, map.tokens).map((k) => k.name), canRemove: true, dmOnly: t.dmOnly }))}
+          onRemove={(id) => update((c) => ({ ...c, ...(removeTemplate(c, { kind: "dm" }, id) ?? c) }))}
+          onClear={() => update((c) => ({ ...c, ...clearTemplates(c) }))}
+          secret={{ on: templateSecret, set: setTemplateSecret, label: "Only you" }}
+        />
+      )}
       {tool === "light" && (
         <label className="field" style={{ maxWidth: 320 }}>
           <span>Light to place</span>
@@ -352,6 +376,9 @@ export function MapEditor({
           }))
         }
         onDoor={(x, y) => update((c) => ({ ...c, ...cycleDoor(c, map.id, x, y) }))}
+        templates={shownTemplates}
+        templateSpec={templateSpec}
+        onTemplate={tool === "template" ? (t) => update((c) => ({ ...c, ...(placeTemplate(c, { kind: "dm" }, t, newId, { dmOnly: templateSecret }) ?? c) })) : undefined}
       />
       <div className="row" role="group" aria-label="Show on your map" style={{ gap: 6, alignItems: "center" }}>
         <span className="muted small">On your map:</span>
