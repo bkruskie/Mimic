@@ -5,6 +5,7 @@
  * away, and the layout is remembered on this device. A phone on its side gives the map the whole screen under a
  * one-line bar; the same panel slides in over the map from the right and starts folded away.
  */
+import { controls } from "@mimicbox/table";
 import type { Character, DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { useState, type ReactNode } from "react";
 import { MapView } from "../components/MapView";
@@ -122,7 +123,7 @@ export function TableView({
                 seen={table.map.seen ?? undefined}
                 activeTokenId={table.map.activeTokenId ?? null}
                 onDoor={tool === "view" ? (x, y) => table.toggleDoor(x, y) : undefined}
-                canMove={(t) => t.memberId !== null && t.memberId === table.memberId}
+                canMove={(t) => table.memberId !== null && controls(t, table.memberId)}
                 onMove={(t, x, y) => table.moveToken(t.id, x, y)}
               />
             </>

@@ -20,6 +20,7 @@ import {
   setRevealed,
   setWalls,
   setDark,
+  setTokenController,
   setTokenSight,
   toggleLight,
   partyVision,
@@ -199,6 +200,8 @@ export function MapEditor({
   const seen = useMemo(() => (map.dark ? new Set(partyVision(map)) : undefined), [map]);
   const [radius, setRadius] = useState(String(map.explore?.radius ?? 0));
   const missingParty = Object.values(campaign.members).filter((m) => m.character && !map.tokens.some((t) => t.memberId === m.userId));
+  const members = campaign.members;
+  const memberList = Object.values(members);
 
   useEffect(() => {
     void loadTiles(map.id).then((all) =>
@@ -438,7 +441,7 @@ export function MapEditor({
           <li key={t.id} className="resource spread">
             <span>
               <span className="token-dot" style={{ background: t.color }} /> {t.name}
-              <span className="muted small">{t.memberId ? ", player" : t.hidden ? ", hidden from players" : ""}</span>
+              <span className="muted small">{t.memberId ? ", player" : t.hidden ? ", hidden from players" : t.controller ? `, moved by ${members[t.controller]?.playerName ?? "a player who left"}` : ""}</span>
             </span>
             <span className="row">
               {map.dark && (
@@ -451,7 +454,7 @@ export function MapEditor({
                   ))}
                 </select>
               )}
-              {map.dark && t.memberId && (
+              {map.dark && (t.memberId || t.controller) && (
                 <select className="input input-small" aria-label={`${t.name}'s darkvision`} value={t.darkvision ?? 0} onChange={(e) => update((c) => ({ ...c, ...setTokenSight(c, map.id, t.id, { darkvision: Number(e.target.value) }) }))}>
                   {DARKVISION.map(([n, name]) => (
                     <option key={n} value={n}>
@@ -459,6 +462,17 @@ export function MapEditor({
                     </option>
                   ))}
                   {t.darkvision && !DARKVISION.some(([n]) => n === t.darkvision) ? <option value={t.darkvision}>Darkvision {t.darkvision * FEET_PER_SQUARE} ft</option> : null}
+                </select>
+              )}
+              {!t.memberId && memberList.length > 0 && (
+                // A familiar, a summoned creature or a mount: one player moves it, and it scouts for the party.
+                <select className="input input-small" aria-label={`Who moves ${t.name}`} value={t.controller ?? ""} onChange={(e) => update((c) => ({ ...c, ...setTokenController(c, map.id, t.id, e.target.value || null) }))}>
+                  <option value="">Only you</option>
+                  {memberList.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.playerName}
+                    </option>
+                  ))}
                 </select>
               )}
               {!t.memberId && (

@@ -148,6 +148,9 @@ export function CombatBanner({ sheet, onRollInitiative, onOpen }: { sheet: Deriv
   const combat = table.combat!;
   const mine = combat.order.find((c) => c.memberId === table.memberId);
   const yourTurn = mine && combat.turnId === mine.id;
+  // A creature the DM handed this player (a familiar, a summoned creature): its turn is theirs to play.
+  const acting = table.map?.activeTokenId ? table.map.tokens.find((t) => t.id === table.map!.activeTokenId) : undefined;
+  const theirCreature = !yourTurn && acting && acting.memberId === null && acting.controller === table.memberId ? acting : null;
   if (mine && mine.initiative === null) {
     return (
       <div className="notice notice-todo combat-banner" role="status">
@@ -159,8 +162,8 @@ export function CombatBanner({ sheet, onRollInitiative, onOpen }: { sheet: Deriv
     );
   }
   return (
-    <button className={yourTurn ? "notice combat-banner your-turn" : "notice combat-banner"} style={{ width: "100%", textAlign: "left", border: 0 }} onClick={onOpen} aria-live="polite">
-      {yourTurn ? `Your turn. Round ${combat.round}.` : `Round ${combat.round}. ${combat.order.find((c) => c.id === combat.turnId)?.name ?? "Waiting for the next turn"}${combat.order.some((c) => c.id === combat.turnId) ? " is acting." : "."}`}
+    <button className={yourTurn || theirCreature ? "notice combat-banner your-turn" : "notice combat-banner"} style={{ width: "100%", textAlign: "left", border: 0 }} onClick={onOpen} aria-live="polite">
+      {yourTurn ? `Your turn. Round ${combat.round}.` : theirCreature ? `${theirCreature.name}'s turn: you move it. Round ${combat.round}.` : `Round ${combat.round}. ${combat.order.find((c) => c.id === combat.turnId)?.name ?? "Waiting for the next turn"}${combat.order.some((c) => c.id === combat.turnId) ? " is acting." : "."}`}
     </button>
   );
 }
