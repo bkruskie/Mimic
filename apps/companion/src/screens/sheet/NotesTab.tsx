@@ -5,7 +5,7 @@ import { ClassOptionsEditor, PendingChoices, SubclassEditor } from "../../compon
 import { BonusForm, FeatureForm, SubclassForm, describeBonus } from "../../components/homebrew";
 import { Markdown } from "../../lib/markdown";
 import { content, useApp } from "../../lib/state";
-import { portraitFromFile } from "../../lib/edit";
+import { PortraitButton } from "../VaultScreen";
 import { Drawer, type SheetProps } from "../SheetScreen";
 
 const NOTE_FIELDS: { key: keyof Character["notes"]; label: string }[] = [
@@ -227,21 +227,7 @@ export function NotesTab({ character, sheet, update, onHistory }: SheetProps & {
           />
         </label>
         <div className="row">
-          <label className="btn">
-            {character.portrait ? "Change portrait" : "Add a portrait"}
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  const portrait = await portraitFromFile(f);
-                  update((c) => ({ ...c, updatedAt: new Date().toISOString(), portrait }));
-                }
-              }}
-            />
-          </label>
+          <PortraitButton has={!!character.portrait} onPortrait={(portrait) => update((c) => ({ ...c, updatedAt: new Date().toISOString(), portrait }))} />
           <button className="btn" onClick={download}>
             Export character file
           </button>

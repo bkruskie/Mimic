@@ -163,7 +163,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
 
   return (
     <div className="map-view">
-      <div className="map-box" ref={box} role="img" aria-label={label}>
+      <div className="map-box" ref={box} role="group" aria-roledescription="map" aria-label={label}>
         <div
           ref={surface}
           className={`map-surface ${painting || tool === "measure" || tool === "door" || tool === "pin" || tool === "light" ? "painting" : ""}`}

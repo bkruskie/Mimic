@@ -140,7 +140,7 @@ export function SheetScreen({ id }: { id: string }) {
       <header className="sheet-top">
         <div className={cols > 1 ? "sheet-top-inner wide" : "sheet-top-inner"}>
           <div className="sheet-title">
-            <button className="btn btn-quiet" style={{ padding: "6px", minHeight: 40 }} aria-label="Back to the vault" onClick={() => go({ name: "vault" })}>
+            <button className="btn btn-quiet" style={{ padding: "6px" }} aria-label="Back to the vault" onClick={() => go({ name: "vault" })}>
               <BackIcon width={22} height={22} />
             </button>
             <Portrait name={character.name} src={character.portrait} />
@@ -152,13 +152,14 @@ export function SheetScreen({ id }: { id: string }) {
             </div>
           </div>
           <div className="vitals">
-            <button className="vital hp-vital" onClick={() => setDrawer("hp")} aria-label={`Hit points ${sheet.hp.current} of ${sheet.hp.max.value}. Change hit points.`}>
+            <button className="vital hp-vital" onClick={() => setDrawer("hp")}>
               <span className="label">Hit points</span>
               <span className="hp-value">
                 {sheet.hp.current}
                 <small> / {sheet.hp.max.value}</small>
               </span>
               {sheet.hp.temp > 0 && <span className="hp-temp"> +{sheet.hp.temp} temp</span>}
+              <span className="visually-hidden">. Change hit points.</span>
               <div className={`hp-bar ${hpPct <= 25 ? "low" : ""}`}>
                 <i style={{ width: `${hpPct}%` }} />
               </div>
@@ -216,7 +217,7 @@ export function SheetScreen({ id }: { id: string }) {
           <button
             className="notice notice-todo"
             style={{ width: "100%", textAlign: "left", border: 0, marginTop: 8 }}
-            onClick={() => (cols > 1 ? document.getElementById("todo")?.scrollIntoView({ behavior: "smooth", block: "start" }) : setTab("notes"))}
+            onClick={() => (cols > 1 ? document.getElementById("todo")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }) : setTab("notes"))}
           >
             {sheet.pending.length === 1 ? sheet.pending[0]!.message : `${sheet.pending.length} choices are still open.`} Finish them {cols > 1 ? "under To do" : "in Notes"}.
           </button>
@@ -523,7 +524,7 @@ function DiceDrawer({ onClose, onRoll }: { onClose: () => void; onRoll: (express
             d{d}
           </button>
         ))}
-        <button onClick={() => onRoll("2d20kh1", "d20 with Advantage")} aria-label="d20 with Advantage">
+        <button onClick={() => onRoll("2d20kh1", "d20 with Advantage")} aria-label="Adv: d20 with Advantage">
           Adv
         </button>
       </div>
