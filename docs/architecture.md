@@ -453,19 +453,19 @@ Revealing is a command, not a toggle in the interface: it changes the grant, the
 
 The kit's ten cases are kept and extended. Each runs against real projected payloads, not the interface:
 
-- [ ] Player requests a DM-only layer, entry block, token or roll: nothing secret in any response (rolls and private character notes tested in Phase 3; map tiles, walls and hidden world paragraphs tested in Phase 4)
+- [x] Player requests a DM-only layer, entry block, token or roll: nothing secret in any response (`security.test.ts` sets up every kind of secret at once, from hidden tokens and the DM's pins to scenes, session logs, encounters and lights, and searches everything players and the display receive)
 - [x] Display connection sends any command: rejected, state unchanged (the display has no command path)
-- [ ] Player moves another player's token or edits another character: rejected unless granted
+- [x] Player moves another player's token or edits another character: rejected unless granted (a player's commands only ever touch their own token and character)
 - [x] Revoked invite or removed member reconnects: denied (a replaced link finds no game; a removed member's commands are ignored)
 - [x] Duplicate command resent after a dropped connection: applied once
 - [x] Malformed, oversized or out-of-order messages: rejected safely, no crash
-- [ ] Asset request by guessed hash or path traversal: denied
-- [ ] Guessed session code or route: reveals no campaign details
-- [ ] Fog reveal: tiles outside the revealed area never sent
-- [ ] Token walks into fog: removed from player views, position not leaked
+- [x] Asset request by guessed hash or path traversal: denied (there is no request: pictures and tiles are only pushed by the host, to audiences allowed to see them)
+- [x] Guessed session code or route: reveals no campaign details (a wrong invite is refused without the campaign's name, and commands from non-members change nothing)
+- [x] Fog reveal: tiles outside the revealed area never sent (the fog is painted into each tile before it leaves the DM's device)
+- [x] Token walks into fog: removed from player views, position not leaked (also for creatures standing in the dark on dark maps)
 - [x] A signalling relay swaps in a fake host: player refuses, fingerprint mismatch (players accept only the invite's host identity, which Trystero binds to the connection certificate)
 - [x] A signalling relay reads the introductions: they are encrypted with the room key
-- [ ] Backup restore: campaign, assets and references restored and checksums match
+- [x] Backup restore: campaign, assets and references restored and checksums match (restoring is tested in the browser, including pictures and map tiles; each backup carries a checksum, and a damaged file is refused rather than half-imported)
 
 ## Implementation roadmap
 

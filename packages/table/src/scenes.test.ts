@@ -86,6 +86,7 @@ describe("scenes", () => {
   it("survive a backup, dropping links to things that aren't in it", () => {
     let c = beginScene(campaign(), "s1");
     const raw = JSON.parse(JSON.stringify(exportCampaign(c)));
+    delete raw.checksum; // edited below, like a hand-made file: no checksum to match
     raw.campaign.scenes.push({ id: "s4", title: "Lost", mapId: "gone", encounterId: "gone", handoutIds: ["h1", "gone"], entryIds: ["gone"] }, { id: "s4", title: "Twin" }, { title: "No id" });
     c = importCampaign(raw, content, { room: "r2", key: "k2" }).campaign;
     expect(c.scenes!.map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);

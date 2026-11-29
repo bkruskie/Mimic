@@ -29,6 +29,7 @@ describe("handout pictures", () => {
 
   it("travel in campaign backups, and a missing or broken picture leaves the text", () => {
     const file = JSON.parse(JSON.stringify(exportCampaign(campaign(), {}, { "img-letter": PNG, "img-chart": "data:text/html;base64,PGI+" })));
+    delete file.checksum; // edited below, like a hand-made file: no checksum to match
     const back = importCampaign(file, content, { room: "r2", key: "k2" });
     expect(back.images).toEqual({ "img-letter": PNG });
     expect(back.campaign.handouts!.find((h) => h.id === "letter")!.imageId).toBe("img-letter");

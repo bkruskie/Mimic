@@ -288,6 +288,7 @@ describe("darkness and light", async () => {
   it("survive a backup", () => {
     let c = toggleLight(setTokenSight(dark(), "docks", "wren", { light: 4, darkvision: 12 }), "docks", { id: "brazier", x: 8, y: 3, radius: 2 });
     const raw = JSON.parse(JSON.stringify(exportCampaign(c)));
+    delete raw.checksum; // edited below, like a hand-made file: no checksum to match
     raw.campaign.maps[0].lights.push({ id: "bad", x: 1, y: 1, radius: 99 });
     c = importCampaign(raw, content, { room: "r2", key: "k2" }).campaign;
     expect(m(c)).toMatchObject({ dark: true, lights: [{ id: "brazier", x: 8, y: 3, radius: 2 }] });

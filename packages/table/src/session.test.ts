@@ -174,6 +174,7 @@ describe("sessions", () => {
     c = startSession(c, "s2", T1);
     const file = exportCampaign(c);
     const raw = JSON.parse(JSON.stringify(file));
+    delete raw.checksum; // edited below, like a hand-made file: no checksum to match
     raw.campaign.sessions.push({ id: "bad", number: 0, startedAt: T0 }, { id: "s3", number: 3, startedAt: T1, endedAt: null, events: [{ at: T1, kind: "nonsense", text: "x" }], handoutId: "missing" });
     const back = importCampaign(raw, content, { room: "r2", key: "k2" }).campaign;
     expect(back.sessions!.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
