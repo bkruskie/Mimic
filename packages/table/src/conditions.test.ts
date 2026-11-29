@@ -7,6 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   PROTOCOL_VERSION,
   addCombatant,
+  addMap,
+  campaignTokenConditions,
+  memberConditions,
+  characterConditions,
   conditionRoundsLeft,
   createCampaign,
   displayView,
@@ -22,9 +26,13 @@ import {
   previousTurn,
   removeCreatureCondition,
   runningSession,
+  setActiveMap,
   setCreatureCondition,
+  setRevealed,
   startCombat,
   startSession,
+  draftRecap,
+  tokenConditions,
   updateCombatant,
   type HostCampaign,
 } from "./index.js";
@@ -169,6 +177,90 @@ describe("what the table sees of creature conditions", () => {
     expect(lines).toContain("Goblin is no longer prone.");
     expect(lines.join("\n")).not.toMatch(/Cultist|invisible|restrained/i);
     expect(names(c, "cultist")).toEqual([]);
+  });
+
+  it("the session log notes a condition put on a visible creature, never on a hidden one, and not a new duration", () => {
+    let c = startSession(fight(), "s1", "2026-11-29T19:00:00.000Z");
+    const step = (x: HostCampaign, f: (y: HostCampaign) => HostCampaign) => logChanges(x, f(x), "2026-11-29T19:05:00.000Z");
+    c = step(c, (x) => setCreatureCondition(x, "goblin", "Prone", 2));
+    c = step(c, (x) => setCreatureCondition(x, "goblin", "Prone", 4)); // a new duration: not a new line
+    c = step(c, (x) => setCreatureCondition(x, "cultist", "Invisible", null));
+    c = step(c, (x) => setCreatureCondition(x, "ogre", "Restrained", null));
+    c = step(c, (x) => removeCreatureCondition(x, "ogre", "Restrained")); // by hand: not logged
+    // Revealing the cultist shows its condition in the turn order, but nothing was put on a creature players saw.
+    c = step(c, (x) => updateCombatant(x, "cultist", { hidden: false }));
+    const lines = runningSession(c)!.events.map((e) => e.text);
+    expect(lines.filter((t) => / is /.test(t))).toEqual(["Goblin is prone.", "Ogre is restrained."]);
+    expect(lines).toContain("Cultist appeared.");
+    expect(lines.join("\n")).not.toMatch(/invisible|no longer/i);
+    // A recap leaves these routine lines out, like conditions running out.
+    expect(draftRecap(runningSession(c)!)).not.toMatch(/prone|restrained/i);
+  });
+});
+
+describe("conditions on map tokens", () => {
+  /** The fight on a fully revealed map: Wren's token, the goblin's and the ogre's in view, the hidden cultist's hidden. */
+  function onMap(): HostCampaign {
+    let c = addMap(fight(), {
+      id: "docks",
+      name: "The docks",
+      width: 500,
+      height: 500,
+      grid: { size: 100, offsetX: 0, offsetY: 0 },
+      revealed: [],
+      tokens: [
+        { id: "t-wren", name: "Wren", x: 0, y: 0, memberId: "alice", hidden: false, color: "#7FA66B" },
+        { id: "t-goblin", name: "Goblin", x: 1, y: 0, memberId: null, hidden: false, color: "#D9476B" },
+        { id: "t-cultist", name: "Cultist", x: 2, y: 0, memberId: null, hidden: true, color: "#D9476B" },
+        { id: "t-ogre", name: "Ogre", x: 4, y: 4, memberId: null, hidden: false, color: "#D9476B" },
+      ],
+    });
+    c = setRevealed(c, "docks", [0, 1, 2, 3].map((x) => ({ x, y: 0 })), true);
+    c = setActiveMap(c, "docks");
+    const link: Record<string, string> = { goblin: "t-goblin", cultist: "t-cultist", ogre: "t-ogre" };
+    c = { ...c, combat: { ...c.combat!, combatants: c.combat!.combatants.map((x) => (link[x.id] ? { ...x, tokenId: link[x.id] } : x)) } };
+    c = setCreatureCondition(c, "goblin", "Prone", 3);
+    c = setCreatureCondition(c, "cultist", "Invisible", null);
+    return setCreatureCondition(c, "ogre", "Grappled", null);
+  }
+
+  it("the DM marks every creature's, hidden ones too, and each party member's from their character", () => {
+    const c = onMap();
+    const map = c.maps![0]!;
+    const wren = c.members.alice!.character!;
+    const marks = tokenConditions(map.tokens, c.combat!.combatants, (id) => (id === "alice" ? characterConditions({ ...wren.state, conditions: ["Poisoned"], exhaustion: 2 }) : null));
+    expect(Object.fromEntries(marks)).toEqual({ "t-wren": ["Poisoned", "Exhaustion 2"], "t-goblin": ["Prone"], "t-cultist": ["Invisible"], "t-ogre": ["Grappled"] });
+    // As the DM's studio builds it, from the party as shared.
+    const shared = { ...c, members: { alice: { ...c.members.alice!, character: { ...wren, state: { ...wren.state, conditions: ["Poisoned"], exhaustion: 2 } } } } };
+    expect(campaignTokenConditions(shared, map.tokens)).toEqual(marks);
+    expect(memberConditions(shared, "alice")).toEqual(["Poisoned", "Exhaustion 2"]);
+    expect(memberConditions(shared, "nobody")).toBeNull();
+  });
+
+  it("players and the display mark only creatures in their turn order whose tokens they already receive", () => {
+    const c = onMap();
+    const [, , , combatMsg, mapMsg] = playerView(c, new Set(["alice"]), content, "alice");
+    const display = displayView(c, new Set(), content);
+    for (const [combat, map] of [
+      [(combatMsg as { combat: NonNullable<typeof display.combat> }).combat, (mapMsg as { map: NonNullable<typeof display.map> }).map],
+      [display.combat!, display.map!],
+    ] as const) {
+      // The goblin's token is in view: its line names it. The ogre's is in the fog: its line keeps its conditions, not its token.
+      expect(combat.order.find((x) => x.id === "goblin")).toMatchObject({ conditions: ["Prone"], tokenId: "t-goblin" });
+      expect(combat.order.find((x) => x.id === "ogre")).toEqual(expect.objectContaining({ conditions: ["Grappled"] }));
+      expect(combat.order.find((x) => x.id === "ogre")!.tokenId).toBeUndefined();
+      expect(JSON.stringify(combat)).not.toMatch(/cultist|Invisible|t-ogre/i);
+      expect(Object.fromEntries(tokenConditions(map.tokens, combat.order, () => ["Prone"]))).toEqual({ "t-wren": ["Prone"], "t-goblin": ["Prone"] });
+    }
+    // A creature without conditions doesn't name its token.
+    const clear = removeCreatureCondition(c, "goblin", "Prone");
+    expect(displayView(clear, new Set(), content).combat!.order.find((x) => x.id === "goblin")!.tokenId).toBeUndefined();
+  });
+
+  it("name exhaustion after the conditions, and nothing when there are none", () => {
+    expect(characterConditions({ conditions: ["Prone"], exhaustion: 0 })).toEqual(["Prone"]);
+    expect(characterConditions({ conditions: [], exhaustion: 3 })).toEqual(["Exhaustion 3"]);
+    expect(tokenConditions([{ id: "a", memberId: null }], null, () => null).size).toBe(0);
   });
 });
 

@@ -102,6 +102,24 @@ describe("drawing", () => {
     expect(calls.filter((c) => c.startsWith("fillText(")).length).toBe(2);
   });
 
+  it("marks a token with conditions with their number at the upper left, apart from its number badge", () => {
+    const calls: string[] = [];
+    const ctx = new Proxy({ canvas: { width: 100, height: 100 } } as Record<string, unknown>, {
+      get: (target, key: string) => (key in target ? target[key] : (...args: unknown[]) => calls.push(`${key}(${args.map(String).join(",")})`)),
+      set: (target, key: string, value) => ((target[key] = value), true),
+    }) as unknown as CanvasRenderingContext2D;
+    const conditions = new Map([["a", ["Prone", "Restrained"]]]);
+    drawTokens(ctx, [{ token: token("a", { name: "Goblin 2" }), cx: 40, cy: 40 }, { token: token("b", { name: "Goblin 3" }), cx: 140, cy: 40 }], { x: 0, y: 0, w: 200, h: 100 }, 1, { size: 80, scale: 1, activeTokenId: null, font: "Fraunces", brass: "#c9973f", sprite: () => null, conditions });
+    const texts = calls.filter((c) => c.startsWith("fillText("));
+    // Goblin 2: its initials, its number at the lower right (x > 40), and "2" conditions at the upper left (x < 40).
+    const marks = texts.filter((c) => c.startsWith("fillText(2,")).map((c) => Number(c.split(",")[1]));
+    expect(marks.some((x) => x > 40) && marks.some((x) => x < 40)).toBe(true);
+    // Goblin 3 has none: only its initials and number.
+    expect(texts.filter((c) => Number(c.split(",")[1]) >= 100).map((c) => c.split(",")[0])).toEqual(["fillText(G3", "fillText(3"]);
+    // The marker is a diamond: a path of straight lines.
+    expect(calls.filter((c) => c.startsWith("lineTo(")).length).toBe(3);
+  });
+
   it("uses the first letters of the first two words", () => {
     expect(initials("Wren  Ashdown the Bold")).toBe("WA");
     expect(initials("goblin")).toBe("G");

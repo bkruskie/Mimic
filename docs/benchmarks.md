@@ -10,6 +10,7 @@ node tests/e2e/benchmark.mjs --host-only     # only the host-side timings, in No
 node tests/e2e/benchmark.mjs --cpu=6 --repeat=5 --scenes=hex-dark
 node tests/e2e/benchmark.mjs --trace         # also saves Chrome traces of the first zoom on each device
 node tests/e2e/benchmark.mjs --css=".token{box-shadow:none}"   # try what a style change would save
+node tests/e2e/benchmark.mjs --conditions  # a fight in which every third creature has conditions, so tokens carry markers
 ```
 
 It needs Chrome (`/usr/bin/google-chrome`, or `CHROME_PATH`). It prints a table against the targets and saves the raw numbers in `tests/e2e/screenshots/benchmark/results-*.json`. It is not part of `pnpm test:e2e`: it takes about five minutes and its numbers depend on the machine.

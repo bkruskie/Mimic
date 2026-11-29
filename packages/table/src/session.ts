@@ -1,7 +1,7 @@
 /**
  * Sessions and their log. While the DM runs a session, every change to the campaign that players would notice is
- * written to the log as one plain line: fights starting and ending, creatures falling, a creature's condition running
- * out, handouts shown, world pages revealed, the map changing, players joining and public rolls. Ending the session drafts a recap from the log,
+ * written to the log as one plain line: fights starting and ending, creatures falling, a visible creature's condition put on
+ * or running out, handouts shown, world pages revealed, the map changing, players joining and public rolls. Ending the session drafts a recap from the log,
  * which the DM edits and can share with the party as a handout.
  *
  * The log is DM-only. It records only what players could see, so a recap built from it never names a hidden
@@ -125,7 +125,7 @@ export function draftRecap(s: Session): string {
   // Creatures added once a fight is under way join its opening line, so a fight reads as one line, not five.
   let fight: { at: number; names: string[] } | null = null;
   for (const e of s.events) {
-    if (e.kind === "session" || e.kind === "scene" || e.kind === "roll" || (e.kind === "combat" && (/^Round \d+/.test(e.text) || CONDITION_ENDED.test(e.text)))) continue;
+    if (e.kind === "session" || e.kind === "scene" || e.kind === "roll" || (e.kind === "combat" && (/^Round \d+/.test(e.text) || CONDITION_LINE.test(e.text)))) continue;
     const began = e.kind === "combat" ? /^A fight began(?:: (.+))?\.$/.exec(e.text) : null;
     const joined = e.kind === "combat" ? /^(.+) joined the fight\.$/.exec(e.text) : null;
     if (began) {
@@ -147,9 +147,10 @@ export function draftRecap(s: Session): string {
   return parts.join("\n\n");
 }
 
-/** "Goblin is no longer prone.": a line in the log, but routine, so left out of a recap. */
+/** "Goblin is prone." and "Goblin is no longer prone.": lines in the log, but routine, so left out of a recap. */
+const conditionStarted = (name: string, condition: string) => `${name} is ${condition.toLowerCase()}.`;
 const conditionEnded = (name: string, condition: string) => `${name} is no longer ${condition.toLowerCase()}.`;
-const CONDITION_ENDED = new RegExp(` is no longer (?:${CONDITIONS.map((x) => x.toLowerCase()).join("|")})\\.$`);
+const CONDITION_LINE = new RegExp(` is (?:no longer )?(?:${CONDITIONS.map((x) => x.toLowerCase()).join("|")})\\.$`);
 
 /** Undoes list(): "A, B and C" back to its names. */
 const splitList = (text: string) => text.split(/, | and /);
@@ -201,6 +202,12 @@ export function describeChanges(before: HostCampaign, after: HostCampaign, now: 
       if (!o) add("combat", `${x.name} joined the fight.`);
       else if (o.hidden) add("combat", `${x.name} appeared.`);
       if (x.hp && x.hp.current <= 0 && (!o || !o.hp || o.hp.current > 0 || o.hidden)) add("defeat", `${x.name} fell.`);
+      // A condition put on a creature players can see. Changing how long one lasts isn't logged.
+      if (o && !o.hidden) {
+        for (const cond of x.conditions ?? []) {
+          if (!(o.conditions ?? []).some((y) => y.name === cond.name)) add("combat", conditionStarted(x.name, cond.name));
+        }
+      }
       // A condition that ran out as the creature's turn ended. One the DM removes by hand isn't logged.
       if (o && !o.hidden && o.id === was.turnId && is.turnId !== was.turnId) {
         for (const cond of o.conditions ?? []) {

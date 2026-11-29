@@ -867,8 +867,25 @@ try {
   await samGoblin2.getByRole("group", { name: "Add a condition to Goblin Warrior 2" }).getByRole("button", { name: "Restrained" }).click();
   const aliceGoblin2 = aliceOrder.getByRole("listitem").filter({ hasText: "Goblin Warrior 2" });
   await eventually(async () => /Restrained/.test(await aliceGoblin2.innerText()), "Sam marks Goblin Warrior 2 restrained, and Alice sees it");
+  // Its token carries a marker on every map, and its button names the condition.
+  await eventually(async () => (await aliceMap.getByRole("button", { name: /^Goblin Warrior 2, restrained/ }).count()) === 1, "Alice's map marks the goblin's token, and its button says it is restrained");
+  await eventually(async () => (await samMap.getByRole("button", { name: /^Goblin Warrior 2, restrained/ }).count()) === 1, "so does Sam's");
+  await eventually(async () => (await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /^Goblin Warrior 2, restrained/ }).count()) === 1, "and the DM's");
+  await shot(alice.page, "alice-condition-marker");
   await samGoblin2.getByRole("button", { name: "Remove restrained from Goblin Warrior 2" }).click();
   await eventually(async () => !/Restrained/.test(await aliceGoblin2.innerText()), "Sam removes it, and it leaves Alice's turn order");
+  await eventually(async () => (await aliceMap.getByRole("button", { name: /^Goblin Warrior 2(, acting now)?$/ }).count()) === 1, "and the marker leaves the goblin's token on Alice's map");
+  // A player character's conditions show the same way: Sam knocks Wren prone from her party card.
+  await sam.page.locator(".member", { hasText: "Wren Ashdown" }).getByText("Conditions").click();
+  const samWrenConditions = sam.page.getByRole("group", { name: "Wren Ashdown's conditions" });
+  await samWrenConditions.getByRole("button", { name: "Prone" }).click();
+  const aliceWren = aliceOrder.getByRole("listitem").filter({ hasText: "Wren Ashdown" });
+  await eventually(async () => (await aliceMap.getByRole("button", { name: /^Wren Ashdown, prone/ }).count()) === 1, "Sam knocks Wren prone: her token on Alice's map says so");
+  await eventually(async () => /Prone/.test(await aliceWren.innerText()), "and Alice's turn order");
+  await eventually(async () => /Player[^\n]*, prone/.test(await dm.page.getByRole("list", { name: "Initiative order" }).getByRole("listitem").filter({ hasText: "Wren Ashdown" }).innerText()), "and the DM's");
+  await eventually(async () => (await samWrenConditions.getByRole("button", { name: "Prone" }).getAttribute("aria-pressed")) === "true", "Sam's card for Wren shows her prone");
+  await samWrenConditions.getByRole("button", { name: "Prone" }).click();
+  await eventually(async () => (await aliceMap.getByRole("button", { name: /^Wren Ashdown, prone/ }).count()) === 0 && !/Prone/.test(await aliceWren.innerText()), "standing up clears the marker and the turn order");
   await openSheet(alice.page);
   // A handout, shown by Sam.
   await sam.page.getByRole("button", { name: "Show The ferryman's letter" }).click();
@@ -1080,6 +1097,8 @@ try {
     /Wren Ashdown rolled Athletics/.test(logText) && /rolled Ogre club/.test(logText) && /The party received “The ferryman's letter”/.test(logText) && /Bob joined as Bram Hollis/.test(logText) && /A fight began/.test(logText) && /The party swore to find the bell/.test(logText),
     "the log holds the rolls, the handout, Bob joining, the fights and the DM's own note",
   );
+  check(/Ogre is prone\./.test(logText) && /Ogre is no longer prone\./.test(logText) && /Goblin Warrior 2 is restrained\./.test(logText), "and conditions put on creatures the party saw, and running out");
+  check(!/no longer restrained/.test(logText), "but not one the co-DM took off by hand");
   check(!/Ambush|Goblin Boss|Villain/.test(logText), "and nothing the party never saw: no secret roll, hidden creature or hidden handout");
   await shot(dm.page, "dm-session-log");
   await sessionBox.getByRole("button", { name: "End session" }).click();

@@ -21,7 +21,7 @@ export interface Combatant {
   /** The SRD monster it was added from, for its stat block. DM-only, like its AC. */
   monsterId?: string | null;
   ac?: number | null;
-  /** Creatures only: their conditions. Player characters' conditions live on their sheets. */
+  /** Creatures only: their conditions. Player characters' conditions live on their sheets (characterConditions). */
   conditions?: CreatureCondition[];
 }
 
@@ -53,8 +53,11 @@ export interface PublicCombat {
   round: number;
   /** null while a hidden creature is acting, so players can't tell it exists. */
   turnId: string | null;
-  /** `conditions` only for creatures that have some: names, never durations, which stay with the DM. */
-  order: { id: string; name: string; initiative: number | null; memberId: string | null; conditions?: string[] }[];
+  /**
+   * `conditions` only for creatures that have some: names, never durations, which stay with the DM. Such a creature's
+   * `tokenId` comes with them, so the map can mark its token, but only to a viewer who already receives that token.
+   */
+  order: { id: string; name: string; initiative: number | null; memberId: string | null; conditions?: string[]; tokenId?: string }[];
 }
 
 /** Highest initiative first; ties keep the order they were added; unrolled combatants wait at the end. */
@@ -193,15 +196,52 @@ export function setMemberInitiative(campaign: HostCampaign, memberId: string, in
   return updateCombatant(campaign, own.id, { initiative });
 }
 
-export function publicCombat(campaign: HostCampaign): PublicCombat | null {
+/**
+ * The turn order players and the display see. `tokens` are the ids of the map tokens this viewer receives: a creature
+ * with conditions names its token only when it is one of them, so no one learns of a token they can't see.
+ */
+export function publicCombat(campaign: HostCampaign, tokens: ReadonlySet<string> = new Set()): PublicCombat | null {
   const combat = campaign.combat;
   if (!combat) return null;
   const visible = initiativeOrder(combat.combatants).filter((c) => !c.hidden);
   return {
     round: combat.round,
     turnId: visible.some((c) => c.id === combat.turnId) ? combat.turnId : null,
-    order: visible.map((c) => ({ id: c.id, name: c.name, initiative: c.initiative, memberId: c.memberId, ...(!c.memberId && c.conditions?.length ? { conditions: c.conditions.map((x) => x.name) } : {}) })),
+    order: visible.map((c) => ({
+      id: c.id,
+      name: c.name,
+      initiative: c.initiative,
+      memberId: c.memberId,
+      ...(!c.memberId && c.conditions?.length ? { conditions: c.conditions.map((x) => x.name), ...(c.tokenId && tokens.has(c.tokenId) ? { tokenId: c.tokenId } : {}) } : {}),
+    })),
   };
+}
+
+/** A character's conditions as the table names them: its conditions, then its exhaustion level ("Exhaustion 2"). */
+export function characterConditions(state: { conditions: readonly string[]; exhaustion: number }): string[] {
+  return state.exhaustion > 0 ? [...state.conditions, `Exhaustion ${state.exhaustion}`] : [...state.conditions];
+}
+
+/**
+ * The conditions to mark on map tokens, by token id, for tokens that have some. A creature's come from its line in the
+ * fight: the DM's whole fight, or the turn order players and the display already get. A party member's own token
+ * shows their character's, from what the view already has of it: the character, or the party's summary of it.
+ */
+export function tokenConditions(
+  tokens: readonly { id: string; memberId: string | null }[],
+  fight: readonly { tokenId?: string | null; memberId: string | null; conditions?: readonly (string | CreatureCondition)[] }[] | null | undefined,
+  characterOf: (memberId: string) => readonly string[] | null | undefined,
+): Map<string, string[]> {
+  const creatures = new Map<string, string[]>();
+  for (const c of fight ?? []) {
+    if (!c.memberId && c.tokenId && c.conditions?.length) creatures.set(c.tokenId, c.conditions.map((x) => (typeof x === "string" ? x : x.name)));
+  }
+  const out = new Map<string, string[]>();
+  for (const t of tokens) {
+    const names = t.memberId ? characterOf(t.memberId) : creatures.get(t.id);
+    if (names?.length) out.set(t.id, [...names]);
+  }
+  return out;
 }
 
 /** A creature's conditions as the table reads them: "Prone, restrained". */
@@ -219,6 +259,17 @@ export function actingTokenId(campaign: HostCampaign): string | null {
   if (!map) return null;
   if (acting.memberId) return map.tokens.find((t) => t.memberId === acting.memberId)?.id ?? null;
   return acting.tokenId && map.tokens.some((t) => t.id === acting.tokenId) ? acting.tokenId : null;
+}
+
+/** The DM's view (and a co-DM's) of a party member's conditions: from their character as last shared. */
+export function memberConditions(campaign: Pick<HostCampaign, "members">, memberId: string): string[] | null {
+  const character = campaign.members[memberId]?.character;
+  return character ? characterConditions(character.state) : null;
+}
+
+/** Condition markers for the DM's maps (and a co-DM's): every creature's, hidden ones too, and the party's. */
+export function campaignTokenConditions(campaign: Pick<HostCampaign, "members" | "combat">, tokens: readonly { id: string; memberId: string | null }[]): Map<string, string[]> {
+  return tokenConditions(tokens, campaign.combat?.combatants, (id) => memberConditions(campaign, id));
 }
 
 /**

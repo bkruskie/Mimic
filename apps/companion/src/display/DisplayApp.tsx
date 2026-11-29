@@ -6,9 +6,9 @@
  * or the party and rolls without a map (for a wall TV next to a table with a projected map). With no map in play,
  * every layout shows the party.
  */
-import { conditionList, displayChannelName, type DisplayView } from "@mimicbox/table";
+import { characterConditions, conditionList, displayChannelName, tokenConditions, type DisplayView } from "@mimicbox/table";
 import { MapView } from "../components/MapView";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../lib/markdown";
 
 export type DisplayLayout = "map" | "map-side" | "party";
@@ -125,6 +125,12 @@ export function DisplayApp() {
     </div>
   );
 
+  // Condition markers, from what the display already has: the turn order's creatures and the party's summaries.
+  const conditions = useMemo(() => {
+    const party = new Map(view?.members.map((m) => [m.userId, m.character ? characterConditions(m.character) : null]));
+    return tokenConditions(view?.map?.tokens ?? [], view?.combat?.order, (id) => party.get(id));
+  }, [view?.map?.tokens, view?.combat, view?.members]);
+
   if (!view) {
     return (
       <main className="display idle">
@@ -146,15 +152,20 @@ export function DisplayApp() {
     <section aria-label="Initiative" className="display-combat">
       <h2>Round {view.combat.round}</h2>
       <ol className="initiative">
-        {view.combat.order.map((c) => (
+        {view.combat.order.map((c) => {
+          // A player character's conditions come from the party's summary of it, as on its party card.
+          const pc = c.memberId ? view.members.find((m) => m.userId === c.memberId)?.character : null;
+          const names = pc ? characterConditions(pc) : (c.conditions ?? []);
+          return (
           <li key={c.id} aria-current={c.id === view.combat!.turnId ? "true" : undefined}>
             <span className="init">{c.initiative ?? "–"}</span>
             <span className="grow">
               {c.name}
-              {c.conditions?.length ? <span className="small turn-conditions">{conditionList(c.conditions)}</span> : null}
+              {names.length ? <span className="small turn-conditions">{conditionList(names)}</span> : null}
             </span>
           </li>
-        ))}
+          );
+        })}
       </ol>
     </section>
   );
@@ -190,6 +201,7 @@ export function DisplayApp() {
           pins={view.map.pins ?? []}
           seen={view.map.seen ?? undefined}
           activeTokenId={view.map.activeTokenId ?? null}
+          conditions={conditions}
           tiles={view.map.tiles.flatMap((t) => {
             const url = tiles.get(`${view.map!.id}:${t.tx}:${t.ty}:${t.version}`);
             return url ? [{ tx: t.tx, ty: t.ty, url }] : [];

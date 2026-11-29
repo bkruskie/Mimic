@@ -10,6 +10,7 @@
  *     --scenes=square-lit,square-dark,hex-dark
  *     --trace                        # save a Chrome trace of the first zoom on each device, to see where time goes
  *     --css="..."                    # add CSS to both pages while measuring, to try what a change would save
+ *     --conditions                   # a fight in which every third creature has conditions, so tokens carry markers
  *
  * Three scenes, each a 4000 by 4000 pixel map in 64 tiles with 360 to 430 wall cells, 25 to 30 doors and 200
  * tokens (195 creatures, some carrying torches, and 5 party tokens): squares in daylight (players see every token not hidden),
@@ -38,6 +39,8 @@ const SCENES = String(args.scenes ?? "square-lit,square-dark,hex-dark").split(",
 const TRACE = args.trace === true;
 /** Extra CSS for both pages while measuring, to find what costs the time (for example --css=".token{box-shadow:none}"). */
 const CSS = typeof args.css === "string" ? args.css : null;
+/** A fight in which every third creature has one or two conditions, linked to its token, so the maps draw markers. */
+const CONDITIONS = args.conditions === true;
 
 const DIST = resolve("apps/companion/dist");
 const OUT = resolve("tests/e2e/screenshots/benchmark");
@@ -206,12 +209,18 @@ async function browserBench() {
       tiles[`${tx}:${ty}`] = `data:image/jpeg;base64,${jpeg.toString("base64")}`;
     }
   }
+  // Creature token ids are the same on every scene's map, so one fight marks tokens on each.
+  function benchFight(map) {
+    const creatures = map.tokens.filter((t) => !t.memberId && Number(t.id.split("-")[1]) % 3 === 0);
+    const combatants = creatures.map((t, i) => ({ id: `fighter-${t.id}`, name: t.name, initiative: 10, memberId: null, hidden: t.hidden, hp: null, tokenId: t.id, conditions: i % 2 ? [{ name: "Prone", endsRound: null }] : [{ name: "Prone", endsRound: null }, { name: "Restrained", endsRound: 5 }] }));
+    return { round: 1, turnId: null, combatants };
+  }
   const campaignFile = join(OUT, "bench.mimicbox-campaign");
   const file = {
     format: "mimicbox-campaign",
     formatVersion: 1,
     exportedAt: new Date().toISOString(),
-    campaign: { id: "bench", name: "Benchmark keep", members: {}, rolls: [], handouts: [], maps, activeMapId: maps[0].id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    campaign: { id: "bench", name: "Benchmark keep", members: {}, rolls: [], handouts: [], maps, activeMapId: maps[0].id, ...(CONDITIONS ? { combat: benchFight(maps[0]) } : {}), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
     tiles: Object.fromEntries(maps.map((m) => [m.id, tiles])),
   };
   writeFileSync(campaignFile, JSON.stringify({ ...file, checksum: table.campaignChecksum(file) }));
@@ -475,12 +484,12 @@ async function browserBench() {
         laptop.zoom.push(...(await zoom(dm.page, dView, 24)));
         if (TRACE && r === 0) await browser.stopTracing();
         await zoomTo(dm.page, dView, 6);
-        const goblin = dmMap.getByRole("button", { name: "Goblin 120", exact: true });
+        const goblin = dmMap.getByRole("button", { name: /^Goblin 120(,|$)/ });
         const cellPx = (await goblin.boundingBox()).width / 0.84;
         const { intervals, x0, y0 } = await dragToken(dm.page, goblin, cellPx, 2500);
         laptop.drag.push(frameStats(intervals));
         await dm.page.mouse.move(x0 + cellPx * (r % 2 ? -1 : 1), y0);
-        await watch(dm.page, `${dRoot} .token[aria-label="Goblin 120"]`, "style");
+        await watch(dm.page, `${dRoot} .token[aria-label^="Goblin 120"]`, "style");
         await markUp(dm.page);
         await dm.page.mouse.up();
         const up = await dm.page.evaluate(() => window.__upAt);

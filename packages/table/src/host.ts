@@ -266,19 +266,22 @@ function party(campaign: HostCampaign, connected: ReadonlySet<string>, content: 
 
 /** Players see the party's summaries and public rolls only: never DM-only rolls or other players' full sheets. */
 export function playerView(campaign: HostCampaign, connected: ReadonlySet<string>, content: Content, viewer: string | null = null): HostMessage[] {
-  const map = activeMap(campaign);
+  const m = activeMap(campaign);
+  const map = m ? publicMap(m, viewer, actingTokenId(campaign)) : null;
   return [
     msg({ t: "party", members: party(campaign, connected, content) }),
     msg({ t: "rolls", rolls: campaign.rolls.filter((r) => r.visibility === "public").slice(-30) }),
     msg({ t: "handouts", handouts: revealedHandouts(campaign) }),
-    msg({ t: "combat", combat: publicCombat(campaign) }),
-    msg({ t: "map", map: map ? publicMap(map, viewer, actingTokenId(campaign)) : null }),
+    msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
+    msg({ t: "map", map }),
     msg({ t: "world", entries: publicWorld(campaign) }),
   ];
 }
 
 /** A table display sees the same as a player, and nothing it could act on. */
 export function displayView(campaign: HostCampaign, connected: ReadonlySet<string>, content: Content): DisplayView {
+  const m = activeMap(campaign);
+  const map = m ? publicMap(m, null, actingTokenId(campaign)) : null;
   return {
     t: "display",
     v: PROTOCOL_VERSION,
@@ -290,13 +293,13 @@ export function displayView(campaign: HostCampaign, connected: ReadonlySet<strin
       const a = shownArt(campaign);
       return a ? { imageId: a.imageId, caption: a.caption } : null;
     })(),
-    combat: publicCombat(campaign),
-    map: (() => {
-      const m = activeMap(campaign);
-      return m ? publicMap(m, null, actingTokenId(campaign)) : null;
-    })(),
+    combat: publicCombat(campaign, tokenIds(map)),
+    map,
   };
 }
+
+/** The tokens a viewer receives, so the turn order names only those (publicCombat). */
+const tokenIds = (map: { tokens: readonly { id: string }[] } | null): Set<string> => new Set(map?.tokens.map((t) => t.id));
 
 function touch(c: HostCampaign): HostCampaign {
   return { ...c, updatedAt: now() };

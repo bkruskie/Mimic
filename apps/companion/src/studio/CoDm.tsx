@@ -7,6 +7,8 @@ import { newId } from "@mimicbox/ruleset-dnd5e";
 import {
   PROTOCOL_VERSION,
   actingTokenId,
+  campaignTokenConditions,
+  memberConditions,
   columns,
   decodeInvite,
   decodeLanCode,
@@ -361,6 +363,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
         canPlace={Boolean(map)}
         // The DM's own creatures this campaign already keeps; adding one from the library is the DM's.
         creatures={game.creatures ?? []}
+        partyConditions={(id) => memberConditions(game, id)}
         onStart={() => send({ c: "start-combat" })}
         onEnd={() => send({ c: "end-combat" })}
         onNext={() => send({ c: "next-turn" })}
@@ -462,6 +465,8 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
   const revealed = useMemo(() => new Set(map.revealed), [map.revealed]);
   const walls = useMemo(() => new Set(map.walls ?? []), [map.walls]);
   const seen = useMemo(() => (map.dark ? new Set(partyVision(map)) : undefined), [map]);
+  // Condition markers: every creature's in the fight, hidden ones too, and the party's.
+  const conditions = useMemo(() => campaignTokenConditions(game, map.tokens), [game.combat, game.members, map.tokens]); // eslint-disable-line react-hooks/exhaustive-deps
   const mapTiles = useMemo(
     () =>
       [...tiles]
@@ -519,6 +524,7 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         seen={seen}
         lights={map.dark ? map.lights ?? [] : undefined}
         activeTokenId={actingTokenId(game)}
+        conditions={conditions}
         onMove={(t, x, y) => send({ c: "move", mapId: map.id, tokenId: t.id, x, y })}
         onPaint={(cells, paintTool) => (paintTool === "reveal" || paintTool === "hide") && send({ c: "reveal", mapId: map.id, cells, revealed: paintTool === "reveal" })}
         onDoor={(x, y) => send({ c: "door", mapId: map.id, x, y })}
