@@ -9,8 +9,13 @@ import {
   actingTokenId,
   columns,
   decodeInvite,
+  decodeLanCode,
   gridKind,
   InviteError,
+  joinLanCoDm,
+  LAN_HOST,
+  LanCodeError,
+  lanLink,
   openLink,
   parseCoDmHostMessage,
   partyVision,
@@ -18,6 +23,8 @@ import {
   type CoDmView,
   type HostCampaign,
   type Invite,
+  type LanCoDmOffer,
+  type LanPeer,
   type MapScene,
   type TableLink,
 } from "@mimicbox/table";
@@ -26,14 +33,32 @@ import { MapView, type MapTool } from "../components/MapView";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { BackIcon } from "../lib/icons";
 import { PictureSource } from "./pictures";
+import { QrCode, QrScanner } from "../components/qr";
 import { CombatPanel, DmDice, MemberCard, ReadyToReveal, RollLog } from "./StudioApp";
 
 const NAME_SETTING = "mimicbox:co-dm-name";
 
-export type CoDmStatus = "connecting" | "waiting" | "connected" | "denied" | "error";
+export type CoDmStatus = "connecting" | "waiting" | "connected" | "denied" | "error" | "lost";
 
-/** The co-DM's link to the DM's host. Only the DM's device named in the invite is listened to. */
-export function useCoDm(invite: Invite, name: string) {
+/** A co-DM code read from the DM's screen, to join on the DM's network without internet (ADR 0006). */
+export interface CoDmLanStart {
+  code: string;
+  offer: LanCoDmOffer;
+}
+
+// The local connection of the co-DM's page, held outside React so a re-render never drops it. The studio closes
+// it when the co-DM leaves the page (endLanCoDm).
+let heldLan: LanPeer | null = null;
+export function endLanCoDm() {
+  heldLan?.close();
+  heldLan = null;
+}
+
+/**
+ * The co-DM's link to the DM's host. Only the DM's device named in the invite is listened to. With `lan`, the link
+ * is the local-network connection already made by scanning codes, and a dropped connection ends the page's game.
+ */
+export function useCoDm(invite: Invite, name: string, lan?: TableLink) {
   const [status, setStatus] = useState<CoDmStatus>("connecting");
   const [problem, setProblem] = useState<string | null>(null);
   const [view, setView] = useState<CoDmView | null>(null);
@@ -56,7 +81,7 @@ export function useCoDm(invite: Invite, name: string) {
     void (async () => {
       let l: TableLink;
       try {
-        l = await openLink({ room: invite.room, key: invite.key, relays: invite.relays });
+        l = lan ?? (await openLink({ room: invite.room, key: invite.key, relays: invite.relays }));
       } catch {
         if (!cancelled) {
           setStatus("error");
@@ -71,6 +96,17 @@ export function useCoDm(invite: Invite, name: string) {
       l.onLeave((id) => {
         if (cancelled || id !== invite.host) return;
         welcomed.current = false;
+        if (lan) {
+          // A local connection doesn't come back by itself (ADR 0006): drop what it sent, and say what to do.
+          cancelled = true;
+          outbox.current = [];
+          setView(null);
+          setImages({});
+          setTiles(new Map());
+          setStatus((s) => (s === "denied" ? s : "lost"));
+          setProblem("The connection to the DM's computer dropped. Ask the DM for a new code under Co-DM, Add a co-DM without internet, and scan it again.");
+          return;
+        }
         setStatus((s) => (s === "denied" ? s : "waiting"));
       });
       l.onMessage((raw, from) => {
@@ -106,9 +142,10 @@ export function useCoDm(invite: Invite, name: string) {
       window.clearInterval(retry);
       const l = link.current;
       link.current = null;
-      void l?.leave();
+      // A local connection belongs to the page, not this effect: it closes when the co-DM leaves (endLanCoDm).
+      if (l !== lan) void l?.leave();
     };
-  }, [invite, name]);
+  }, [invite, name, lan]);
 
   const send = useCallback(
     (command: CoDmCommand) => {
@@ -121,18 +158,26 @@ export function useCoDm(invite: Invite, name: string) {
   return { status, problem, view, images, tiles, send };
 }
 
-/** studio.html#/co-dm/<code>: the co-DM names themselves, then helps run the game. */
-export function CoDmScreen({ code }: { code: string }) {
-  const invite = useMemo(() => {
+/**
+ * studio.html#/co-dm/<code>: the co-DM names themselves, then helps run the game. With `lan` (a code read from the
+ * DM's screen, studio.html#/co-dm-lan), the co-DM then shows the DM a reply code and connects on the local network.
+ */
+export function CoDmScreen({ code = "", lan }: { code?: string; lan?: CoDmLanStart }) {
+  const invite = useMemo<Invite | string>(() => {
+    // On the local network the DM's host is the other end of the connection the codes make.
+    if (lan) return { room: "lan", key: lan.offer.key, host: LAN_HOST, campaign: lan.offer.campaign, role: "co-dm" };
     try {
       const i = decodeInvite(code);
       return i.role === "co-dm" ? i : "player";
     } catch (e) {
       return e instanceof InviteError ? e.message : "That co-DM link can't be read. Ask the DM to send it again.";
     }
-  }, [code]);
+  }, [code, lan]);
   const [name, setName] = useState(() => localStorage.getItem(NAME_SETTING) ?? "");
   const [joined, setJoined] = useState(false);
+  const [local, setLocal] = useState<{ reply: string; link: TableLink; peer: LanPeer } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
   if (typeof invite === "string") {
     return (
       <main className="screen empty">
@@ -150,14 +195,30 @@ export function CoDmScreen({ code }: { code: string }) {
         <h1>Help run {invite.campaign}</h1>
         <p className="muted" style={{ maxWidth: "62ch" }}>
           The DM invited you as co-DM. You'll see what they see, secrets included, and run the fight, the map, handouts and secret rolls with them. The campaign stays on the DM's computer, and their studio needs to be open.
+          {lan && " You'll connect over this Wi-Fi, with no internet: next you show the DM a reply code."}
         </p>
         <form
           className="row"
           style={{ marginTop: 12 }}
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!name.trim()) return;
+            if (!name.trim() || working) return;
             localStorage.setItem(NAME_SETTING, name.trim());
+            if (lan) {
+              setProblem(null);
+              setWorking(true);
+              try {
+                const { reply, peer } = await joinLanCoDm(lan.code);
+                endLanCoDm();
+                heldLan = peer;
+                setLocal({ reply, peer, link: lanLink(peer, "co-dm") });
+              } catch (err) {
+                setProblem(err instanceof LanCodeError ? err.message : "This browser couldn't make a reply. Check Wi-Fi is on, then scan the DM's code again.");
+                setWorking(false);
+                return;
+              }
+              setWorking(false);
+            }
             setJoined(true);
           }}
         >
@@ -165,25 +226,120 @@ export function CoDmScreen({ code }: { code: string }) {
             <span>Your name</span>
             <input className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Sam" />
           </label>
-          <button className="btn btn-primary" style={{ alignSelf: "end" }} disabled={!name.trim()}>
-            Join as co-DM
+          <button className="btn btn-primary" style={{ alignSelf: "end" }} disabled={!name.trim() || working}>
+            {working ? "Making your reply…" : "Join as co-DM"}
           </button>
         </form>
+        {problem && <p className="notice">{problem}</p>}
       </main>
     );
   }
+  if (local) return <LocalCoDm invite={invite} name={name.trim()} reply={local.reply} link={local.link} peer={local.peer} />;
   return <CoDmTable invite={invite} name={name.trim()} />;
 }
 
-function CoDmTable({ invite, name }: { invite: Invite; name: string }) {
-  const { status, problem, view, images, tiles, send } = useCoDm(invite, name);
+/** On the DM's network: the co-DM's reply code, shown until the DM scans it and the connection opens. */
+function LocalCoDm({ invite, name, reply, link, peer }: { invite: Invite; name: string; reply: string; link: TableLink; peer: LanPeer }) {
+  const [open, setOpen] = useState(() => peer.isOpen());
+  const [copied, setCopied] = useState(false);
+  useEffect(() => peer.onOpen(() => setOpen(true)), [peer]);
+  if (open) return <CoDmTable invite={invite} name={name} lan={link} />;
+  return (
+    <main className="screen">
+      <h1>Show the DM your reply</h1>
+      <p className="muted" style={{ maxWidth: "62ch" }}>
+        Hold your screen up to the DM's camera, or send them this code. You connect to {invite.campaign} as soon as they scan it, under Co-DM in their studio.
+      </p>
+      <QrCode text={reply} label="QR code of your reply" level="L" />
+      <div className="row" style={{ marginTop: 12, maxWidth: 560 }}>
+        <input className="input" readOnly value={reply} aria-label="Your reply" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+        <button
+          className="btn"
+          onClick={() =>
+            navigator.clipboard?.writeText(reply).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+          }
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p className="muted small" role="status">
+        Waiting for the DM to scan your reply… If nothing happens within a minute, check you're both on the same Wi-Fi and scan a new code.
+      </p>
+      <a className="btn btn-quiet" href="#/">
+        Cancel
+      </a>
+    </main>
+  );
+}
+
+/**
+ * On the studio's campaign list: read a co-DM code from the DM's screen, to help run their game on this Wi-Fi with
+ * no internet. A player's code is refused here, as a co-DM code is on a player's join screen.
+ */
+export function CoDmNetworkJoin({ onRead }: { onRead: (start: CoDmLanStart) => void }) {
+  const [text, setText] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const read = async (value: string) => {
+    setError(null);
+    try {
+      const offer = await decodeLanCode(value, "codm-offer");
+      setScanning(false);
+      onRead({ code: value, offer });
+    } catch (e) {
+      setError(e instanceof LanCodeError ? e.message : "That code can't be read.");
+    }
+  };
+  return (
+    <section className="section panel" aria-label="Help run a game on the DM's network">
+      <h2>Help run a game on the DM's network</h2>
+      <p className="muted small" style={{ marginTop: 4 }}>
+        For a co-DM with no internet. Be on the same Wi-Fi as the DM's computer. In their studio, under Players, they choose Add a co-DM without internet and show you a code.
+      </p>
+      {scanning ? (
+        <QrScanner
+          accept={(value) => {
+            if (!value.includes("MB-LAN1.")) return false;
+            void read(value);
+            return true;
+          }}
+          onClose={() => setScanning(false)}
+        />
+      ) : (
+        <button className="btn" onClick={() => setScanning(true)}>
+          Scan the DM's code
+        </button>
+      )}
+      <form
+        className="row"
+        style={{ marginTop: 12 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void read(text);
+        }}
+      >
+        <input className="input" style={{ flex: 1, minWidth: 0 }} value={text} onChange={(e) => setText(e.target.value)} aria-label="Co-DM code from the DM" placeholder="Or paste the DM's code" />
+        <button className="btn" disabled={!text.trim()}>
+          Read the code
+        </button>
+      </form>
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: TableLink }) {
+  const { status, problem, view, images, tiles, send } = useCoDm(invite, name, lan);
   const wide = useWideTable();
   const [panel, setPanel] = usePanelLayout("mimicbox:co-dm-layout", ["play"] as const, { open: true, width: 440, tab: "play" });
 
-  if (status === "denied" || status === "error") {
+  if (status === "denied" || status === "error" || status === "lost") {
     return (
       <main className="screen empty">
-        <h1>{status === "denied" ? `You're no longer co-DM of ${invite.campaign}` : "Couldn't connect"}</h1>
+        <h1>{status === "denied" ? `You're no longer co-DM of ${invite.campaign}` : status === "lost" ? "Lost the connection to the DM" : "Couldn't connect"}</h1>
         <p className="muted">{problem}</p>
         <a className="btn" href="#/">
           See your campaigns

@@ -17,11 +17,16 @@ import {
   setDmName,
   startCombat,
   addCombatant,
+  coDmCodeCurrent,
+  decodeLanCode,
+  encodeLanCode,
+  LAN_CO_DM_PREFIX,
   type HostCampaign,
 } from "./index.js";
 import { srdContent as content } from "@mimicbox/ruleset-dnd5e";
 
 const v = PROTOCOL_VERSION;
+const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=fingerprint:sha-256 AB:CD\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
 let n = 0;
 const newId = () => `id${++n}`;
 const ctx = (connected: string[] = ["alice"]) => ({ content, newId, connected: new Set(connected) });
@@ -197,5 +202,57 @@ describe("ending co-DM access", () => {
     // A new invite has a new key: the old one still gets nothing.
     c = inviteCoDm(c, "room-2", "key-2");
     expect(handleCoDmMessage(c, "sam", { t: "codm-hello", v, invite: "codm-key", name: "Sam" }, ctx()).campaign.coDms).toEqual({});
+  });
+});
+
+describe("a co-DM on the DM's network (ADR 0006, ADR 0009)", () => {
+  /** What a co-DM's device reads from the DM's local co-DM code, as the DM's studio makes it. */
+  const coDmCode = (c: HostCampaign) => encodeLanCode({ k: "codm-offer", sdp: SDP, campaign: c.name, key: c.coDmInvite!.key });
+  const playerCode = (c: HostCampaign) => encodeLanCode({ k: "offer", sdp: SDP, campaign: c.name, key: c.key });
+  const lanId = `${LAN_CO_DM_PREFIX}abc`;
+  const hello = (c: HostCampaign, key: string, from = lanId) => handleCoDmMessage(c, from, { t: "codm-hello", v, invite: key, name: "Sam" }, ctx());
+
+  it("becomes co-DM with the current co-DM key from the code, and gets the same view and commands", async () => {
+    const c0 = game();
+    const offer = await decodeLanCode(await coDmCode(c0), "codm-offer");
+    expect(coDmCodeCurrent(offer.key, c0.coDmInvite?.key)).toBe(true);
+    const r = hello(c0, offer.key);
+    expect(r.replies[0]!.msg).toMatchObject({ t: "codm-welcome", campaign: "The Sunken Bell" });
+    expect(coDmView(r.campaign, lanId, new Set(["alice"]))!.game.combat!.combatants.some((x) => x.hidden)).toBe(true);
+    const turned = cmd(r.campaign, { c: "next-turn" }, newId(), lanId);
+    expect(turned.changed).toBe(true);
+    // Play only: a prep command from the local path is ignored like any other.
+    expect(cmd(r.campaign, { c: "delete-map", mapId: "docks" }, newId(), lanId).changed).toBe(false);
+  });
+
+  it("can't be reached with a player's local code, and a co-DM code never seats a player", async () => {
+    const c0 = game();
+    const player = await decodeLanCode(await playerCode(c0), "offer");
+    const asCoDm = hello(c0, player.key);
+    expect(asCoDm.replies[0]!.msg.t).toBe("denied");
+    expect(asCoDm.campaign.coDms?.[lanId]).toBeUndefined();
+    // The co-DM key said as a player's hello is refused, so it never makes a party member.
+    const coDm = await decodeLanCode(await coDmCode(c0), "codm-offer");
+    const asPlayer = handlePlayerMessage(c0, "lan-eve", { t: "hello", v, invite: coDm.key, playerName: "Eve" }, content, newId);
+    expect(asPlayer.replies[0]!.msg.t).toBe("denied");
+    expect(asPlayer.campaign.members["lan-eve"]).toBeUndefined();
+    // A co-DM's messages on the players' path are not player messages either.
+    const forged = handlePlayerMessage(c0, "lan-eve", { t: "codm-hello", v, invite: coDm.key, name: "Eve" }, content, newId);
+    expect(forged.campaign.coDms?.["lan-eve"]).toBeUndefined();
+  });
+
+  it("stops working once co-DM access is ended or the invite replaced", async () => {
+    const c0 = game();
+    const offer = await decodeLanCode(await coDmCode(c0), "codm-offer");
+    const joined = hello(c0, offer.key).campaign;
+    for (const after of [revokeCoDm(joined), inviteCoDm(joined, "room-2", "key-2")]) {
+      // The DM's studio refuses the reply to an old code, and the old key is denied if it gets through.
+      expect(coDmCodeCurrent(offer.key, after.coDmInvite?.key)).toBe(false);
+      expect(hello(after, offer.key).replies[0]!.msg.t).toBe("denied");
+      expect(hello(after, offer.key).campaign.coDms?.[lanId]).toBeUndefined();
+      // The co-DM who joined with it gets nothing and changes nothing.
+      expect(coDmView(after, lanId, new Set())).toBeNull();
+      expect(cmd(after, { c: "next-turn" }, newId(), lanId)).toEqual({ campaign: after, replies: [], changed: false });
+    }
   });
 });

@@ -23,6 +23,8 @@ import {
   tilePlan,
   LanCodeError,
   startLanHost,
+  startLanCoDmHost,
+  LAN_CO_DM_PREFIX,
   type Effect,
   type LanPeer,
   type TableLink,
@@ -77,6 +79,17 @@ export function useHost(initial: StudioCampaign) {
 
   // Players on the DM's network without internet (ADR 0006), by their local device id.
   const lanPeers = useRef(new Map<string, LanPeer>());
+  // Co-DMs on the DM's network without internet, by the identity this host gave each connection. Kept apart from
+  // players: their messages only ever reach the co-DM rules, and players' only the player rules.
+  const coDmLan = useRef(new Map<string, LanPeer>());
+  /** Everyone connected on either co-DM path, whether or not they have said hello. */
+  const coDmPresent = () => [...coDmConnected.current, ...coDmLan.current.keys()];
+  /** Sends to one co-DM, over whichever path they came in on. */
+  const coDmSend = useCallback((msg: unknown, id: string) => {
+    const lan = coDmLan.current.get(id);
+    if (lan) lan.send(msg);
+    else coDmLink.current?.send(msg, id);
+  }, []);
 
   // The DM's sound for remote players: off until the DM turns it on, remembered for this campaign on this computer.
   const soundSetting = `mimicbox:send-sound:${initial.id}`;
@@ -169,24 +182,23 @@ export function useHost(initial: StudioCampaign) {
    */
   const coDmQueue = useRef<Promise<void>>(Promise.resolve());
   const syncCoDms = useCallback(() => {
-    const l = coDmLink.current;
     const c = ref.current;
-    const audience = coDmAudience(c, coDmConnected.current);
-    if (!l || !audience.length) return;
+    const audience = coDmAudience(c, coDmPresent());
+    if (!audience.length) return;
     for (const id of audience) {
       const view = coDmView(c, id, connectedRef.current);
-      if (view) l.send({ t: "codm-state", v: PROTOCOL_VERSION, view }, id);
+      if (view) coDmSend({ t: "codm-state", v: PROTOCOL_VERSION, view }, id);
     }
     coDmQueue.current = coDmQueue.current.then(async () => {
       const cur = ref.current;
-      const who = () => coDmAudience(ref.current, coDmConnected.current);
+      const who = () => coDmAudience(ref.current, coDmPresent());
       for (const imageId of campaignImageIds(cur)) {
         const waiting = who().filter((a) => !sent.current.get(`codm:${a}`)?.has(`image:${imageId}`));
         if (!waiting.length) continue;
         const data = await loadImage(imageId);
         if (!data) continue;
         for (const a of waiting) {
-          coDmLink.current?.send({ t: "image", v: PROTOCOL_VERSION, id: imageId, data }, a);
+          coDmSend({ t: "image", v: PROTOCOL_VERSION, id: imageId, data }, a);
           if (!sent.current.has(`codm:${a}`)) sent.current.set(`codm:${a}`, new Set());
           sent.current.get(`codm:${a}`)!.add(`image:${imageId}`);
         }
@@ -200,13 +212,13 @@ export function useHost(initial: StudioCampaign) {
         if (!waiting.length) continue;
         const [tx, ty] = at.split(":").map(Number);
         for (const a of waiting) {
-          coDmLink.current?.send({ t: "tile", v: PROTOCOL_VERSION, mapId: map.id, tx, ty, version: "dm", data }, a);
+          coDmSend({ t: "tile", v: PROTOCOL_VERSION, mapId: map.id, tx, ty, version: "dm", data }, a);
           if (!sent.current.has(`codm:${a}`)) sent.current.set(`codm:${a}`, new Set());
           sent.current.get(`codm:${a}`)!.add(key);
         }
       }
     }).catch(() => undefined);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Every change to the campaign goes through here: kept in a ref for message handlers, saved shortly after. */
   const setCampaign = useCallback(
@@ -259,12 +271,12 @@ export function useHost(initial: StudioCampaign) {
     (raw: unknown, from: string) => {
       const result = handleCoDmMessage(ref.current, from, raw, { content, newId, connected: connectedRef.current });
       for (const r of result.replies) {
-        if (r.to === from) coDmLink.current?.send(r.msg, from);
+        if (r.to === from) coDmSend(r.msg, from);
         else sendTo(r.msg, r.to);
       }
       if (result.campaign !== ref.current) setCampaign({ ...ref.current, ...result.campaign }, result.changed);
     },
-    [sendTo, setCampaign],
+    [sendTo, coDmSend, setCampaign],
   );
 
   // The co-DM link, open while there is a co-DM invite and this computer is online. A new invite or ending access
@@ -283,7 +295,7 @@ export function useHost(initial: StudioCampaign) {
       if (cancelled) return void l.leave();
       coDmLink.current = l;
       setCoDmHostId(await l.self());
-      const changed = () => setCoDmHere([...coDmConnected.current]);
+      const changed = () => setCoDmHere(coDmPresent());
       l.onJoin((id) => {
         coDmConnected.current.add(id);
         sent.current.delete(`codm:${id}`);
@@ -310,7 +322,8 @@ export function useHost(initial: StudioCampaign) {
         window.setTimeout(() => void l.leave(), 1500);
       }
       coDmConnected.current = new Set();
-      setCoDmHere([]);
+      // Co-DMs on the local network stay connected whether or not this computer is online.
+      setCoDmHere(coDmPresent());
       setCoDmHostId(null);
     };
   }, [campaign.coDmInvite?.room, campaign.coDmInvite?.key, online]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -362,6 +375,67 @@ export function useHost(initial: StudioCampaign) {
   }, [campaign.key]);
   useEffect(() => () => {
     for (const p of lanPeers.current.values()) p.close();
+  }, []);
+
+  /**
+   * Adds a co-DM on this network without internet (ADR 0009): returns the code to show them, holding the current
+   * co-DM key, and a way to finish with their reply. The co-DM then says hello with that key, as online, and only
+   * the co-DM rules ever hear this connection. A reply to a code made before co-DM access was ended or replaced is
+   * refused.
+   */
+  const startLanCoDm = useCallback(async () => {
+    const invite = ref.current.coDmInvite;
+    if (!invite) throw new LanCodeError("Invite a co-DM first, then make a code.");
+    const { code, peer, accept } = await startLanCoDmHost(ref.current.name, invite.key, () => ref.current.coDmInvite?.key ?? null);
+    let accepted = false;
+    return {
+      code,
+      accept: async (reply: string) => {
+        await accept(reply);
+        accepted = true;
+        // The identity is this host's own, never one from the code: a reply can't stand in for another co-DM.
+        const id = `${LAN_CO_DM_PREFIX}${newId()}`;
+        const changed = () => setCoDmHere(coDmPresent());
+        peer.onOpen(() => {
+          coDmLan.current.set(id, peer);
+          sent.current.delete(`codm:${id}`);
+          changed();
+        });
+        peer.onMessage((m) => {
+          if (coDmLan.current.get(id) === peer) receivedFromCoDm(m, id);
+        });
+        peer.onClose(() => {
+          if (coDmLan.current.get(id) !== peer) return;
+          coDmLan.current.delete(id);
+          sent.current.delete(`codm:${id}`);
+          changed();
+        });
+        return { player: id };
+      },
+      cancel: () => {
+        if (!accepted) peer.close();
+      },
+    };
+  }, [receivedFromCoDm]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ending or replacing the co-DM invite ends local co-DM connections too: they are told, then closed.
+  const coDmKey = campaign.coDmInvite?.key ?? null;
+  const firstCoDmKey = useRef(coDmKey);
+  useEffect(() => {
+    if (coDmKey === firstCoDmKey.current) return;
+    firstCoDmKey.current = coDmKey;
+    const peers = [...coDmLan.current.entries()];
+    coDmLan.current = new Map();
+    for (const [id] of peers) sent.current.delete(`codm:${id}`);
+    setCoDmHere(coDmPresent());
+    const denied = { t: "denied", v: PROTOCOL_VERSION, reason: "The DM has ended your co-DM access. Ask them for a new co-DM code to help again." };
+    for (const [, p] of peers) p.send(denied);
+    window.setTimeout(() => {
+      for (const [, p] of peers) p.close();
+    }, 1500);
+  }, [coDmKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    for (const p of coDmLan.current.values()) p.close();
   }, []);
 
   useEffect(() => {
@@ -472,5 +546,5 @@ export function useHost(initial: StudioCampaign) {
   // Co-DMs connected now who still have access.
   const coDmsHere = coDmAudience(campaign, coDmHere);
 
-  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer, remoteSound, coDmUrl, coDmsHere };
+  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer, startLanCoDm, remoteSound, coDmUrl, coDmsHere };
 }
