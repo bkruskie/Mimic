@@ -65,13 +65,14 @@ export function TableView({
             Sheet
           </button>
         )}
-        {wide && <strong className="table-bar-name">{character.name}</strong>}
-        <button className="table-hp" onClick={onHp} aria-label={`Hit points ${hp.current} of ${hp.max.value}. Change hit points.`}>
+        <h1 className={wide ? "table-bar-name" : "visually-hidden"}>{character.name}</h1>
+        <button className="table-hp" onClick={onHp}>
           <span className="table-hp-bar" aria-hidden="true">
             <span style={{ width: `${hp.max.value ? Math.max(0, Math.min(100, (hp.current / hp.max.value) * 100)) : 0}%` }} />
           </span>
           HP {hp.current}/{hp.max.value}
           {hp.temp ? ` +${hp.temp}` : ""}
+          <span className="visually-hidden">. Change hit points.</span>
         </button>
         <span className="table-bar-stat">AC {sheet.ac.value}</span>
         {wide && tools}
@@ -90,7 +91,7 @@ export function TableView({
         )}
       </header>
 
-      <div className="table-body">
+      <main className="table-body">
         <div className="table-map">
           {table.combat && <CombatBanner sheet={sheet} onRollInitiative={onRollInitiative} onOpen={wide ? () => setLayout((l) => ({ ...l, open: true, tab: "party" })) : onParty} />}
           {table.map ? (
@@ -118,6 +119,7 @@ export function TableView({
           {!wide && (
             // A phone in portrait: whatever height the map doesn't need goes to the game around it.
             <section className="table-below" aria-label={campaign}>
+              <h2 className="visually-hidden">{campaign}</h2>
               <PartyPanel />
             </section>
           )}
@@ -127,10 +129,10 @@ export function TableView({
           <SidePanel width={layout.width} onWidth={(width) => setLayout((l) => ({ ...l, width }))} label="Side panel">
             {hasJournal && (
               <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
-                <button role="tab" className="chip" aria-selected={tab === "party"} aria-pressed={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
+                <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
                   Party
                 </button>
-                <button role="tab" className="chip" aria-selected={tab === "journal"} aria-pressed={tab === "journal"} onClick={() => setLayout((l) => ({ ...l, tab: "journal" }))}>
+                <button role="tab" className="chip" aria-selected={tab === "journal"} onClick={() => setLayout((l) => ({ ...l, tab: "journal" }))}>
                   Journal
                 </button>
               </div>
@@ -139,7 +141,7 @@ export function TableView({
             {tab === "journal" ? <JournalPanel /> : <PartyPanel />}
           </SidePanel>
         )}
-      </div>
+      </main>
     </div>
   );
 }

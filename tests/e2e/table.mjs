@@ -302,7 +302,7 @@ try {
   await dm.page.getByRole("button", { name: "Add token" }).click();
   // Reveal the top-left two squares by dragging across them.
   await dm.page.getByRole("button", { name: "Reveal squares" }).click();
-  const dmSurface = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface");
+  const dmSurface = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface");
   const box = await dmSurface.boundingBox();
   const k = box.width / 1100;
   await dm.page.mouse.move(box.x + 50 * k, box.y + 50 * k);
@@ -314,7 +314,7 @@ try {
   await shot(dm.page, "dm-map");
 
   await openTable(alice.page);
-  const aliceMap = alice.page.getByRole("img", { name: "docks, the parts you can see" });
+  const aliceMap = alice.page.getByRole("group", { name: "docks, the parts you can see" });
   await eventually(async () => (await aliceMap.locator(".map-surface > img").count()) === 1, "Alice receives only the one tile with revealed squares");
   const pixel = async (x, y) =>
     aliceMap.locator(".map-surface > img").evaluate(
@@ -343,7 +343,7 @@ try {
   await alice.page.mouse.move(tb.x + tb.width / 2 + 100 * ak, tb.y + tb.height / 2, { steps: 5 });
   await alice.page.mouse.up();
   await shot(alice.page, "alice-map");
-  const dmToken = dm.page.getByRole("img", { name: "docks, as you see it" }).getByRole("button", { name: "Wren Ashdown" });
+  const dmToken = dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: "Wren Ashdown" });
   await eventually(async () => {
     const b = await dmToken.boundingBox();
     return b.x - box.x > 100 * k;
@@ -365,7 +365,7 @@ try {
   // Walls and a door: exploring reveals what Wren can see, and the door holds back the rest until it opens.
   // The help text changes with the tool, which can move the map: measure it again before each action.
   const at = async (px, py) => {
-    await dm.page.getByRole("img", { name: "docks, as you see it" }).scrollIntoViewIfNeeded();
+    await dm.page.getByRole("group", { name: "docks, as you see it" }).scrollIntoViewIfNeeded();
     const b = await dmSurface.boundingBox();
     const kk = b.width / 1100;
     return [b.x + px * kk, b.y + py * kk];
@@ -386,7 +386,7 @@ try {
   await dm.page.mouse.click(...(await at(150, 50)));
   await dm.page.getByLabel("Pin text").fill("Boat");
   await dm.page.mouse.click(...(await at(850, 450))); // a square nobody has revealed
-  const dmMapPins = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".pin");
+  const dmMapPins = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".pin");
   check((await dmMapPins.count()) === 3, "the DM places three pins: one only for themselves, two for players");
   await openTable(alice.page);
   await eventually(async () => (await aliceMap.getByLabel("Pin: Way out").count()) === 1, "Alice sees the players' pin on a revealed square");
@@ -438,7 +438,7 @@ try {
   await aliceMap.locator(".map-surface").waitFor();
   const aliceDoorsBefore = await aliceMap.locator(".map-overlay .door").count();
   await dm.page.mouse.click(...(await at(250, 150)));
-  const dmDoors = dm.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-overlay .door.open");
+  const dmDoors = dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay .door.open");
   const openBefore = await dmDoors.count();
   // Wait for this new door to reach Alice's map, not one she could already see.
   await eventually(async () => (await aliceMap.locator(".map-overlay .door").count()) > aliceDoorsBefore, "Alice sees the door next to her");
@@ -463,7 +463,7 @@ try {
   await eventually(async () => (await aliceMap.locator(".token").count()) === tokensInLight, "Wren lights a lantern and Alice sees the rat again");
   await dm.page.getByRole("button", { name: "Lights", exact: true }).click();
   await dm.page.mouse.click(...(await at(950, 450)));
-  const dmMap = dm.page.getByRole("img", { name: "docks, as you see it" });
+  const dmMap = dm.page.getByRole("group", { name: "docks, as you see it" });
   check((await dmMap.locator(".light-flame").count()) === 1, "the DM places a light on the map");
   await shot(dm.page, "dm-dark-map");
   check((await aliceMap.locator(".light-flame").count()) === 0, "players never get the light's marker");
@@ -667,7 +667,7 @@ try {
   await dm.page.getByRole("button", { name: "Run Docks ambush" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
   await eventually(async () => /Goblin Boss/.test(await order.innerText()) && (await order.getByText(/^Goblin Warrior \d+$/).count()) >= 2, "Run starts the fight with every creature in the turn order");
-  check((await dm.page.getByRole("img", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 1, "Alice's sheet shows the fight");
   await openTable(alice.page);
   check(!/Goblin Boss/.test(await alice.page.locator("body").innerText()), "but never the hidden Goblin Boss, in the turn order or on the map");
@@ -695,23 +695,83 @@ try {
   check(/Trouble on the pier[\s\S]*Arrival at the docks/.test(await plan.innerText()), "the DM plans two scenes and reorders them");
   await plan.getByRole("button", { name: "Move Trouble on the pier later" }).click();
   check(/docks map, 1 handout/.test(await plan.innerText()) && /Docks ambush/.test(await plan.innerText()), "each lists what it gathers");
+  // Adventures group the scenes: a title and a summary for the DM, and scenes in order.
+  const planAdventure = async (title, summary) => {
+    await plan.getByRole("button", { name: "New adventure" }).click();
+    const form = dm.page.getByRole("region", { name: "Adventure", exact: true });
+    await form.getByLabel("Adventure title").fill(title);
+    await form.getByLabel("Summary for you").fill(summary);
+    await form.getByRole("button", { name: "Save adventure" }).click();
+  };
+  const moveTo = async (scene, adventure) => {
+    await plan.getByRole("button", { name: `Edit ${scene}` }).click();
+    const form = dm.page.getByRole("region", { name: "Scene", exact: true });
+    await form.getByLabel("Adventure").selectOption({ label: adventure });
+    await form.getByRole("button", { name: "Save scene" }).click();
+  };
+  await planAdventure("The drowned choir", "The cult wants the bell rung at the spring tide.");
+  await moveTo("Arrival at the docks", "The drowned choir");
+  await moveTo("Trouble on the pier", "The drowned choir");
+  const choir = plan.getByRole("region", { name: "Adventure: The drowned choir" });
+  check(/The drowned choir[\s\S]*bell rung at the spring tide[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier/.test(await choir.innerText()), "the DM groups both scenes into an adventure, in order");
+  // A new scene joins the newest adventure unless the DM picks another.
+  await planAdventure("Beneath the harbour", "The bell's vault, under the water.");
+  await planScene("Into the vault", "Cold, dark, and the bell is humming.", async () => {});
+  check(/Into the vault/.test(await plan.getByRole("region", { name: "Adventure: Beneath the harbour" }).innerText()), "a new scene goes into the newest adventure");
+  await plan.getByRole("button", { name: "Move Beneath the harbour earlier" }).click();
+  check(/Beneath the harbour[\s\S]*Into the vault[\s\S]*The drowned choir[\s\S]*Arrival at the docks/.test(await plan.innerText()), "adventures move with their scenes");
+  await plan.getByRole("button", { name: "Move Beneath the harbour later" }).click();
+  // Removing an adventure keeps its scenes, in no adventure.
+  await planAdventure("Side trips", "");
+  await planScene("A side quest", "The fishwife's lost cat.", async () => {});
+  await plan.getByRole("button", { name: "Edit Side trips" }).click();
+  const advForm = dm.page.getByRole("region", { name: "Adventure", exact: true });
+  await advForm.getByRole("button", { name: "Remove", exact: true }).click();
+  await advForm.getByRole("button", { name: "Remove Side trips, keep its scene" }).click();
+  await plan.getByRole("region", { name: "Scenes in no adventure" }).getByText("A side quest").waitFor();
+  check((await plan.getByRole("region", { name: "Adventure: Side trips" }).count()) === 0, "removing an adventure keeps its scene, in no adventure");
+  check(
+    /The drowned choir[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier[\s\S]*Beneath the harbour[\s\S]*Into the vault[\s\S]*In no adventure[\s\S]*A side quest/.test(await plan.innerText()),
+    "the plan reads adventure by adventure",
+  );
   await shot(dm.page, "dm-scenes");
+  {
+    const size = dm.page.viewportSize();
+    await dm.page.setViewportSize({ width: 390, height: 844 });
+    const width = await dm.page.evaluate(() => document.documentElement.scrollWidth);
+    check(width <= 390, `on a phone the adventures fit the width (${width} pixels)`);
+    await shot(dm.page, "dm-scenes-phone");
+    await dm.page.setViewportSize(size);
+  }
   await dmTo(dm.page, "play");
   const sceneBox = dm.page.getByRole("region", { name: "Scene", exact: true });
   await sceneBox.getByRole("button", { name: "Begin Arrival at the docks" }).click();
   await eventually(async () => /Mara waits by the boat/.test(await sceneBox.innerText()), "in Play, the first scene begins with the DM's notes");
-  check((await dm.page.getByRole("img", { name: "docks, as you see it" }).count()) === 1, "and its map showing");
+  check(/The drowned choir, scene 1 of 2/.test(await sceneBox.innerText()), "under the adventure's title");
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).count()) === 1, "and its map showing");
   await sceneBox.getByRole("button", { name: "Show The ferryman's letter" }).click();
   await eventually(async () => (await sceneBox.getByRole("button", { name: "Hide The ferryman's letter" }).count()) === 1, "its handout is shown from the scene");
   await sceneBox.getByRole("button", { name: "Hide The ferryman's letter" }).click();
   await shot(dm.page, "dm-scene-play");
   await sceneBox.getByRole("button", { name: "Next scene: Trouble on the pier" }).click();
   await eventually(async () => (await sceneBox.getByRole("button", { name: "Run Docks ambush" }).count()) === 1, "Next moves on to the ambush, with its fight one tap away");
+  check((await sceneBox.getByRole("button", { name: /^Next scene/ }).count()) === 0 && /The last scene of The drowned choir/.test(await sceneBox.innerText()), "Next stays in the adventure: the ambush is its last scene");
+  await sceneBox.getByRole("button", { name: "Finish adventure" }).click();
+  await eventually(async () => /The drowned choir is finished[\s\S]*Next adventure: Beneath the harbour/.test(await sceneBox.innerText()), "finishing it says so and offers the next adventure");
+  await shot(dm.page, "dm-adventure-finished");
+  await sceneBox.getByRole("button", { name: "Begin Into the vault" }).click();
+  await eventually(async () => /Beneath the harbour, scene 1 of 1/.test(await sceneBox.innerText()), "whose first scene begins");
+  await sceneBox.getByRole("button", { name: "Finish adventure" }).click();
+  await sceneBox.getByRole("button", { name: "Begin A side quest" }).click();
   await sceneBox.getByRole("button", { name: "Finish scene" }).click();
   await eventually(async () => /Every planned scene has been played/.test(await sceneBox.innerText()), "and finishing the last scene says the plan is done");
-  check(/Scene: Arrival at the docks/.test(await dm.page.getByRole("region", { name: "Session", exact: true }).innerText() + (await dm.page.getByRole("list", { name: "Session log" }).innerText())), "the session log marks where each scene began");
+  const sessionRegion = dm.page.getByRole("region", { name: "Session", exact: true });
+  await sessionRegion.getByRole("button", { name: /^Show all \d+ lines$/ }).click();
+  const sceneLog = await sessionRegion.getByRole("list", { name: "Session log" }).innerText();
+  check(/Adventure: The drowned choir/.test(sceneLog) && /Scene: Arrival at the docks/.test(sceneLog), "the session log marks where each adventure and scene began");
+  await sessionRegion.getByRole("button", { name: "Show the latest only" }).click();
   await alice.page.locator(".chip-table").click();
-  check(!/Arrival at the docks|Mara waits/.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan");
+  check(!/Arrival at the docks|Mara waits|drowned choir|spring tide/i.test(await alice.page.getByRole("dialog").innerText()), "and Alice never sees the plan or its adventures");
   await alice.page.keyboard.press("Escape");
 
   // ----- A reconnect doesn't repeat anything -----
@@ -801,10 +861,15 @@ try {
   await dmTo(laptop.page, "sessions");
   check(/Session 1[\s\S]*Shared/.test(await laptop.page.getByRole("article", { name: "Session 1" }).innerText()), "with session 1 and its shared recap");
   await dmTo(laptop.page, "scenes");
-  check(/Arrival at the docks[\s\S]*Trouble on the pier/.test(await laptop.page.getByRole("region", { name: "Scenes", exact: true }).innerText()), "and its scenes, in order");
+  check(
+    /The drowned choir[\s\S]*spring tide[\s\S]*Arrival at the docks[\s\S]*Trouble on the pier[\s\S]*Beneath the harbour[\s\S]*Into the vault[\s\S]*In no adventure[\s\S]*A side quest/.test(
+      await laptop.page.getByRole("region", { name: "Scenes", exact: true }).innerText(),
+    ),
+    "and its adventures and scenes, in order",
+  );
   await dmTo(laptop.page, "maps");
   await laptop.page.getByRole("button", { name: /^docks/ }).click();
-  await eventually(async () => (await laptop.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
+  await eventually(async () => (await laptop.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface > img").count()) === 6, "the map and all six of its tiles come along");
   await laptop.context.close();
 
   const [vaultFile] = await Promise.all([bob.page.waitForEvent("download"), (async () => {
@@ -942,7 +1007,7 @@ try {
   await cabin.page.getByLabel("Hex width (px)").fill("100");
   await cabin.page.getByRole("button", { name: "Apply grid" }).click();
   await cabin.page.getByRole("button", { name: "Reveal hexes" }).click();
-  const hexSurface = cabin.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-surface");
+  const hexSurface = cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-surface");
   await hexSurface.scrollIntoViewIfNeeded();
   const hb = await hexSurface.boundingBox();
   const hk = hb.width / 1100;
@@ -952,7 +1017,7 @@ try {
   await cabin.page.getByRole("button", { name: "Show this map to players" }).click();
   await shot(cabin.page, "dm-hex-map");
   await openTable(dana.page);
-  const danaMap = dana.page.getByRole("img", { name: "docks, the parts you can see" });
+  const danaMap = dana.page.getByRole("group", { name: "docks, the parts you can see" });
   await eventually(async () => (await danaMap.locator(".map-surface > img").count()) === 1, "Dana receives the one tile holding that hex");
   const danaPixel = (x, y) =>
     danaMap.locator(".map-surface > img").evaluate(
@@ -984,10 +1049,137 @@ try {
   await cabin.page.mouse.move(nb.x + 400 * nk, nb.y + 500 * nk, { steps: 6 });
   await cabin.page.mouse.up();
   await eventually(async () => (await cabin.page.locator(".ruler-label").innerText()).trim() === "25 ft", "with no grid, the ruler measures a straight line: 300 by 400 pixels is 25 feet");
-  check((await cabin.page.getByRole("img", { name: "docks, as you see it" }).locator(".map-overlay > path:not(.fog):not(.darkness), .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
+  check((await cabin.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay > path:not(.fog):not(.darkness), .map-overlay pattern").count()) === 0, "and no grid lines are drawn");
   await dana.context.close();
 
   await cabin.context.close();
+
+  // ----- Linking a player's two devices: characters swapped directly, the newer copy kept -----
+  // The phone has Wren (changed since the laptop last saw her) and Bram; the laptop has the older Wren and Ilsa.
+  const wrenFile = JSON.parse(readFileSync(join(FIXTURES, "wren.mimicbox-character"), "utf8"));
+  const bramFile = JSON.parse(readFileSync(join(FIXTURES, "bram.mimicbox-character"), "utf8"));
+  const newerWren = { ...wrenFile, character: { ...wrenFile.character, updatedAt: "2026-11-27T10:00:00.000Z", state: { ...wrenFile.character.state, hp: 5 } } };
+  const ilsa = { ...bramFile, character: { ...bramFile.character, id: "e2e-ilsa-marr", name: "Ilsa Marr", updatedAt: "2026-11-25T08:00:00.000Z" } };
+  const asFile = (name, doc) => ({ name: `${name}.mimicbox-character`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(doc)) });
+  // Wi-Fi with no internet: the app reads navigator.onLine. Chrome's own offline mode would block WebRTC too.
+  const linkDevice = async (name, viewport) => {
+    const d = await device(name, viewport);
+    await d.context.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => localStorage.getItem("e2e-offline") !== "1" }));
+    await d.page.goto(`${base}?relay=${encodeURIComponent(relayUrl)}`);
+    await d.page.getByText("Your vault is empty").waitFor();
+    return d;
+  };
+  const importInto = async (page, files) => {
+    for (const f of files) {
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Import a file" }).click();
+      await (await chooser).setFiles(f);
+      await page.getByText(`Imported ${JSON.parse(f.buffer).character.name}`).waitFor();
+    }
+  };
+  const vaultOf = (page) =>
+    page.evaluate(
+      () =>
+        new Promise((done) => {
+          const req = indexedDB.open("mimicbox");
+          req.onsuccess = () => {
+            const all = req.result.transaction("characters").objectStore("characters").getAll();
+            all.onsuccess = () => done(Object.fromEntries(all.result.map((e) => [e.doc.name, { updatedAt: e.doc.updatedAt, hp: e.doc.state.hp }])));
+          };
+        }),
+    );
+  const summaryOf = (page) => page.getByRole("list", { name: "What changed on this device" }).innerText();
+  const pocket = await linkDevice("Pocket", { width: 390, height: 844 });
+  const desk = await linkDevice("Desk", { width: 1366, height: 900 });
+  await importInto(pocket.page, [asFile("wren", newerWren), asFile("bram", bramFile)]);
+  await importInto(desk.page, [asFile("wren", wrenFile), asFile("ilsa", ilsa)]);
+  for (const d of [pocket, desk]) {
+    await d.page.evaluate(() => localStorage.setItem("e2e-offline", "1"));
+    await d.page.reload();
+    await d.page.getByRole("button", { name: "Link another device" }).click();
+    await d.page.getByRole("heading", { name: "Link another device" }).waitFor();
+  }
+  const linkContacted = [];
+  for (const d of [pocket, desk]) {
+    d.page.on("websocket", (ws) => linkContacted.push(ws.url()));
+    d.page.on("request", (r) => !r.url().startsWith(base) && !r.url().startsWith("data:") && linkContacted.push(r.url()));
+  }
+  await shot(pocket.page, "link-start-phone");
+  await shot(desk.page, "link-start-wide");
+  await pocket.page.getByRole("button", { name: "Show a code on this device" }).click();
+  const pocketCode = await pocket.page.getByRole("textbox", { name: "Code for your other device" }).inputValue();
+  check(/^MB-LINK1\./.test(pocketCode), `with no internet, the phone shows a linking code (${pocketCode.length} characters)`);
+  check(/This device is offline/.test(await text(pocket.page)), "and says both devices need the same Wi-Fi");
+  await shot(pocket.page, "link-code-phone");
+  await desk.page.getByLabel("Code from your other device").fill("MB-LAN1.abc");
+  await desk.page.getByRole("button", { name: "Read the code" }).click();
+  await desk.page.getByText("That's a code for joining a DM's game").waitFor();
+  check(true, "a DM's join code is turned away with a plain message");
+  await desk.page.getByLabel("Code from your other device").fill(pocketCode);
+  await desk.page.getByRole("button", { name: "Read the code" }).click();
+  const deskReply = await desk.page.getByRole("textbox", { name: "Your reply" }).inputValue();
+  check(/^MB-LINK1\./.test(deskReply), `the laptop reads it and makes a reply (${deskReply.length} characters)`);
+  await shot(desk.page, "link-reply-wide");
+  await pocket.page.getByLabel("Reply from your other device").fill(deskReply);
+  await pocket.page.getByRole("button", { name: "Connect" }).click();
+  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 20000 });
+  check(true, "the phone reads the reply and the devices link over the local network");
+  const pocketSummary = await summaryOf(pocket.page);
+  const deskSummary = await summaryOf(desk.page);
+  check(/Added Ilsa Marr\./.test(pocketSummary) && /Kept this device's copy of Wren Ashdown, because it is newer/.test(pocketSummary), `the phone adds Ilsa and keeps its newer Wren (${pocketSummary.replace(/\n/g, " ")})`);
+  check(/Added Bram Hollis\./.test(deskSummary) && /Updated Wren Ashdown to the newer copy/.test(deskSummary), `the laptop adds Bram and takes the newer Wren (${deskSummary.replace(/\n/g, " ")})`);
+  check(/now has 3 characters/.test(await text(pocket.page)) && /now has 3 characters/.test(await text(desk.page)), "both say they now have 3 characters");
+  await eventually(async () => /other device has this device's characters too/.test(await text(pocket.page)) && /other device has this device's characters too/.test(await text(desk.page)), "and both confirm the other side got theirs");
+  await shot(pocket.page, "link-done-phone");
+  await shot(desk.page, "link-done-wide");
+  const pocketVault = await vaultOf(pocket.page);
+  const deskVault = await vaultOf(desk.page);
+  check(JSON.stringify(Object.keys(pocketVault).sort()) === JSON.stringify(["Bram Hollis", "Ilsa Marr", "Wren Ashdown"]) && JSON.stringify(pocketVault) === JSON.stringify(Object.fromEntries(Object.keys(pocketVault).map((k) => [k, deskVault[k]]))), "both vaults hold the same three characters");
+  check(deskVault["Wren Ashdown"].hp === 5 && deskVault["Wren Ashdown"].updatedAt === "2026-11-27T10:00:00.000Z", "the laptop's Wren is now the newer copy");
+  check(linkContacted.length === 0, `neither device contacted a relay or server${linkContacted.length ? `: ${linkContacted.join(", ")}` : ""}`);
+  await desk.page.getByRole("button", { name: "Back to the vault" }).last().click();
+  await desk.page.getByRole("button", { name: "Deleted characters" }).click();
+  check(/Wren Ashdown/.test(await text(desk.page)), "the laptop's older Wren waits in Deleted characters");
+
+  // Online, across networks: the laptop shows a code, the phone reads it, and no reply is needed.
+  await desk.page.getByRole("button", { name: /Ilsa Marr/ }).click();
+  await desk.page.locator(".hp-vital").click();
+  await desk.page.getByLabel("Amount").fill("3");
+  await desk.page.getByRole("button", { name: "Take damage", exact: true }).click();
+  await desk.page.keyboard.press("Escape");
+  await desk.page.waitForTimeout(700); // autosave
+  for (const d of [pocket, desk]) {
+    await d.page.evaluate(() => localStorage.removeItem("e2e-offline"));
+    await d.page.goto(`${base}?relay=${encodeURIComponent(relayUrl)}#/`);
+    await d.page.getByRole("button", { name: "Link another device" }).click();
+    await d.page.getByRole("heading", { name: "Link another device" }).waitFor();
+  }
+  await desk.page.getByRole("button", { name: "Show a code on this device" }).click();
+  const deskCode = await desk.page.getByRole("textbox", { name: "Code for your other device" }).inputValue();
+  check(/No internet\?/.test(await text(desk.page)), "online, the code works across networks and the reply is only for no internet");
+  await shot(desk.page, "link-code-wide");
+  const deskQr = await desk.page.getByRole("img", { name: "QR code for your other device" }).screenshot();
+  const deskPixels = await desk.page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return { w: c.width, h: c.height, data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data) };
+  }, deskQr.toString("base64"));
+  check(jsQR(Uint8ClampedArray.from(deskPixels.data), deskPixels.w, deskPixels.h)?.data === deskCode, `the linking QR code on screen reads back as the exact code (${deskCode.length} characters, ${deskPixels.w} pixels)`);
+  await pocket.page.getByLabel("Code from your other device").fill(deskCode);
+  await pocket.page.getByRole("button", { name: "Read the code" }).click();
+  await shot(pocket.page, "link-reply-phone");
+  for (const d of [pocket, desk]) await d.page.getByRole("heading", { name: "Devices linked" }).waitFor({ timeout: 30000 });
+  check(true, "the devices link through the relay with no reply scanned");
+  const onlineSummary = await summaryOf(pocket.page);
+  check(/Updated Ilsa Marr to the newer copy/.test(onlineSummary) && /Wren Ashdown and Bram Hollis were already the same|Bram Hollis and Wren Ashdown were already the same/.test(onlineSummary), `the phone takes the newer Ilsa and leaves the rest (${onlineSummary.replace(/\n/g, " ")})`);
+  check(/Kept this device's copy of Ilsa Marr/.test(await summaryOf(desk.page)), "and the laptop keeps its own, newer Ilsa");
+  check((await vaultOf(pocket.page))["Ilsa Marr"].hp === (await vaultOf(desk.page))["Ilsa Marr"].hp, "Ilsa's damage reached the phone");
+  await pocket.context.close();
+  await desk.context.close();
 
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
   console.log(`\nAll table checks passed. Screenshots in ${SHOTS}`);

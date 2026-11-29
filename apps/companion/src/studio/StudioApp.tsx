@@ -463,6 +463,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       ) : (
         <div className={`studio-play ${wide ? "wide" : ""}`}>
           <main className="play-map">
+            {activeMap && <h2 className="visually-hidden">{activeMap.name}</h2>}
             {activeMap ? (
               <MapEditor key={activeMap.id} campaign={campaign} map={activeMap} update={update} onDeleted={() => undefined} play />
             ) : (

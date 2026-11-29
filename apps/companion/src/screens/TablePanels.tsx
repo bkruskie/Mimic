@@ -7,7 +7,7 @@ import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
 import { findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Markdown, type WikiLink } from "../lib/markdown";
 import { useTable } from "../lib/table";
 
@@ -155,7 +155,7 @@ export function CombatBanner({ sheet, onRollInitiative, onOpen }: { sheet: Deriv
     );
   }
   return (
-    <button className={yourTurn ? "notice combat-banner your-turn" : "notice combat-banner"} style={{ width: "100%", textAlign: "left", border: 0 }} onClick={onOpen} role="status">
+    <button className={yourTurn ? "notice combat-banner your-turn" : "notice combat-banner"} style={{ width: "100%", textAlign: "left", border: 0 }} onClick={onOpen} aria-live="polite">
       {yourTurn ? `Your turn. Round ${combat.round}.` : `Round ${combat.round}. ${combat.order.find((c) => c.id === combat.turnId)?.name ?? "Waiting for the next turn"}${combat.order.some((c) => c.id === combat.turnId) ? " is acting." : "."}`}
     </button>
   );
@@ -173,10 +173,25 @@ const JOURNAL_GROUPS = [
 export function JournalPanel() {
   const table = useTable();
   const [open, setOpen] = useState<string | null>(null);
+  // Coming back to the list, focus returns to the entry you were reading.
+  const [from, setFrom] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open && from) list.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(from)}"]`)?.focus();
+  }, [open, from]);
   const current = table.world.find((e) => e.id === open) ?? null;
-  if (current) return <JournalPage entry={current} onOpen={setOpen} />;
+  if (current)
+    return (
+      <JournalPage
+        entry={current}
+        onOpen={(id) => {
+          if (!id) setFrom(open);
+          setOpen(id);
+        }}
+      />
+    );
   return (
-    <>
+    <div ref={list}>
       <p className="muted small" style={{ marginTop: 0 }}>
         What your DM has shared about the world of {table.invite?.campaign ?? "this game"}.
       </p>
@@ -189,7 +204,7 @@ export function JournalPanel() {
             <ul>
               {entries.map((e) => (
                 <li key={e.id}>
-                  <button className="world-item" onClick={() => setOpen(e.id)}>
+                  <button className="world-item" data-entry={e.id} onClick={() => setOpen(e.id)}>
                     {e.title}
                     {e.questStatus && e.questStatus !== "active" && <span className="muted small">{e.questStatus === "done" ? ", done" : ", failed"}</span>}
                   </button>
@@ -199,7 +214,7 @@ export function JournalPanel() {
           </section>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -210,6 +225,9 @@ function JournalPage({ entry, onOpen }: { entry: PublicWorldEntry; onOpen: (id: 
   const path = trail(world, entry.id);
   const inside = world.filter((e) => e.parentId === entry.id);
   const mentioned = mentionsOf(world, entry.id, (e) => e.paragraphs);
+  // Following a link replaces the page: focus moves to the new page's title instead of being lost.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), [entry.id]);
   const go = (id: string, name: string, key?: string) => (
     <button key={key} type="button" className="wiki-link" onClick={() => onOpen(id)}>
       {name}
@@ -237,7 +255,9 @@ function JournalPage({ entry, onOpen }: { entry: PublicWorldEntry; onOpen: (id: 
         </p>
       )}
       {entry.imageId && table.pictures[entry.imageId] && <img className="handout-image entry-hero" src={table.pictures[entry.imageId]} alt={entry.title} />}
-      <h3 className="journal-title">{entry.title}</h3>
+      <h3 className="journal-title" ref={title} tabIndex={-1}>
+        {entry.title}
+      </h3>
       {entry.questStatus && <p className="muted small">Quest, {entry.questStatus === "active" ? "active" : entry.questStatus === "done" ? "done" : "failed"}</p>}
       {entry.paragraphs.length ? entry.paragraphs.map((p, i) => <Markdown key={i} text={p} link={link} />) : <p className="muted small">Nothing more is known yet.</p>}
       {inside.length > 0 && (

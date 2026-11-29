@@ -35,8 +35,7 @@ import { setBackground, setClass, setSpecies } from "../lib/edit";
 import { BackIcon } from "../lib/icons";
 import { Markdown } from "../lib/markdown";
 import { content, summaryFor, useApp } from "../lib/state";
-import { Portrait } from "./VaultScreen";
-import { portraitFromFile } from "../lib/edit";
+import { Portrait, PortraitButton } from "./VaultScreen";
 
 type StepId = "class" | "species" | "background" | "abilities" | "skills" | "equipment" | "spells" | "details";
 const STEP_NAMES: Record<StepId, string> = {
@@ -112,6 +111,8 @@ export function BuilderScreen() {
               className={i < index ? "done" : ""}
               disabled={i > index && !canContinue}
               onClick={() => setStep(s)}
+              // Scroll the strip so the whole focus ring shows, not just the button (the strip's scroll-padding).
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
             >
               {i + 1}. {STEP_NAMES[s]}
             </button>
@@ -414,21 +415,7 @@ function DetailsStep({ character, update }: { character: Character; update: (fn:
     <section className="section stack">
       <div className="row" style={{ alignItems: "center" }}>
         <Portrait name={character.name || "?"} src={character.portrait} />
-        <label className="btn">
-          {character.portrait ? "Change portrait" : "Add a portrait"}
-          <input
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                const portrait = await portraitFromFile(f);
-                update((c) => ({ ...c, portrait }));
-              }
-            }}
-          />
-        </label>
+        <PortraitButton has={!!character.portrait} onPortrait={(portrait) => update((c) => ({ ...c, portrait }))} />
       </div>
       <label className="field">
         <span>Character name</span>

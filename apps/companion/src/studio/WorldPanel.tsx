@@ -18,7 +18,7 @@ import {
   type WorldEntry,
   type WorldKind,
 } from "@mimicbox/table";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWideTable } from "../components/SidePanel";
 import { EyeIcon, EyeOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
@@ -312,8 +312,19 @@ function EntryPage({
     );
   };
   void campaign;
+  // Following a link on the page replaces it: focus moves to the new title instead of staying on a link that now
+  // means something else, or being lost.
+  const page = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(entry.id);
+  useEffect(() => {
+    if (shown.current === entry.id) return;
+    shown.current = entry.id;
+    const at = document.activeElement;
+    if (!at || at === document.body || page.current?.contains(at)) heading.current?.focus();
+  }, [entry.id]);
   return (
-    <article className="entry-page" aria-label={entry.title}>
+    <article className="entry-page" aria-label={entry.title} ref={page}>
       {path.length > 0 && (
         <p className="entry-trail">
           {path.map((p, i) => (
@@ -340,7 +351,9 @@ function EntryPage({
         </div>
       )}
       <div className="entry-head">
-        <h2>{entry.title}</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          {entry.title}
+        </h2>
         <span className="muted small">
           {KIND_NAMES[entry.kind].one}
           {entry.questStatus ? `, ${QUEST_NAMES[entry.questStatus].toLowerCase()}` : ""}

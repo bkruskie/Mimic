@@ -4,6 +4,31 @@ import { downloadJson } from "../lib/download";
 import { useRef, useState } from "react";
 import { go } from "../App";
 import { content, summaryFor, useApp } from "../lib/state";
+import { portraitFromFile } from "../lib/edit";
+
+/** Add or change a portrait: a real button, so it can be reached with Tab, opening the file picker. */
+export function PortraitButton({ has, onPortrait }: { has: boolean; onPortrait: (portrait: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="btn" onClick={() => input.current?.click()}>
+        {has ? "Change portrait" : "Add a portrait"}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        aria-label="Portrait picture"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) onPortrait(await portraitFromFile(f));
+        }}
+      />
+    </>
+  );
+}
 
 export function Portrait({ name, src }: { name: string; src: string | null }) {
   return <span className="portrait">{src ? <img src={src} alt="" /> : name.trim().charAt(0).toUpperCase() || "?"}</span>;
@@ -69,6 +94,9 @@ export function VaultScreen() {
         <button className="btn" onClick={() => go({ name: "join", code: null })} disabled={!vault}>
           Join a game
         </button>
+        <button className="btn" onClick={() => go({ name: "link" })} disabled={!vault}>
+          Link another device
+        </button>
         {entries.length > 0 && (
           <button className="btn" onClick={() => void backUpAll()}>
             Back up all characters
@@ -92,7 +120,7 @@ export function VaultScreen() {
         <div className="empty panel">
           <img src="./icon.svg" alt="" />
           <h2>Your vault is empty</h2>
-          <p className="muted">Build a character to start. Everything is saved on this device and works without an internet connection.</p>
+          <p className="muted">Build a character to start, or bring yours from another device with Link another device. Everything is saved on this device and works without an internet connection.</p>
         </div>
       )}
 

@@ -412,7 +412,7 @@ async function browserBench() {
       console.log(`  scene ${m.name}`);
       await dmTo("maps");
       await dm.page.getByRole("group", { name: "Your maps" }).getByRole("button", { name: new RegExp(`^${m.name}`) }).click();
-      const dmMap = dm.page.getByRole("img", { name: `${m.name}, as you see it` });
+      const dmMap = dm.page.getByRole("group", { name: `${m.name}, as you see it` });
       await dmMap.waitFor();
       await dm.page.getByRole("button", { name: /^Add party tokens/ }).click();
       await dmMap.getByRole("button", { name: "Wren Ashdown" }).waitFor();
@@ -423,7 +423,7 @@ async function browserBench() {
       const dmTokens = await dmMap.locator(".token").count();
 
       if ((await player.page.locator(".table-view").count()) === 0) await player.page.getByRole("button", { name: "Map", exact: true }).click();
-      const playerMap = player.page.getByRole("img", { name: `${m.name}, the parts you can see` });
+      const playerMap = player.page.getByRole("group", { name: `${m.name}, the parts you can see` });
       await eventually(async () => (await playerMap.locator(".map-surface > img").count()) === 64, "the player receives every tile", 120000);
       await eventually(async () => (await playerMap.getByRole("button", { name: "Wren Ashdown" }).count()) === 1, "the player sees their token");
       const playerTokens = await playerMap.locator(".token").count();
