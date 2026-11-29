@@ -25,6 +25,13 @@ export interface TableLink {
   onLeave: (handler: (userId: string) => void) => void;
   /** Device identities currently connected. */
   connected: () => string[];
+  /**
+   * Live media: sends a stream to one device, stops sending it, or hears streams arriving. A link that can't carry
+   * streams (the local-network link, ADR 0006) leaves these out.
+   */
+  addStream?: (stream: MediaStream, to: string) => void;
+  removeStream?: (stream: MediaStream, to: string) => void;
+  onStream?: (handler: (stream: MediaStream, from: string) => void) => void;
   leave: () => Promise<void>;
 }
 
@@ -34,6 +41,9 @@ interface MinimalRoom {
   makeAction: (name: string) => { send: (data: never, options?: { target?: string | string[] }) => Promise<void>; onMessage: (handler: (data: unknown, ctx: { userId: string }) => void) => unknown };
   onUserJoin: (handler: (ctx: { userId: string }) => void) => unknown;
   onUserLeave: (handler: (ctx: { userId: string }) => void) => unknown;
+  addStream: (stream: MediaStream, options?: { target?: string[] }) => Promise<void>;
+  removeStream: (stream: MediaStream, options?: { target?: string[] }) => void;
+  onPeerStream: (handler: (stream: MediaStream, ctx: { userId: string }) => void) => unknown;
   leave: () => Promise<void>;
 }
 
@@ -60,6 +70,20 @@ export async function openLink(options: LinkOptions): Promise<TableLink> {
     onJoin: (handler) => void room.onUserJoin((ctx) => handler(ctx.userId)),
     onLeave: (handler) => void room.onUserLeave((ctx) => handler(ctx.userId)),
     connected: () => Object.keys(room.getUsers()),
+    addStream: (stream, to) => {
+      const target = room.getUsers()[to]?.peerIds ?? [];
+      if (target.length) void room.addStream(stream, { target }).catch(() => undefined);
+    },
+    removeStream: (stream, to) => {
+      const target = room.getUsers()[to]?.peerIds ?? [];
+      if (!target.length) return;
+      try {
+        room.removeStream(stream, { target });
+      } catch {
+        // The device has gone: there is nothing left to stop.
+      }
+    },
+    onStream: (handler) => void room.onPeerStream((stream, ctx) => handler(stream, ctx.userId)),
     leave: () => room.leave(),
   };
 }

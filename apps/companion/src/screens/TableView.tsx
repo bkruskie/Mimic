@@ -12,7 +12,7 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 export { useWideTable };
 import { ScrollIcon } from "../lib/icons";
 import { useTable } from "../lib/table";
-import { CombatBanner, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
+import { CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
 
 const SHORT_STATUS: Record<string, string> = { connected: "Connected", waiting: "Waiting", connecting: "Connecting", denied: "Not let in", error: "Can't connect", idle: "Not connected" };
 const PANEL_TABS = ["party", "journal"] as const;
@@ -77,6 +77,7 @@ export function TableView({
         <span className="table-bar-stat">AC {sheet.ac.value}</span>
         {wide && tools}
         <span className="table-bar-gap" />
+        {wide && <DmSoundControl />}
         {!wide && hasJournal && (
           <button className="chip" onClick={onJournal}>
             Journal
@@ -120,6 +121,7 @@ export function TableView({
             // A phone in portrait: whatever height the map doesn't need goes to the game around it.
             <section className="table-below" aria-label={campaign}>
               <h2 className="visually-hidden">{campaign}</h2>
+              <DmSoundControl />
               <PartyPanel />
             </section>
           )}

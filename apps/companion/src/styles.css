@@ -2704,6 +2704,7 @@ body,
 .sound-row input[type="range"] {
   flex: 0 1 110px;
   min-width: 80px;
+  min-height: var(--target);
   accent-color: var(--brass);
 }
 .sound-row.playing .sound-name {
@@ -2722,7 +2723,45 @@ body,
   gap: 8px;
 }
 .sound-master input {
+  min-height: var(--target);
   accent-color: var(--brass);
+}
+.sound-remote {
+  margin-top: 8px;
+}
+.sound-remote .check {
+  min-height: var(--target);
+}
+.sound-remote p {
+  margin: 4px 0 0;
+  max-width: 70ch;
+}
+
+/* The DM's sound on a player's device: a chip and, once it plays, its volume. */
+.dm-sound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.table-below .dm-sound {
+  margin: 2px 0 8px;
+  flex-wrap: wrap;
+}
+.dm-sound .chip {
+  white-space: nowrap;
+}
+.dm-sound .chip-sound {
+  border-color: var(--brass);
+}
+.dm-sound-volume {
+  width: 110px;
+  min-height: var(--target);
+  accent-color: var(--brass);
+}
+.table-below .dm-sound-volume {
+  flex: 1 1 110px;
+  max-width: 220px;
 }
 
 /* ---------- linking another device ---------- */

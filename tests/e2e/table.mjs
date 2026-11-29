@@ -9,7 +9,7 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/table.mjs
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -532,7 +532,8 @@ try {
   await second.close();
 
   // ----- Sound: the DM adds ambient sound and plays it from this computer -----
-  const wav = join(tmpdir(), "rain-on-the-docks.wav");
+  // A folder of its own: browser tests running side by side would otherwise rewrite the file under the page.
+  const wav = join(mkdtempSync(join(tmpdir(), "mimicbox-sound-")), "rain-on-the-docks.wav");
   {
     // Two seconds of quiet noise, as a WAV file.
     const rate = 8000, n = rate * 2, buf = Buffer.alloc(44 + n * 2);
@@ -550,6 +551,63 @@ try {
   await shot(dm.page, "dm-sound");
   await soundBox.getByRole("button", { name: "Stop all" }).click();
   await eventually(async () => (await soundBox.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "Stop all stops it");
+
+  // ----- Sound for remote players: one live stream from the DM's mix; the player taps to hear it -----
+  const sendToPlayers = soundBox.getByRole("checkbox", { name: "Play for remote players too" });
+  check(!(await sendToPlayers.isChecked()), "sending sound to remote players is off until the DM turns it on");
+  await soundBox.getByRole("button", { name: "Play rain on the docks" }).click();
+  await openTable(alice.page);
+  const aliceSound = alice.page.getByRole("group", { name: "The DM's sound" });
+  await alice.page.waitForTimeout(1500);
+  check((await aliceSound.count()) === 0, "with it off, Alice's phone gets no sound");
+  await sendToPlayers.check();
+  await eventually(async () => /1 player now/.test(await soundBox.innerText()), "the DM turns it on, and sees one player is receiving it");
+  /** The player's audio element: whether it plays, its volume, and whether its stream carries a live audio track. */
+  const heard = (page) => page.locator("audio[data-dm-sound]").evaluate((el) => ({
+    playing: !el.paused,
+    volume: el.volume,
+    live: !!el.srcObject && el.srcObject.getAudioTracks().some((t) => t.readyState === "live"),
+  }));
+  const tapToHear = aliceSound.getByRole("button", { name: "Tap to hear the DM's sound" });
+  await eventually(() => tapToHear.isVisible(), "Alice is offered the DM's sound with a tap");
+  check(!(await heard(alice.page)).playing, "and nothing plays before she taps");
+  await shot(alice.page, "alice-sound-offer");
+  await tapToHear.click();
+  await eventually(async () => { const h = await heard(alice.page); return h.playing && h.live; }, "after a tap her phone plays a live audio track from the DM");
+  // Listen to what arrives: the DM's rain is noise, so the samples are far from silent.
+  const loudness = () => alice.page.locator("audio[data-dm-sound]").evaluate(async (el) => {
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const analyser = ctx.createAnalyser();
+    ctx.createMediaStreamSource(el.srcObject).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      analyser.getFloatTimeDomainData(samples);
+      for (const v of samples) peak = Math.max(peak, Math.abs(v));
+    }
+    await ctx.close();
+    return peak;
+  });
+  const peak = await loudness();
+  check(peak > 0.002, `and it carries the DM's sound (peak ${peak.toFixed(3)})`);
+  await aliceSound.getByLabel("Volume of the DM's sound").fill("0.5");
+  await eventually(async () => (await heard(alice.page)).volume === 0.5, "Alice sets her own volume for it");
+  await shot(alice.page, "alice-sound-playing");
+  await aliceSound.getByRole("button", { name: "Mute the DM's sound" }).click();
+  await eventually(async () => !(await heard(alice.page)).playing && (await tapToHear.count()) === 1, "Mute stops it on her phone");
+  check(JSON.parse(await alice.page.evaluate(() => localStorage.getItem("mimicbox:dm-sound"))).volume === 0.5, "her choice and volume are kept on the phone");
+  await tapToHear.click();
+  await eventually(async () => (await heard(alice.page)).playing && (await heard(alice.page)).volume === 0.5, "tapping again brings it back at her volume");
+  await soundBox.getByRole("button", { name: "Stop all" }).click();
+  await eventually(async () => (await aliceSound.count()) === 0 && !(await heard(alice.page)).playing, "when the DM stops all sound, it stops on Alice's phone and the control goes");
+  await soundBox.getByRole("button", { name: "Play rain on the docks" }).click();
+  await eventually(async () => { const h = await heard(alice.page); return h.playing && h.live; }, "when the DM plays again, Alice hears it again, as she chose");
+  await sendToPlayers.uncheck();
+  await eventually(async () => (await aliceSound.count()) === 0 && !(await heard(alice.page)).live, "turning sending off stops it for players");
+  await soundBox.getByRole("button", { name: "Stop all" }).click();
+  await eventually(async () => (await soundBox.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "and the DM's own sound stops with Stop all");
   await openSheet(alice.page);
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
   await dm.page.getByRole("button", { name: "End combat" }).first().click();

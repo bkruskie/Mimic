@@ -15,6 +15,8 @@ import {
   lanLink,
   openLink,
   parseHostMessage,
+  readHearing,
+  type HearingSettings,
   type Invite,
   type PartyMember,
   type PlayerMessage,
@@ -72,10 +74,37 @@ interface TableState {
   shareRoll: (roll: Extract<PlayerMessage, { t: "roll" }>["roll"]) => void;
   /** The open sheet takes the DM's effects itself, so they land in its own state. */
   setEffectHandler: (handler: ((e: Effect) => void) | null) => void;
+  /** The DM's ambient sound, when the DM sends it to remote players. */
+  dmSound: DmSound;
+}
+
+export interface DmSound {
+  /** The DM is sending sound now. */
+  live: boolean;
+  /** It is playing on this device. */
+  hearing: boolean;
+  volume: number;
+  /** Starts it: call from a tap, which browsers need before a page may play sound. */
+  hear: () => void;
+  mute: () => void;
+  setVolume: (v: number) => void;
 }
 
 const TableContext = createContext<TableState | null>(null);
 const SEAT_SETTING = "tableSeat";
+/** The player's choice about the DM's sound, kept on this device. */
+const HEARING_SETTING = "mimicbox:dm-sound";
+
+const readStoredHearing = (): HearingSettings => {
+  try {
+    return readHearing(localStorage.getItem(HEARING_SETTING));
+  } catch {
+    return readHearing(null);
+  }
+};
+
+/** Whether a stream from the DM still carries a live audio track. */
+const hasAudio = (s: MediaStream | null) => !!s && s.getAudioTracks().some((t) => t.readyState === "live");
 
 type Command = Extract<PlayerMessage, { commandId: string }>;
 
@@ -109,6 +138,12 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [party, setParty] = useState<PartyMember[]>([]);
   const [rolls, setRolls] = useState<SharedRoll[]>([]);
+  // The DM's sound: the stream as it arrives, and this player's choice about it.
+  const [dmStream, setDmStream] = useState<MediaStream | null>(null);
+  const [soundLive, setSoundLive] = useState(false);
+  const [hearing, setHearing] = useState<HearingSettings>(readStoredHearing);
+  const [playingSound, setPlayingSound] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
   const link = useRef<TableLink | null>(null);
   // A local-network link for a seat; it outlives re-renders, because it can't be reopened without the DM.
   const lanSeat = useRef<{ code: string; link: TableLink } | null>(null);
@@ -187,7 +222,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
         if (cancelled || userId !== invite.host) return;
         welcomed.current = false;
         setStatus("waiting");
+        setDmStream(null);
       });
+      // Only the DM's own device can send sound; anyone else's stream is ignored.
+      l.onStream?.((stream, from) => !cancelled && from === invite.host && setDmStream(stream));
       l.onMessage((raw, from) => {
         if (cancelled || from !== invite.host) return; // Only the DM named in the invite speaks for the game.
         const m = parseHostMessage(raw);
@@ -251,6 +289,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       window.clearInterval(retry);
       welcomed.current = false;
+      setDmStream(null);
       const l = link.current;
       link.current = null;
       if (l && l !== lanSeat.current?.link) void l.leave();
@@ -352,11 +391,96 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
   const toggleDoor = useCallback((x: number, y: number) => enqueue({ t: "door", v: PROTOCOL_VERSION, commandId: newId(), x, y }), [enqueue]);
 
-  const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler],
+  // Follow the DM's stream as its track comes and goes (the DM stops all sound, or turns sending off).
+  useEffect(() => {
+    const follow = () => setSoundLive(hasAudio(dmStream));
+    follow();
+    if (!dmStream) return;
+    const tracks = new Set<MediaStreamTrack>();
+    const watch = () => {
+      for (const t of dmStream.getAudioTracks()) if (!tracks.has(t)) {
+        tracks.add(t);
+        t.addEventListener("ended", follow);
+      }
+      follow();
+    };
+    watch();
+    dmStream.addEventListener("addtrack", watch);
+    dmStream.addEventListener("removetrack", follow);
+    return () => {
+      dmStream.removeEventListener("addtrack", watch);
+      dmStream.removeEventListener("removetrack", follow);
+      for (const t of tracks) t.removeEventListener("ended", follow);
+    };
+  }, [dmStream]);
+
+  const saveHearing = useCallback((next: HearingSettings) => {
+    setHearing(next);
+    try {
+      localStorage.setItem(HEARING_SETTING, JSON.stringify(next));
+    } catch {
+      // Storage is full or blocked: the choice lasts until the page closes.
+    }
+  }, []);
+
+  // Play the DM's sound only while it is live and the player chose to hear it. A browser that wants a tap first
+  // refuses, and the control asks for one again; nothing plays unasked.
+  useEffect(() => {
+    const el = audio.current;
+    if (!el) return;
+    el.volume = hearing.volume;
+    if (!soundLive || !hearing.hear || !dmStream) {
+      el.pause();
+      el.srcObject = null;
+      setPlayingSound(false);
+      return;
+    }
+    if (el.srcObject !== dmStream) el.srcObject = dmStream;
+    let current = true;
+    el.play().then(
+      () => current && setPlayingSound(true),
+      () => current && setPlayingSound(false),
+    );
+    return () => {
+      current = false;
+    };
+  }, [soundLive, hearing.hear, dmStream]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (audio.current) audio.current.volume = hearing.volume;
+  }, [hearing.volume]);
+
+  const dmSound = useMemo<DmSound>(
+    () => ({
+      live: soundLive,
+      hearing: soundLive && hearing.hear && playingSound,
+      volume: hearing.volume,
+      hear: () => {
+        const el = audio.current;
+        // Start playing inside the tap itself, which is what lets the browser allow it.
+        if (el && dmStream) {
+          el.srcObject = dmStream;
+          el.volume = hearing.volume;
+          void el.play().then(() => setPlayingSound(true), () => setPlayingSound(false));
+        }
+        saveHearing({ ...hearing, hear: true });
+      },
+      mute: () => saveHearing({ ...hearing, hear: false }),
+      setVolume: (volume: number) => saveHearing({ ...hearing, volume }),
+    }),
+    [soundLive, hearing, playingSound, dmStream, saveHearing],
   );
-  return <TableContext.Provider value={value}>{children}</TableContext.Provider>;
+
+  const value = useMemo<TableState>(
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound],
+  );
+  return (
+    <TableContext.Provider value={value}>
+      {children}
+      {/* The DM's sound plays here, whichever screen is open. It has no controls of its own: see DmSoundControl. */}
+      <audio ref={audio} data-dm-sound hidden />
+    </TableContext.Provider>
+  );
 }
 
 export function useTable(): TableState {

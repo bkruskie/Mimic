@@ -1,121 +1,31 @@
 /**
  * Play → Sound: ambient sound the DM adds (rain, a tavern, a battle theme) and plays from this computer, through
  * its speakers or the TV it's plugged into. Several can play at once, each looping at its own volume, and each
- * fades in and out. Sound files stay on this computer: they aren't sent to players or put in backups.
+ * fades in and out. Sound files stay on this computer: they aren't sent to players or put in backups. The DM can
+ * also send what's playing to remote players, as one live audio stream (see mixer.ts and useHost).
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { deleteSound, loadSound, saveSound, type SoundTrack, type StudioCampaign } from "./store";
+import { mixer } from "./mixer";
+import { deleteSound, saveSound, type SoundTrack, type StudioCampaign } from "./store";
 
 type Update = (fn: (c: StudioCampaign) => StudioCampaign) => void;
 
 /** Largest sound file accepted. */
 const SOUND_MAX_BYTES = 40 * 1024 * 1024;
-const FADE_MS = 1500;
-
-/** The sounds playing on this page, shared by every view of them. */
-const mixer = (() => {
-  const playing = new Map<string, { audio: HTMLAudioElement; url: string; target: number; timer: number }>();
-  const listeners = new Set<() => void>();
-  let master = 1;
-  let snapshot: ReadonlySet<string> = new Set();
-  const changed = () => {
-    snapshot = new Set(playing.keys());
-    listeners.forEach((l) => l());
-  };
-  const fade = (id: string, to: number, then?: () => void) => {
-    const p = playing.get(id);
-    if (!p) return;
-    window.clearInterval(p.timer);
-    const from = p.audio.volume;
-    const start = performance.now();
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    p.timer = window.setInterval(() => {
-      const t = reduce ? 1 : Math.min(1, (performance.now() - start) / FADE_MS);
-      p.audio.volume = Math.max(0, Math.min(1, from + (to - from) * t));
-      if (t >= 1) {
-        window.clearInterval(p.timer);
-        then?.();
-      }
-    }, 50);
-  };
-  const stop = (id: string) => {
-    const p = playing.get(id);
-    if (!p) return;
-    playing.delete(id);
-    changed();
-    const { audio, url } = p;
-    playing.set(`stopping:${id}`, p);
-    fade(`stopping:${id}`, 0, () => {
-      audio.pause();
-      URL.revokeObjectURL(url);
-      playing.delete(`stopping:${id}`);
-    });
-  };
-  return {
-    subscribe(l: () => void) {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    playingIds: () => snapshot,
-    async play(track: SoundTrack): Promise<void> {
-      if (playing.has(track.id)) return;
-      const blob = await loadSound(track.id);
-      if (!blob) throw new Error(`The sound file for ${track.name} isn't on this computer any more.`);
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      audio.loop = track.loop;
-      audio.volume = 0;
-      audio.onended = () => {
-        if (!audio.loop) {
-          playing.delete(track.id);
-          URL.revokeObjectURL(url);
-          changed();
-        }
-      };
-      const target = track.volume * master;
-      playing.set(track.id, { audio, url, target: track.volume, timer: 0 });
-      changed();
-      try {
-        await audio.play();
-      } catch (e) {
-        playing.delete(track.id);
-        URL.revokeObjectURL(url);
-        changed();
-        throw new Error(`The browser wouldn't play ${track.name}: ${(e as Error).message}`);
-      }
-      fade(track.id, target);
-    },
-    stop,
-    stopAll() {
-      for (const id of [...playing.keys()]) if (!id.startsWith("stopping:")) stop(id);
-    },
-    /** A track's own settings changed: follow them without restarting it. */
-    retune(track: SoundTrack) {
-      const p = playing.get(track.id);
-      if (!p) return;
-      p.audio.loop = track.loop;
-      p.target = track.volume;
-      window.clearInterval(p.timer);
-      p.audio.volume = track.volume * master;
-    },
-    get master() {
-      return master;
-    },
-    setMaster(v: number) {
-      master = v;
-      for (const [id, p] of playing) if (!id.startsWith("stopping:")) {
-        window.clearInterval(p.timer);
-        p.audio.volume = p.target * master;
-      }
-    },
-  };
-})();
 
 /** Stops every sound, for leaving a campaign. */
 export const stopAllSound = () => mixer.stopAll();
 
-export function SoundPanel({ campaign, update }: { campaign: StudioCampaign; update: Update }) {
+/** Sending the sound to players who joined over the internet. */
+export interface RemoteSound {
+  on: boolean;
+  set: (on: boolean) => void;
+  /** Players it is being sent to now (each still chooses whether to hear it). */
+  listeners: number;
+}
+
+export function SoundPanel({ campaign, update, remote }: { campaign: StudioCampaign; update: Update; remote: RemoteSound }) {
   const sounds = campaign.sounds ?? [];
   const playing = useSyncExternalStore(mixer.subscribe, mixer.playingIds);
   const [busy, setBusy] = useState(false);
@@ -185,7 +95,20 @@ export function SoundPanel({ campaign, update }: { campaign: StudioCampaign; upd
           </label>
         )}
       </div>
-      {sounds.length > 0 && <p className="muted small">Sound files stay on this computer. Backups leave them out, so keep your own copies.</p>}
+      {sounds.length > 0 && (
+        <div className="sound-remote">
+          <label className="check">
+            <input type="checkbox" checked={remote.on} onChange={(e) => remote.set(e.target.checked)} />
+            Play for remote players too
+          </label>
+          <p className="muted small">
+            {remote.on
+              ? `Players who joined by invite link can hear what plays here${remote.listeners ? `; sending to ${remote.listeners === 1 ? "1 player" : `${remote.listeners} players`} now` : ""}. Each uses some of this computer's upload, about as much as a voice call. Players who joined on this network without internet don't hear it.`
+              : "Sends what plays here to players who joined by invite link, as one live stream. Each player uses some of this computer's upload, about as much as a voice call."}
+          </p>
+          <p className="muted small">Sound files stay on this computer. Backups leave them out, so keep your own copies.</p>
+        </div>
+      )}
       {error && <p className="notice small">{error}</p>}
       <input
         ref={input}

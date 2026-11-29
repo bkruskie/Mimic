@@ -23,7 +23,8 @@
  * tests/e2e/screenshots/a11y/, with a JSON report. Exits non-zero if anything fails.
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -738,7 +739,32 @@ try {
   await dm.getByLabel("HP", { exact: true }).fill("59");
   await dm.getByRole("button", { name: "Add and roll" }).click();
   await dm.getByRole("button", { name: "First turn" }).click();
+  // Ambient sound, playing and sent to the remote player, so its controls are audited on both sides.
+  {
+    const wav = join(mkdtempSync(join(tmpdir(), "mimicbox-sound-")), "rain.wav");
+    const rate = 8000, n = rate, buf = Buffer.alloc(44 + n * 2);
+    buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+    buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round((Math.random() - 0.5) * 2000), 44 + i * 2);
+    writeFileSync(wav, buf);
+    const soundBox = dm.getByRole("region", { name: "Sound", exact: true });
+    await soundBox.getByLabel("Sound files").setInputFiles(wav);
+    await soundBox.getByRole("button", { name: "Play rain" }).click();
+    await soundBox.getByRole("checkbox", { name: "Play for remote players too" }).check();
+  }
   await audit(dm, "play");
+  // The play screen's first view stops above the Sound section: a picture of it at each width and theme.
+  for (const [shape, size] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+    await dm.setViewportSize(size);
+    await dm.waitForTimeout(300);
+    for (const theme of ["dark", "light"]) {
+      await setTheme(dm, theme);
+      await dm.waitForTimeout(150);
+      await dm.getByRole("region", { name: "Sound", exact: true }).screenshot({ path: join(SHOTS, `${String(++shotIndex).padStart(3, "0")}-play-sound-${shape}-${theme}.png`) });
+    }
+  }
+  await setTheme(dm, "dark");
+  await dm.setViewportSize(DESKTOP);
   await dm.getByRole("button", { name: "Stat block for Goblin Boss" }).first().click();
   await dm.getByRole("article", { name: "Goblin Boss stat block" }).waitFor();
   await audit(dm, "play-stat-block", {
@@ -814,8 +840,13 @@ try {
   };
   await openMap();
   await eventually(async () => (await player.locator(".map-surface .pin").count()) === 1, "the player sees the players' pin");
+  await eventually(async () => (await player.getByRole("button", { name: "Tap to hear the DM's sound" }).count()) === 1, "the player is offered the DM's sound");
   await audit(player, "player-map", { prepare: openMap });
   await audit(player, "player-map-landscape", { shapes: { landscape: { width: 844, height: 390 } }, prepare: openMap });
+  await player.getByRole("button", { name: "Tap to hear the DM's sound" }).click();
+  await eventually(async () => (await player.getByLabel("Volume of the DM's sound").count()) === 1, "and hears it after a tap");
+  await audit(player, "player-map-sound", { prepare: openMap });
+  await player.getByRole("button", { name: "Mute the DM's sound" }).click();
 
   // The player's turn: the banner turns pink.
   const openSheetTab = async () => {

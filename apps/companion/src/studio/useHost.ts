@@ -22,8 +22,11 @@ import {
   type Effect,
   type LanPeer,
   type TableLink,
+  soundListeners,
+  streamChanges,
 } from "@mimicbox/table";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { mixer } from "./mixer";
 import { coverTile } from "../lib/mapImages";
 import { getCampaign, loadImage, loadTiles, saveCampaign, STUDIO_CHANNEL, type StudioCampaign } from "./store";
 
@@ -64,6 +67,18 @@ export function useHost(initial: StudioCampaign) {
 
   // Players on the DM's network without internet (ADR 0006), by their local device id.
   const lanPeers = useRef(new Map<string, LanPeer>());
+
+  // The DM's sound for remote players: off until the DM turns it on, remembered for this campaign on this computer.
+  const soundSetting = `mimicbox:send-sound:${initial.id}`;
+  const [sendSound, setSendSoundState] = useState(() => localStorage.getItem(soundSetting) === "1");
+  const setSendSound = useCallback((on: boolean) => {
+    localStorage.setItem(soundSetting, on ? "1" : "0");
+    setSendSoundState(on);
+  }, [soundSetting]);
+  const audible = useSyncExternalStore(mixer.subscribe, mixer.audible);
+  // Players the mixed sound is being sent to, on the current link.
+  const streamedTo = useRef(new Set<string>());
+  const [listeners, setListeners] = useState(0);
 
   /** Sends to one player, over whichever link they came in on; with no one named, to every player. */
   const sendTo = useCallback((msg: unknown, userId?: string) => {
@@ -159,6 +174,8 @@ export function useHost(initial: StudioCampaign) {
     (userId: string) => {
       connectedRef.current.add(userId);
       sent.current.delete(userId);
+      // A new connection has none of the media of an older one: the sound is sent again.
+      streamedTo.current.delete(userId);
       changedConnections();
     },
     [changedConnections],
@@ -167,6 +184,7 @@ export function useHost(initial: StudioCampaign) {
     (userId: string) => {
       connectedRef.current.delete(userId);
       sent.current.delete(userId);
+      streamedTo.current.delete(userId);
       changedConnections();
     },
     [changedConnections],
@@ -260,10 +278,26 @@ export function useHost(initial: StudioCampaign) {
       cancelled = true;
       const l = link.current;
       link.current = null;
+      streamedTo.current = new Set();
+      setListeners(0);
       void l?.leave();
     };
     // A new room or key (a replaced invite link) means a new link; coming back online starts hosting again.
   }, [campaign.room, campaign.key, online]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sends the mixed sound to the players who should hear it, and stops it for those who shouldn't: while the DM
+  // has it on and something is playing, every connected party member on an internet link gets it, late joiners too.
+  useEffect(() => {
+    const l = link.current;
+    const stream = mixer.stream();
+    if (!l?.addStream || !l.removeStream || !stream || status !== "hosting") return;
+    const wanted = soundListeners({ enabled: sendSound, audible, connected, members: campaign.members, local: new Set(lanPeers.current.keys()) });
+    const { add, remove } = streamChanges(streamedTo.current, wanted);
+    for (const u of remove) l.removeStream(stream, u);
+    for (const u of add) l.addStream(stream, u);
+    streamedTo.current = new Set(wanted);
+    setListeners(wanted.length);
+  }, [sendSound, audible, connected, campaign.members, status]);
 
   // The table display: read-only, on this device. It asks for the current view when it opens.
   useEffect(() => {
@@ -313,5 +347,7 @@ export function useHost(initial: StudioCampaign) {
   /** Forget a map's cached tiles, after a new image is saved for it. */
   const forgetTiles = useCallback((mapId: string) => originals.current.delete(mapId), []);
 
-  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer };
+  const remoteSound = { on: sendSound, set: setSendSound, listeners };
+
+  return { campaign, update, status, connected, inviteUrl, sendEffect, forgetTiles, startLanPlayer, remoteSound };
 }
