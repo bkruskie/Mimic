@@ -12,9 +12,14 @@
  * - Copies arrive hidden from players: no square revealed, no handout shown, no entry, paragraph or picture
  *   revealed, no scene done. Nothing becomes the map on the table or the scene being played.
  * - No live state comes along: the party's tokens belong to the other campaign's players and are left out, as
- *   are the tokens of a fight in progress. Tokens the DM placed (an NPC, a statue) come along. The target
- *   campaign's own fight, map and scene are untouched.
+ *   are creatures a fight put on the map (marked `fight`, see map.ts), whether the fight is still running or
+ *   over, and any token in a fight in progress. Tokens the DM placed (an NPC, a statue) come along, and so does a
+ *   fight's creature the DM has since moved in Prepare. The target campaign's own fight, map and scene are untouched.
+ * - Scene art arrives with its picture stored again, never up on the display. Sounds arrive with their audio
+ *   stored again under the new id (the app copies it; sound files only ever live on this computer), and nothing
+ *   starts or stops playing.
  */
+import { ART_MAX, type ArtPiece } from "./art.js";
 import type { Handout, HostCampaign } from "./host.js";
 import type { MapScene } from "./map.js";
 import type { Encounter } from "./encounters.js";
@@ -32,9 +37,22 @@ export interface LibraryPick {
   adventures: string[];
   /** Scenes on their own, such as those in no adventure. */
   scenes: string[];
+  /** Scene art for the table display. */
+  art: string[];
+  /** Ambient sounds (the studio keeps them beside the campaign, on this computer). */
+  sounds: string[];
 }
 
-export const emptyPick = (): LibraryPick => ({ maps: [], entries: [], handouts: [], encounters: [], adventures: [], scenes: [] });
+export const emptyPick = (): LibraryPick => ({ maps: [], entries: [], handouts: [], encounters: [], adventures: [], scenes: [], art: [], sounds: [] });
+
+/** What the library needs of a sound: the studio's tracks carry more (volume, loop), which is copied as it is. */
+export interface LibrarySound {
+  id: string;
+  name: string;
+}
+
+/** A campaign as the studio keeps it: the host's campaign, with its sounds beside it. */
+export type LibraryCampaign = HostCampaign & { sounds?: LibrarySound[] };
 
 export interface LibraryCount {
   maps: number;
@@ -43,15 +61,21 @@ export interface LibraryCount {
   encounters: number;
   adventures: number;
   scenes: number;
+  art: number;
+  sounds: number;
 }
 
-export interface LibraryCopy {
+const noCount = (): LibraryCount => ({ maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0, art: 0, sounds: 0 });
+
+export interface LibraryCopy<C extends LibraryCampaign = LibraryCampaign> {
   /** The target campaign with the copies added. */
-  campaign: HostCampaign;
+  campaign: C;
   /** Map tiles to copy: every tile of map `from` goes under map `to`. */
   tiles: { from: string; to: string }[];
   /** Pictures to copy: the picture kept as `from` is kept again as `to`. */
   images: { from: string; to: string }[];
+  /** Sound files to copy: the audio kept as `from` is kept again as `to`. */
+  sounds: { from: string; to: string }[];
   copied: LibraryCount;
   /** Links left out because what they point at wasn't copied, in plain words. */
   dropped: string[];
@@ -95,7 +119,7 @@ export function withNeeds(c: HostCampaign, pick: LibraryPick): LibraryPick {
 }
 
 /** How many things of each kind a pick copies, counting adventures' scenes. */
-export function countPick(c: HostCampaign, pick: LibraryPick): LibraryCount {
+export function countPick(c: LibraryCampaign, pick: LibraryPick): LibraryCount {
   const has = <T extends { id: string }>(list: T[] | undefined, ids: string[]) => (list ?? []).filter((x) => ids.includes(x.id)).length;
   return {
     maps: has(c.maps, pick.maps),
@@ -104,12 +128,14 @@ export function countPick(c: HostCampaign, pick: LibraryPick): LibraryCount {
     encounters: has(c.encounters, pick.encounters),
     adventures: has(c.adventures, pick.adventures),
     scenes: pickedScenes(c, pick).length,
+    art: has(c.art, pick.art),
+    sounds: has(c.sounds, pick.sounds),
   };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "1 map, 2 world entries and 1 adventure with 3 scenes", or "nothing". */
+/** "1 map, 2 world entries, 1 adventure with 3 scenes and 1 sound", or "nothing". */
 export function describeCount(n: LibraryCount): string {
   const parts = [
     n.maps && plural(n.maps, "map"),
@@ -117,6 +143,8 @@ export function describeCount(n: LibraryCount): string {
     n.handouts && plural(n.handouts, "handout"),
     n.encounters && plural(n.encounters, "encounter"),
     n.adventures ? `${plural(n.adventures, "adventure")}${n.scenes ? ` with ${plural(n.scenes, "scene")}` : ""}` : n.scenes && plural(n.scenes, "scene"),
+    n.art && plural(n.art, "picture for the table", "pictures for the table"),
+    n.sounds && plural(n.sounds, "sound"),
   ].filter((p): p is string => !!p);
   if (!parts.length) return "nothing";
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
@@ -126,8 +154,8 @@ export function describeCount(n: LibraryCount): string {
  * Copies the picked things from `source` into `target`. See the top of this file for what a copy is. The source
  * is not changed; copying a campaign into itself is refused (the target comes back unchanged).
  */
-export function copyToCampaign(source: HostCampaign, target: HostCampaign, pick: LibraryPick, newId: () => string): LibraryCopy {
-  const none: LibraryCopy = { campaign: target, tiles: [], images: [], copied: { maps: 0, entries: 0, handouts: 0, encounters: 0, adventures: 0, scenes: 0 }, dropped: [] };
+export function copyToCampaign<C extends LibraryCampaign>(source: C, target: C, pick: LibraryPick, newId: () => string): LibraryCopy<C> {
+  const none: LibraryCopy<C> = { campaign: target, tiles: [], images: [], sounds: [], copied: noCount(), dropped: [] };
   if (source.id === target.id) return none;
   const now = new Date().toISOString();
   const tiles: LibraryCopy["tiles"] = [];
@@ -139,8 +167,9 @@ export function copyToCampaign(source: HostCampaign, target: HostCampaign, pick:
     return to;
   };
 
-  // Maps: the prepared map, with nothing revealed, and without the party or a fight in progress.
+  // Maps: the prepared map, with nothing revealed, and without the party or a fight's creatures.
   const fighting = new Set((source.combat?.combatants ?? []).flatMap((x) => (x.tokenId ? [x.tokenId] : [])));
+  const fromFight = (t: MapScene["tokens"][number]) => t.fight === true || fighting.has(t.id);
   const mapIds = new Map<string, string>();
   const maps: MapScene[] = (source.maps ?? [])
     .filter((m) => pick.maps.includes(m.id))
@@ -148,11 +177,16 @@ export function copyToCampaign(source: HostCampaign, target: HostCampaign, pick:
       const id = newId();
       mapIds.set(m.id, id);
       tiles.push({ from: m.id, to: id });
+      const left = m.tokens.filter((t) => !t.memberId && fromFight(t)).map((t) => t.name);
+      if (left.length) {
+        const names = left.length > 3 ? `${left.slice(0, 3).join(", ")} and ${left.length - 3} more` : left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0];
+        dropped.push(`The ${m.name} map leaves out ${plural(left.length, "creature")} from a fight (${names}).`);
+      }
       return {
         ...m,
         id,
         revealed: [],
-        tokens: m.tokens.filter((t) => !t.memberId && !fighting.has(t.id)).map((t) => ({ ...t, id: newId() })),
+        tokens: m.tokens.filter((t) => !t.memberId && !fromFight(t)).map((t) => ({ ...t, id: newId() })),
         ...(m.walls ? { walls: [...m.walls] } : {}),
         ...(m.doors ? { doors: m.doors.map((d) => ({ ...d })) } : {}),
         ...(m.explore ? { explore: { ...m.explore } } : {}),
@@ -239,8 +273,29 @@ export function copyToCampaign(source: HostCampaign, target: HostCampaign, pick:
     };
   });
 
+  // Scene art: its picture stored again, and not up on the display. The table holds ART_MAX pictures at most.
+  const art: ArtPiece[] = [];
+  for (const a of source.art ?? []) {
+    if (!pick.art.includes(a.id)) continue;
+    if ((target.art ?? []).length + art.length >= ART_MAX) {
+      dropped.push(`${a.caption || "A picture for the table"} wasn't copied: ${target.name} already has ${ART_MAX} pictures for the table.`);
+      continue;
+    }
+    art.push({ id: newId(), imageId: picture(a.imageId), caption: a.caption });
+  }
+
+  // Sounds: the same track under a new id, so nothing in the target plays because the source's track does.
+  const soundFiles: LibraryCopy["sounds"] = [];
+  const sounds = (source.sounds ?? [])
+    .filter((s) => pick.sounds.includes(s.id))
+    .map((s) => {
+      const id = newId();
+      soundFiles.push({ from: s.id, to: id });
+      return { ...s, id };
+    });
+
   const allAdventures = [...(target.adventures ?? []), ...adventures];
-  const campaign: HostCampaign = {
+  const campaign = {
     ...target,
     maps: [...(target.maps ?? []), ...maps],
     world: [...(target.world ?? []), ...entries],
@@ -248,13 +303,16 @@ export function copyToCampaign(source: HostCampaign, target: HostCampaign, pick:
     encounters: [...(target.encounters ?? []), ...encounters],
     ...(allAdventures.length || target.adventures ? { adventures: allAdventures } : {}),
     scenes: inPlanOrder([...(target.scenes ?? []), ...scenes], allAdventures),
+    ...(art.length || target.art ? { art: [...(target.art ?? []), ...art] } : {}),
+    ...(sounds.length || target.sounds ? { sounds: [...(target.sounds ?? []), ...sounds] } : {}),
     updatedAt: now,
-  };
+  } as C;
   return {
     campaign,
     tiles,
     images,
-    copied: { maps: maps.length, entries: entries.length, handouts: handouts.length, encounters: encounters.length, adventures: adventures.length, scenes: scenes.length },
+    sounds: soundFiles,
+    copied: { maps: maps.length, entries: entries.length, handouts: handouts.length, encounters: encounters.length, adventures: adventures.length, scenes: scenes.length, art: art.length, sounds: sounds.length },
     dropped,
   };
 }

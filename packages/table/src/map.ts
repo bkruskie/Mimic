@@ -29,6 +29,19 @@ export interface Token {
   light?: number;
   /** How far the token sees with no light, in squares. Party tokens only matter. */
   darkvision?: number;
+  /**
+   * A creature a fight put here (running an encounter, or adding to the fight), not one the DM placed. Copies to
+   * another campaign leave it behind (library.ts). Moving it in Prepare makes it the DM's own (placedByDm). The
+   * DM's only: never sent. Absent on every token from before this mark existed.
+   */
+  fight?: true;
+}
+
+/** A token the DM moved in Prepare: part of the prepared map from now on, even if a fight brought it. */
+export function placedByDm(t: Token): Token {
+  if (!t.fight) return t;
+  const { fight: _, ...rest } = t;
+  return rest;
 }
 
 /** A light on the map: a brazier, a lamp, a glowing pool. */
@@ -217,7 +230,7 @@ export function publicMap(m: MapScene, viewer: string | null, activeTokenId: str
     const { x, y } = tokenCell(t);
     if (!shown(x, y)) return false;
     return !seenSet || t.memberId !== null || seenSet.has(cellIndex(m, x, y));
-  });
+  }).map((t) => (t.fight ? placedByDm(t) : t));
   const doors = (m.doors ?? [])
     .map((d) => ({ x: d.index % cols, y: Math.floor(d.index / cols), open: d.open }))
     .filter((d) => shown(d.x, d.y));

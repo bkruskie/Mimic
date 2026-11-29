@@ -27,6 +27,7 @@ import {
   PIN_TEXT_MAX,
   gridKind,
   placePin,
+  placedByDm,
   removePin,
   type GridKind,
   type PinLayer,
@@ -334,7 +335,8 @@ export function MapEditor({
         lights={map.dark ? map.lights ?? [] : undefined}
         onLight={(x, y) => update((c) => ({ ...c, ...toggleLight(c, map.id, { id: newId(), x, y, radius: lightReach }) }))}
         activeTokenId={campaign.activeMapId === map.id ? actingTokenId(campaign) : null}
-        onMove={(t, x, y) => update((c) => ({ ...c, ...explore(saveToken(c, map.id, { ...t, x, y }), map.id) }))}
+        // In Prepare, a creature a fight left behind becomes part of the prepared map once the DM moves it.
+        onMove={(t, x, y) => update((c) => ({ ...c, ...explore(saveToken(c, map.id, { ...(play ? t : placedByDm(t)), x, y }), map.id) }))}
         onPaint={(cells, paintTool) =>
           update((c) => ({
             ...c,
