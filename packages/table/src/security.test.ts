@@ -162,12 +162,13 @@ describe("a whole campaign's secrets", () => {
     expect(own.campaign.maps![0]!.tokens.find((t) => t.id === "bram")).toMatchObject({ x: 2, y: 1 });
   });
   it("stay secret after everything is copied into another campaign, even with its map up", () => {
-    const src = everySecret();
+    // The source has its secret art up on its own display: the copy still arrives with nothing shown.
+    const src = showArt(everySecret(), "SECRET-art");
     let other = createCampaign({ id: "other", name: "The Salt Road", room: "r2", key: "k2" });
     other = handlePlayerMessage(other, "alice", { t: "hello", v, invite: "k2", playerName: "Alice" }, content, newId).campaign;
     other = saveHandout(other, { id: "notice", title: "A notice", body: "Road closed.", imageId: null });
     other = setHandoutRevealed(other, "notice", true);
-    const all = { ...emptyPick(), maps: (src.maps ?? []).map((m) => m.id), entries: (src.world ?? []).map((e) => e.id), handouts: (src.handouts ?? []).map((h) => h.id), encounters: (src.encounters ?? []).map((e) => e.id), adventures: (src.adventures ?? []).map((a) => a.id), scenes: (src.scenes ?? []).map((s) => s.id) };
+    const all = { ...emptyPick(), maps: (src.maps ?? []).map((m) => m.id), entries: (src.world ?? []).map((e) => e.id), handouts: (src.handouts ?? []).map((h) => h.id), encounters: (src.encounters ?? []).map((e) => e.id), adventures: (src.adventures ?? []).map((a) => a.id), scenes: (src.scenes ?? []).map((s) => s.id), art: (src.art ?? []).map((a) => a.id) };
     let c = copyToCampaign(src, other, all, newId).campaign;
     const seeOther = () => [JSON.stringify(playerView(c, new Set(["alice"]), content, "alice")), JSON.stringify(displayView(c, new Set(["alice"]), content))];
     for (const text of seeOther()) {
@@ -181,5 +182,14 @@ describe("a whole campaign's secrets", () => {
       expect(text).toContain("The docks");
       expect(text).not.toContain("SECRET");
     }
+    // The copied art reaches the display only once the DM puts it up there, and players' devices never.
+    const art = c.art!.find((a) => a.caption === "SECRET art")!;
+    expect(c.shownArtId ?? null).toBeNull();
+    c = showArt(c, art.id);
+    const [alice, display] = seeOther();
+    expect(alice).not.toContain("SECRET");
+    expect(alice).not.toContain(art.imageId);
+    expect(display).toContain(art.imageId);
+    expect(display!.replaceAll("SECRET art", "")).not.toContain("SECRET");
   });
 });

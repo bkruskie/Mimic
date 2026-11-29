@@ -254,7 +254,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
               const cx = Math.min(columns(map) - 1, Math.floor(columns(map) / 2) + (i % 5));
               const cy = Math.min(rows(map) - 1, Math.floor(rows(map) / 2) + Math.floor(i / 5));
               const tokenId = newId();
-              next = { ...next, ...saveToken(next, map.id, { id: tokenId, name: x.name, x: cx, y: cy, memberId: null, hidden: x.hidden, color: "#D9476B" }) };
+              next = { ...next, ...saveToken(next, map.id, { id: tokenId, name: x.name, x: cx, y: cy, memberId: null, hidden: x.hidden, color: "#D9476B", fight: true }) };
               next = { ...next, ...addCombatant(next, { ...x, tokenId }) };
             } else next = { ...next, ...addCombatant(next, x) };
           });

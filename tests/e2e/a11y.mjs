@@ -773,6 +773,30 @@ try {
     },
   });
   await dm.keyboard.press("Escape");
+  // Copying a picture for the table and a sound: the picker shows each kind once the campaign has them.
+  await dm.getByRole("region", { name: "Table display" }).getByLabel("Picture for the table display").setInputFiles(join(FIXTURES, "docks.png"));
+  await dm.getByRole("region", { name: "Table display" }).getByRole("button", { name: "Show docks on the display" }).waitFor();
+  await dmTo(dm, "campaign");
+  {
+    const copyBox = dm.getByRole("region", { name: "Copy to another campaign" });
+    await copyBox.getByRole("group", { name: "Pictures for the table" }).getByLabel("docks").check();
+    await copyBox.getByRole("group", { name: "Sounds" }).getByLabel("rain").check();
+    await eventually(async () => copyBox.getByRole("group", { name: "Pictures for the table" }).locator("img").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0), "the picture shows in the picker");
+  }
+  await audit(dm, "prepare-campaign-copy-art-sound");
+  // The picker runs below the first view: a picture of its last kinds at each width and theme.
+  for (const [shape, size] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
+    await dm.setViewportSize(size);
+    await dm.waitForTimeout(300);
+    for (const theme of ["dark", "light"]) {
+      await setTheme(dm, theme);
+      await dm.waitForTimeout(150);
+      const picks = dm.getByRole("region", { name: "Copy to another campaign" }).locator(".scene-picks").last().locator("..");
+      await picks.screenshot({ path: join(SHOTS, `${String(++shotIndex).padStart(3, "0")}-prepare-campaign-copy-picker-${shape}-${theme}.png`) });
+    }
+  }
+  await setTheme(dm, "dark");
+  await dm.setViewportSize(DESKTOP);
   await dmTo(dm, "sessions");
   await audit(dm, "prepare-sessions");
   await dmTo(dm, "play");
