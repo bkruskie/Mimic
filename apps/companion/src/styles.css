@@ -2415,3 +2415,90 @@ body,
   font-size: clamp(16px, 1.3vw, 22px);
   padding: 8px 12px;
 }
+
+/* Scene art on the table display: the picture as large as the screen allows, its caption beneath. */
+.display-art {
+  margin: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  background: #0d090f;
+}
+.display-fill .display-art {
+  height: 100vh;
+}
+.display-art img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.display-fill .display-art img {
+  width: 100%;
+  height: 100%;
+}
+.layout-party .display-art {
+  border-radius: var(--r-md);
+  overflow: hidden;
+  max-height: 60vh;
+}
+.layout-party .display-art img {
+  max-height: 60vh;
+}
+.display-art figcaption {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(16px, 4vh, 48px);
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 10px 24px;
+  border-radius: 999px;
+  background: rgba(13, 9, 15, 0.72);
+  color: #efe4d2;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 40px);
+  text-align: center;
+}
+.art-grid {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+.art-card {
+  display: grid;
+  gap: 4px;
+}
+.art-thumb {
+  padding: 0;
+  border: 2px solid var(--seam);
+  border-radius: var(--r-sm);
+  background: #0d090f;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  cursor: pointer;
+}
+.art-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  margin: 0;
+  border-radius: 0;
+}
+.art-card.shown .art-thumb {
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 0 2px var(--brass-bright);
+}
+.art-card .input-small {
+  width: 100%;
+}
+.art-showing {
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--brass) 12%, transparent);
+}
