@@ -43,6 +43,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BackIcon } from "../lib/icons";
 import { scaleHandoutImage } from "../lib/mapImages";
 import { StoredImage } from "./pictures";
+import { CopyToCampaign } from "./CopyToCampaign";
 import { deleteCampaign, deleteImage, getCampaign, listCampaigns, loadImage, loadTiles, relaysFromAddress, saveCampaign, saveImage, saveTiles, type StudioCampaign } from "./store";
 import { MapEditor, MapsPanel } from "./MapsPanel";
 import { SessionPlay, SessionsPanel } from "./Sessions";
@@ -434,6 +435,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                     Download a backup
                   </button>
                 </section>
+                <CopyToCampaign campaign={campaign} />
                 <section className="section">
                   {confirmDelete ? (
                     <div className="row">

@@ -710,6 +710,17 @@ try {
 
   await dmTo(dm, "campaign");
   await audit(dm, "prepare-campaign");
+  // Copy to another campaign: a second campaign to copy into, and an adventure ticked with what it uses.
+  const second = await dm.context().newPage();
+  await second.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}`);
+  await second.getByLabel("Campaign name").fill("The Salt Road");
+  await second.getByRole("button", { name: "Create campaign" }).click();
+  await second.getByRole("heading", { name: "The Salt Road" }).waitFor();
+  await second.close();
+  await dmTo(dm, "world");
+  await dmTo(dm, "campaign");
+  await dm.getByRole("region", { name: "Copy to another campaign" }).getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
+  await audit(dm, "prepare-campaign-copy");
 
   console.log("Play");
   await dmTo(dm, "play");
