@@ -595,6 +595,12 @@ try {
   await eventually(() => tapToHear.isVisible(), "Alice is offered the DM's sound with a tap");
   check(!(await heard(alice.page)).playing, "and nothing plays before she taps");
   await shot(alice.page, "alice-sound-offer");
+  await alice.page.setViewportSize({ width: 844, height: 390 });
+  await eventually(
+    async () => (await alice.page.locator(".table-bar").getByRole("button", { name: "Sound: tap to hear the DM's sound" }).count()) === 1,
+    "held sideways, the offer sits in the map's top bar, not only in the folded panel",
+  );
+  await alice.page.setViewportSize({ width: 390, height: 844 });
   await tapToHear.click();
   await eventually(async () => { const h = await heard(alice.page); return h.playing && h.live; }, "after a tap her phone plays a live audio track from the DM");
   // Listen to what arrives: the DM's rain is noise, so the samples are far from silent.

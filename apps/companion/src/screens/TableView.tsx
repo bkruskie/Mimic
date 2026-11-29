@@ -84,8 +84,10 @@ export function TableView({
         <span className="table-bar-stat">AC {sheet.ac.value}</span>
         {wide && tools}
         <span className="table-bar-gap" />
-        {/* On its side the bar has room only for the map's own controls; the DM's sound moves into the panel. */}
+        {/* On its side the bar keeps a one-word sound button, so the offer to hear the DM's sound is never hidden in the
+            folded panel; the full control (with volume) is in the panel. */}
         {wide && !overlay && <DmSoundControl />}
+        {overlay && <DmSoundControl compact />}
         {!wide && hasJournal && (
           <button className="chip" onClick={onJournal}>
             Journal
