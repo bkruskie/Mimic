@@ -230,7 +230,9 @@ export function removeMember(campaign: HostCampaign, userId: string): HostCampai
   delete members[userId];
   const seen = { ...campaign.seen };
   delete seen[userId];
-  return touch({ ...campaign, members, seen });
+  // Creatures they controlled go back to the DM.
+  const maps = campaign.maps?.map((m) => (m.tokens.some((t) => t.controller === userId) ? { ...m, tokens: m.tokens.map(({ controller, ...t }) => (controller === userId ? t : { ...t, ...(controller ? { controller } : {}) })) } : m));
+  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}) });
 }
 
 /** A new room and key: every earlier invite link stops working, and members need the new link. */

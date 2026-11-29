@@ -348,6 +348,25 @@ try {
     const b = await dmToken.boundingBox();
     return b.x - box.x > 100 * k;
   }, "Alice's move shows on the DM's map");
+  // The DM hands Alice a familiar standing in the fog: she sees it and moves it like her own token.
+  await dm.page.getByLabel("Creature token").fill("Owl");
+  await dm.page.getByRole("checkbox", { name: "Hidden" }).last().uncheck();
+  await dm.page.getByRole("button", { name: "Add token" }).click();
+  await dm.page.getByLabel("Who moves Owl").selectOption({ label: "Alice" });
+  const aliceOwl = aliceMap.getByRole("button", { name: "Owl" });
+  await eventually(async () => (await aliceOwl.count()) === 1, "Alice sees the owl the DM handed her, though it stands in the fog");
+  await aliceOwl.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
+  const dmOwl = dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: "Owl" });
+  const owlStart = (await dmOwl.boundingBox()).x;
+  const ob = await aliceOwl.boundingBox();
+  await alice.page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+  await alice.page.mouse.down();
+  await alice.page.mouse.move(ob.x + ob.width / 2 - 100 * ak, ob.y + ob.height / 2, { steps: 5 });
+  await alice.page.mouse.up();
+  await eventually(async () => (await dmOwl.boundingBox()).x < owlStart - 50 * k, "Alice's move of the owl shows on the DM's map");
+  check((await dm.page.getByRole("list", { name: "Tokens" }).getByText(/Owl, moved by Alice/).count()) > 0, "the DM's token list says who moves the owl");
+  await dm.page.getByRole("button", { name: "Remove Owl" }).click();
+  await eventually(async () => (await aliceOwl.count()) === 0, "the owl leaves Alice's map when the DM removes it");
   // Alice measures three squares across.
   await alice.page.getByRole("button", { name: "Measure" }).click();
   const as = await aliceMap.locator(".map-surface").boundingBox();
