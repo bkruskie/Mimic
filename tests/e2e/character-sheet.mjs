@@ -398,20 +398,72 @@ try {
   check(acAfter === acBefore + 1 && /Hexblade Dagger/.test(tabText), "homebrew added just before a reload survives it");
 
   // ----- Tablet and desktop: every section side by side, no tab bar -----
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(250);
+  check((await page.locator(".tabbar").count()) === 1, "a phone on its side keeps the tab bar");
+  const SECTIONS = ["Actions", "Abilities and skills", "Spells", "Inventory", "Features", "Notes"];
+  const HEADINGS = ["Attacks", "Abilities", "Skills", "Spell slots", "Inventory", "Features and traits", "Homebrew", "Notes", "Character"];
+  const hpNow = async () => Number((await page.locator(".hp-value").innerText()).split("/")[0].trim());
   for (const [width, height, cols] of [
-    [1024, 768, 2],
-    [1440, 900, 3],
+    [820, 1180, 2],
+    [1180, 820, 3],
+    [1366, 900, 3],
+    [1920, 1080, 5],
   ]) {
+    const at = `${width}×${height}`;
     await page.setViewportSize({ width, height });
-    await page.waitForTimeout(250);
-    check((await page.locator(".tabbar").count()) === 0, `${width} px wide: no tab bar`);
-    check((await page.locator(".sheet-col").count()) === cols, `${width} px wide: ${cols} columns`);
-    const all = await page.locator("main").innerText();
-    check(["Attacks", "Features and traits", "Homebrew", "Spell slots"].every((h) => all.includes(h)), `${width} px wide: actions, spells and notes all show at once`);
+    await page.waitForTimeout(300);
+    check((await page.locator(".tabbar").count()) === 0, `${at}: no tab bar`);
+    const blocks = await page.locator(".sheet-block").evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { name: el.getAttribute("aria-label"), left: r.left, right: r.right, top: r.top + scrollY, bottom: r.bottom + scrollY, shown: r.height > 0 && getComputedStyle(el).visibility === "visible" };
+      }),
+    );
+    check(SECTIONS.every((n) => blocks.some((b) => b.name === n && b.shown)), `${at}: every section shows at once (${SECTIONS.join(", ")})`);
+    check(new Set(blocks.map((b) => Math.round(b.left))).size === cols, `${at}: ${cols} columns`);
+    const overlap = blocks.some((a, i) => blocks.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+    check(!overlap, `${at}: no section overlaps another`);
+    for (const h of HEADINGS) check(await page.getByRole("heading", { name: h, exact: true }).first().isVisible(), `${at}: "${h}" is on the page`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    check(overflow <= 0, `${width} px wide: nothing runs off the side of the screen`);
-    await shot(`sheet-${width}`);
+    check(overflow <= 0 && blocks.every((b) => b.right <= width), `${at}: nothing runs off the side of the screen`);
+    // Columns are packed: the page is no taller than the tallest column, so short columns leave no gap below.
+    const tallest = Math.max(...blocks.map((b) => b.bottom));
+    const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    check(pageHeight - tallest < 200, `${at}: the page ends with the tallest column`);
+    await shot(`sheet-${width}x${height}`);
+
+    // Rolling and hit points still work.
+    await page.locator(".ability", { hasText: "Strength" }).first().click();
+    await page.locator(".roll-result .total").waitFor();
+    check(/Strength/.test(await page.getByRole("dialog").innerText()), `${at}: tapping Strength rolls a check`);
+    await page.keyboard.press("Escape");
+    const before = await hpNow();
+    await page.locator(".hp-vital").click();
+    await page.getByLabel("Amount").fill("3");
+    await tap("button", "Take damage");
+    check((await hpNow()) === before - 3, `${at}: taking 3 damage leaves ${before - 3} HP`);
+    await page.getByLabel("Amount").fill("3");
+    await tap("button", "Heal");
+    check((await hpNow()) === before, `${at}: healing 3 brings it back to ${before}`);
+    await page.keyboard.press("Escape");
+    await page.locator(".sheet-top").getByRole("button", { name: "Roll dice" }).click();
+    await page.getByRole("button", { name: "d20", exact: true }).click();
+    const d20 = Number(await page.locator(".roll-result .total").innerText());
+    check(d20 >= 1 && d20 <= 20 && (await page.locator(".die-fab").count()) === 0, `${at}: the dice sit in the top bar (rolled ${d20}), not over the columns`);
+    await page.keyboard.press("Escape");
   }
+  // Turning a tablet keeps what's open: the sections stay mounted as the columns change.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.waitForTimeout(250);
+  await tap("button", "Level up");
+  await page.getByRole("button", { name: "Reach level 12" }).waitFor();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForTimeout(300);
+  check(await page.getByRole("button", { name: "Reach level 12" }).isVisible(), "turning the tablet keeps the level-up dialog open");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.waitForTimeout(250);
   await page.getByText(/choices are still open/).click();
   await page.waitForTimeout(600);
   check(await page.locator("#todo").evaluate((el) => el.getBoundingClientRect().top < window.innerHeight), "the To do banner scrolls to the open choices");

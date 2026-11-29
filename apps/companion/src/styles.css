@@ -1074,44 +1074,70 @@ details.feature[open] {
   color: var(--bone);
 }
 
-/* ---------- tablet and desktop: every section side by side ---------- */
+/* ---------- tablet and desktop: every section side by side ----------
+ * The sheet's sections sit in columns of at least 350 pixels (SheetColumns works out how many fit, from 2 on a
+ * tablet held upright to 5 on a very wide screen), with no tab bar. Each section is pushed down by the ones above it
+ * in its column, so short columns leave no gaps. The top bar shrinks to one line where it fits, and the dice move
+ * into it instead of floating over the right-hand column. Phones keep the tabs above. */
 .sheet-grid {
   display: grid;
-  gap: 0 32px;
+  column-gap: 24px;
   align-items: start;
 }
-.sheet-col {
+.sheet-block {
+  grid-row: 1;
   min-width: 0;
+}
+.sheet-block > :first-child {
+  margin-top: 8px;
 }
 .sheet-grid .ability-grid {
   grid-template-columns: repeat(3, 1fr);
 }
-@media (min-width: 900px) {
-  .screen.wide,
-  .sheet-top-inner.wide {
-    max-width: 1480px;
-  }
-  .screen.wide {
-    padding-bottom: 120px;
-  }
-  .sheet-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .screen.wide ~ .die-fab {
-    bottom: calc(24px + var(--safe-bottom));
-    right: 24px;
-  }
+.screen.wide,
+.sheet-top-inner.wide {
+  max-width: 2000px;
 }
-@media (min-width: 1280px) {
-  .sheet-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.screen.wide {
+  padding-bottom: calc(32px + var(--safe-bottom));
 }
-@media (min-width: 900px) {
-  .sheet-top-inner.wide .vitals {
-    grid-template-columns: minmax(0, 460px) auto auto auto;
-    justify-content: start;
-  }
+.sheet-top-inner.wide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.sheet-top-inner.wide .sheet-title {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.sheet-top-inner.wide .vitals {
+  grid-template-columns: minmax(180px, 300px) repeat(4, auto);
+  margin-top: 0;
+}
+/* A heading the phone's tab already gives, such as Spellcasting. */
+.screen:not(.wide) .sheet-wide-only {
+  display: none;
+}
+.sheet-flags {
+  margin-top: 8px;
+}
+.sheet-top-inner.wide .sheet-flags {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+.vital-dice {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  color: var(--bone);
+}
+.vital-dice svg {
+  width: 26px;
+  height: 26px;
+  color: var(--tongue-text);
 }
 
 /* ---------- at a DM's table ---------- */
