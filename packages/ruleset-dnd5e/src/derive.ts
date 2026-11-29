@@ -3,7 +3,7 @@
  * Nothing here is saved. Each value carries its sources so the sheet can explain it.
  */
 import { DiceSyntaxError, parseDice } from "@mimicbox/dice";
-import { findBackground, findClass, findSpecies } from "./content.js";
+import { findBackground, findClass, speciesOf } from "./content.js";
 import {
   CAPSTONE_ABILITIES,
   CLASS_CHOICES,
@@ -224,7 +224,7 @@ export function derive(character: Character, content: Content): DerivedSheet {
   const proficiencyBonus = 2 + Math.floor((level - 1) / 4);
   const primary = entries[0];
   const primaryClass = primary ? findClass(content, primary.id) : null;
-  const species = findSpecies(content, build.species.id);
+  const species = speciesOf(content, character);
   const speciesChoice = SPECIES_CHOICES[species.id];
   const speciesOption = speciesChoice?.options.find((o) => o.id === build.species.option) ?? null;
   const background = findBackground(content, build.background.id);
