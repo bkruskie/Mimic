@@ -401,21 +401,44 @@ try {
   await shot(dm.page, "dm-pins");
   await shot(alice.page, "alice-pins");
 
-  // The table view uses the screen (docs/design.md): the map fills a phone in portrait, and on its side the map
-  // shares the screen with a side panel that folds away and is remembered.
+  // The table view uses the screen (docs/design.md): the map fills a phone in portrait; on its side the map fills
+  // the screen and the side panel slides in over it; on a tablet the panel sits beside the map, folds away and is
+  // remembered.
   const portraitBox = await alice.page.locator(".table-map .map-box").boundingBox();
   const portraitSurface = await alice.page.locator(".table-map .map-surface").boundingBox();
   check(portraitBox.width > 390 * 0.9 && portraitBox.height <= portraitSurface.height + 2, `in portrait the map takes the phone's width with no empty band below it (${Math.round(portraitBox.width)} by ${Math.round(portraitBox.height)} pixels)`);
   check(/Wren Ashdown/.test(await alice.page.locator(".table-below").innerText()), "and the party fills the space under the map");
-  await alice.page.setViewportSize({ width: 844, height: 390 });
-  await alice.page.getByRole("complementary", { name: "Side panel" }).waitFor();
-  check((await alice.page.getByRole("navigation", { name: "Sheet sections" }).count()) === 0, "on its side, the sheet tabs give way to the map");
-  check(/Wren Ashdown/.test(await alice.page.getByRole("complementary", { name: "Side panel" }).innerText()), "and the party sits in a side panel beside it");
-  await shot(alice.page, "alice-landscape");
+  const sidePanel = alice.page.getByRole("complementary", { name: "Side panel" });
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+  ]) {
+    const at = `${width}×${height}`;
+    await alice.page.setViewportSize({ width, height });
+    await alice.page.getByRole("button", { name: "Show the side panel" }).waitFor();
+    check((await alice.page.getByRole("navigation", { name: "Sheet sections" }).count()) === 0 && (await sidePanel.count()) === 0, `${at}: on its side the map has the screen, the panel folded away`);
+    const mapBox = await alice.page.locator(".table-map .map-box").boundingBox();
+    check(mapBox.width > width * 0.95, `${at}: the map takes the whole width (${Math.round(mapBox.width)} of ${width} pixels)`);
+    await alice.page.getByRole("button", { name: "Show the side panel" }).click();
+    await sidePanel.waitFor();
+    const panelBox = await sidePanel.boundingBox();
+    const mapUnder = await alice.page.locator(".table-map .map-box").boundingBox();
+    check(Math.round(panelBox.x + panelBox.width) >= width - 1 && Math.abs(mapUnder.width - mapBox.width) < 2, `${at}: the panel slides in over the map's right-hand edge, leaving the map its size`);
+    check(/Wren Ashdown/.test(await sidePanel.innerText()), `${at}: and the party is in it`);
+    await shot(alice.page, `alice-landscape-${width}`);
+    await alice.page.getByRole("button", { name: "Hide the side panel" }).click();
+    await sidePanel.waitFor({ state: "detached" });
+  }
+  check((await alice.page.evaluate(() => JSON.parse(localStorage.getItem("mimicbox:table-layout-sideways") ?? "{}").open)) === false, "on its side the folded panel is remembered on the device");
+  await alice.page.setViewportSize({ width: 1180, height: 820 });
+  await sidePanel.waitFor();
+  const besideMap = await alice.page.locator(".table-map .map-box").boundingBox();
+  const besidePanel = await sidePanel.boundingBox();
+  check(besideMap.x + besideMap.width <= besidePanel.x + 1, "on a tablet the panel sits beside the map");
   await alice.page.getByRole("button", { name: "Hide the side panel" }).click();
-  await alice.page.getByRole("complementary", { name: "Side panel" }).waitFor({ state: "detached" });
+  await sidePanel.waitFor({ state: "detached" });
   const foldedMap = await alice.page.locator(".table-map .map-box").boundingBox();
-  check(foldedMap.width > 844 * 0.9, `folding the panel gives the map the whole width (${Math.round(foldedMap.width)} of 844 pixels)`);
+  check(foldedMap.width > 1180 * 0.9, `folding the panel gives the map the whole width (${Math.round(foldedMap.width)} of 1180 pixels)`);
   check((await alice.page.evaluate(() => JSON.parse(localStorage.getItem("mimicbox:table-layout") ?? "{}").open)) === false, "and the folded layout is remembered on the device");
   await alice.page.getByRole("button", { name: "Show the side panel" }).click();
   await alice.page.setViewportSize({ width: 390, height: 844 });

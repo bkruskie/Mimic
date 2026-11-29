@@ -10,7 +10,7 @@ import { AbilitiesTab } from "./sheet/AbilitiesTab";
 import { ActionsTab } from "./sheet/ActionsTab";
 import { GearTab } from "./sheet/GearTab";
 import { NotesTab } from "./sheet/NotesTab";
-import { SheetColumns, useColumns } from "./sheet/SheetColumns";
+import { SheetColumns, useSheetShape } from "./sheet/SheetColumns";
 import { SpellsTab } from "./sheet/SpellsTab";
 import { Portrait } from "./VaultScreen";
 import { Drawer } from "../components/Drawer";
@@ -45,8 +45,9 @@ export function SheetScreen({ id }: { id: string }) {
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem(`tab:${id}`) as Tab | null) ?? "actions");
   const [lastAsk, setLastAsk] = useState<RollAsk | null>(null);
   const [drawer, setDrawer] = useState<"hp" | "conditions" | "dice" | "history" | "party" | "journal" | null>(null);
-  const cols = useColumns();
-  const wideTable = useWideTable();
+  const { cols, sideways } = useSheetShape();
+  // A phone on its side lays the table's panels over the map, like a wider screen lays them beside it.
+  const wideTable = useWideTable() || sideways;
   const table = useTable();
   const atTable = table.seat?.characterId === id;
   // In a game, the sheet and the table (the map) are two views of the same screen.
@@ -108,6 +109,30 @@ export function SheetScreen({ id }: { id: string }) {
   // Sheet tabs show on phones; in the table view only in portrait, where the map sits between the bar and them.
   const showTabs = cols === 1 && (view === "sheet" || !wideTable);
   const rollInitiative = () => ask({ label: "Initiative", expression: "", d20Modifier: sheet.initiative.value });
+  // The top bar's shape: one line on a phone on its side, a wrapped line wide, two rows on a phone held upright.
+  const topShape = sideways ? "sheet-top-inner side" : cols > 1 ? "sheet-top-inner wide" : "sheet-top-inner";
+  const conditionText = [...character.state.conditions, ...(character.state.exhaustion > 0 ? [`Exhaustion ${character.state.exhaustion}`] : [])].join(", ");
+  // On its side, the game's chips leave the one-line bar and head the content instead.
+  const gameChips = (
+    <>
+      {character.state.heroicInspiration && <span className="chip" aria-pressed="true">Heroic Inspiration</span>}
+      {atTable && table.world.length > 0 && (
+        <button className="chip" onClick={() => setDrawer("journal")}>
+          Journal
+        </button>
+      )}
+      {atTable && !sideways && (
+        <button className="chip" onClick={() => setView("table")}>
+          Map
+        </button>
+      )}
+      {atTable && (
+        <button className={`chip chip-table ${table.status}`} onClick={() => setDrawer("party")}>
+          {tableStatusText(table.status, table.invite?.campaign ?? "the game")}
+        </button>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -116,6 +141,7 @@ export function SheetScreen({ id }: { id: string }) {
           character={character}
           sheet={sheet}
           wide={wideTable}
+          overlay={sideways}
           onSheet={showTabs ? null : () => setView("sheet")}
           onHp={() => setDrawer("hp")}
           onParty={() => setDrawer("party")}
@@ -125,7 +151,7 @@ export function SheetScreen({ id }: { id: string }) {
       ) : (
       <>
       <header className="sheet-top">
-        <div className={cols > 1 ? "sheet-top-inner wide" : "sheet-top-inner"}>
+        <div className={topShape}>
           <div className="sheet-title">
             <button className="btn btn-quiet" style={{ padding: "6px" }} aria-label="Back to the vault" onClick={() => go({ name: "vault" })}>
               <BackIcon width={22} height={22} />
@@ -140,7 +166,7 @@ export function SheetScreen({ id }: { id: string }) {
           </div>
           <div className="vitals">
             <button className="vital hp-vital" onClick={() => setDrawer("hp")}>
-              <span className="label">Hit points</span>
+              <span className="label">{sideways ? "HP" : "Hit points"}</span>
               <span className="hp-value">
                 {sheet.hp.current}
                 <small> / {sheet.hp.max.value}</small>
@@ -163,13 +189,19 @@ export function SheetScreen({ id }: { id: string }) {
               <span className="label">Speed</span>
               <span className="value">{sheet.speed.value}</span>
             </div>
-            {cols > 1 && (
+            {sideways && (
+              <button className={conditionText ? "chip chip-condition side-conditions" : "chip side-conditions"} onClick={() => setDrawer("conditions")}>
+                {conditionText || "Conditions"}
+              </button>
+            )}
+            {(cols > 1 || sideways) && (
               <button className="vital vital-dice" onClick={() => setDrawer("dice")}>
                 <D20Icon aria-hidden="true" />
                 <span className="label">Roll dice</span>
               </button>
             )}
           </div>
+          {!sideways && (
           <div className="row sheet-flags">
             {character.state.conditions.map((c) => (
               <button key={c} className="chip chip-condition" onClick={() => setDrawer("conditions")}>
@@ -181,30 +213,17 @@ export function SheetScreen({ id }: { id: string }) {
                 Exhaustion {character.state.exhaustion}
               </button>
             )}
-            {character.state.heroicInspiration && <span className="chip" aria-pressed="true">Heroic Inspiration</span>}
-            {atTable && table.world.length > 0 && (
-              <button className="chip" onClick={() => setDrawer("journal")}>
-                Journal
-              </button>
-            )}
-            {atTable && (
-              <button className="chip" onClick={() => setView("table")}>
-                Map
-              </button>
-            )}
-            {atTable && (
-              <button className={`chip chip-table ${table.status}`} onClick={() => setDrawer("party")}>
-                {tableStatusText(table.status, table.invite?.campaign ?? "the game")}
-              </button>
-            )}
+            {gameChips}
             <button className="chip" onClick={() => setDrawer("conditions")}>
               {character.state.conditions.length || character.state.exhaustion ? "Edit conditions" : "Add a condition"}
             </button>
           </div>
+          )}
         </div>
       </header>
 
-      <main className={cols > 1 ? "screen wide" : "screen"} style={{ paddingTop: 8 }}>
+      <main className={cols > 1 ? "screen wide" : sideways ? "screen side" : "screen"} style={{ paddingTop: 8 }}>
+        {sideways && (character.state.heroicInspiration || atTable) && <div className="row sheet-flags">{gameChips}</div>}
         {atTable && table.combat && <CombatBanner sheet={sheet} onRollInitiative={rollInitiative} onOpen={() => setDrawer("party")} />}
         {sheet.pending.length > 0 && (cols > 1 || tab !== "notes") && (
           <button
@@ -243,14 +262,14 @@ export function SheetScreen({ id }: { id: string }) {
       )}
 
       {/* Wide, the dice sit in the top bar instead, so the button never covers the right-hand column. */}
-      {(cols === 1 || view === "table") && (
+      {((cols === 1 && !sideways) || view === "table") && (
         <button className={showTabs ? "die-fab" : "die-fab no-tabs"} aria-label="Roll dice" onClick={() => setDrawer("dice")}>
           <D20Icon />
         </button>
       )}
 
       {showTabs && (
-        <nav className="tabbar" aria-label="Sheet sections">
+        <nav className={sideways ? "tabbar rail" : "tabbar"} aria-label="Sheet sections">
           {(
             [
               ["actions", SwordIcon],

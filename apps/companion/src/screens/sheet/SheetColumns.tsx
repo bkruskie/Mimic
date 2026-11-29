@@ -14,15 +14,31 @@ export function columnsFor(width: number, height: number): number {
   return Math.max(2, Math.min(MAX_COLUMNS, Math.floor((width - 32 + GAP) / (MIN_COLUMN + GAP))));
 }
 
-export function useColumns(): number {
-  const measure = () => (typeof window === "undefined" ? 1 : columnsFor(window.innerWidth, window.innerHeight));
-  const [cols, setCols] = useState(measure);
+/**
+ * A phone on its side: one column, wider than tall, and too short for a top bar and a bottom tab bar (under 520
+ * pixels tall). The sheet then gets a one-line top bar and its tabs in a rail down the left, so the content keeps
+ * the height; the table view lays its panels over the map instead of beside it.
+ */
+export function sidewaysFor(width: number, height: number): boolean {
+  return columnsFor(width, height) === 1 && width > height && height < 520;
+}
+
+/** The sheet's shape at this window size: how many columns, and whether it is a phone on its side. */
+export function useSheetShape(): { cols: number; sideways: boolean } {
+  const measure = () =>
+    typeof window === "undefined"
+      ? { cols: 1, sideways: false }
+      : { cols: columnsFor(window.innerWidth, window.innerHeight), sideways: sidewaysFor(window.innerWidth, window.innerHeight) };
+  const [shape, setShape] = useState(measure);
   useEffect(() => {
-    const onResize = () => setCols(measure());
+    const onResize = () => {
+      const next = measure();
+      setShape((s) => (s.cols === next.cols && s.sideways === next.sideways ? s : next));
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  return cols;
+  return shape;
 }
 
 export interface SheetSection {

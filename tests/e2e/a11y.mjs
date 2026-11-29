@@ -5,7 +5,8 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/a11y.mjs
  *
  * A DM hosts a game over a relay on this machine and a player joins with a character, as in table.mjs, so every
- * screen has real content. On each screen, at 390 and 1366 pixels wide (the sheet also at 820 and 1180, a tablet both ways up), in the dark and light themes, it checks:
+ * screen has real content. On each screen, at 390 and 1366 pixels wide (the sheet also at 820 and 1180, a tablet both ways up; the sheet,
+ * the builder and the player's map also on a phone on its side, 844 by 390), in the dark and light themes, it checks:
  *
  * - text contrast (WCAG 2.2 AA: 4.5:1, or 3:1 for large text) of every visible piece of text, placeholders and
  *   field values against the first opaque background behind it. The grain texture is ignored (the solid colour under
@@ -65,6 +66,9 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1366, height: 900 };
 const TABLET = { width: 820, height: 1180 };
 const TABLET_LANDSCAPE = { width: 1180, height: 820 };
+// A phone on its side: the sheet's one-line bar and tab rail, the builder, and the map with its panel over it.
+const PHONE_LANDSCAPE = { width: 844, height: 390 };
+const SMALL_PHONE_LANDSCAPE = { width: 667, height: 375 };
 const errors = [];
 async function device(name, viewport) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
@@ -570,7 +574,7 @@ try {
   await player.getByRole("button", { name: "Build a character", exact: true }).first().click();
   await player.getByRole("button", { name: /^Rogue/ }).click();
   await player.getByText("Sneak Attack").first().waitFor();
-  await audit(player, "builder-class");
+  await audit(player, "builder-class", { shapes: { phone: PHONE, "phone-landscape": PHONE_LANDSCAPE, desktop: DESKTOP } });
   await player.goto(base);
   const chooser = player.waitForEvent("filechooser");
   await player.getByRole("button", { name: "Import a file" }).click();
@@ -780,10 +784,11 @@ try {
   console.log("Player at the table");
   await eventually(async () => (await player.locator(".combat-banner").count()) > 0, "the fight reaches the player");
   // The sheet in every shape: tabs on a phone; every section side by side on a tablet either way up and a desktop.
-  await audit(player, "sheet-actions", { shapes: { phone: PHONE, tablet: TABLET, "tablet-landscape": TABLET_LANDSCAPE, desktop: DESKTOP } });
+  await audit(player, "sheet-actions", { shapes: { phone: PHONE, "phone-landscape": PHONE_LANDSCAPE, "small-landscape": SMALL_PHONE_LANDSCAPE, tablet: TABLET, "tablet-landscape": TABLET_LANDSCAPE, desktop: DESKTOP } });
   for (const tab of ["Skills", "Spells", "Gear", "Notes"]) {
     await player.getByRole("navigation", { name: "Sheet sections" }).getByRole("button", { name: tab }).click();
     await audit(player, `sheet-${tab.toLowerCase()}`, {
+      shapes: { phone: PHONE, "phone-landscape": PHONE_LANDSCAPE, desktop: DESKTOP },
       prepare: async () => {
         // Wide, the sheet shows every section at once; narrow, choose the tab again.
         const nav = player.getByRole("navigation", { name: "Sheet sections" });
@@ -842,7 +847,19 @@ try {
   await eventually(async () => (await player.locator(".map-surface .pin").count()) === 1, "the player sees the players' pin");
   await eventually(async () => (await player.getByRole("button", { name: "Tap to hear the DM's sound" }).count()) === 1, "the player is offered the DM's sound");
   await audit(player, "player-map", { prepare: openMap });
-  await audit(player, "player-map-landscape", { shapes: { landscape: { width: 844, height: 390 } }, prepare: openMap });
+  await audit(player, "player-map-landscape", { shapes: { landscape: PHONE_LANDSCAPE, "small-landscape": SMALL_PHONE_LANDSCAPE }, prepare: openMap });
+  // On its side the panel slides in over the map; it starts folded away.
+  const openMapPanel = async () => {
+    await openMap();
+    if (player.viewportSize().height >= 520) return;
+    const toggle = player.getByRole("button", { name: "Show the side panel" });
+    if (await toggle.count()) await toggle.click();
+    await player.locator(".table-slide").waitFor();
+  };
+  await audit(player, "player-map-landscape-panel", { shapes: { landscape: PHONE_LANDSCAPE, "small-landscape": SMALL_PHONE_LANDSCAPE }, prepare: openMapPanel });
+  await player.setViewportSize(PHONE_LANDSCAPE);
+  await player.getByRole("button", { name: "Hide the side panel" }).click();
+  await player.setViewportSize(PHONE);
   await player.getByRole("button", { name: "Tap to hear the DM's sound" }).click();
   await eventually(async () => (await player.getByLabel("Volume of the DM's sound").count()) === 1, "and hears it after a tap");
   await audit(player, "player-map-sound", { prepare: openMap });

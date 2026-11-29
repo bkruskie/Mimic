@@ -7,7 +7,8 @@ import { CloseIcon } from "../lib/icons";
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `wide`: on screens from 1100 pixels the dialog may grow to 960 pixels, for content laid out in columns. */
+export function Drawer({ title, onClose, wide = false, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => e.key === "Escape" && onClose();
@@ -41,7 +42,7 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
   };
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="drawer" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} onKeyDown={trap}>
+      <div className={wide ? "drawer drawer-wide" : "drawer"} ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} onKeyDown={trap}>
         <div className="drawer-head">
           <h2>{title}</h2>
           <button className="btn btn-quiet" style={{ padding: 6 }} aria-label="Close" onClick={onClose}>

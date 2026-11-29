@@ -58,6 +58,7 @@ try {
   // 1. Class
   await page.getByRole("button", { name: /^Rogue/ }).click();
   await page.getByText("Sneak Attack").first().waitFor();
+  check(!(await page.locator(".builder-summary").isVisible()), "a phone keeps the builder to one column, with no summary beside it");
   await shot("builder-class");
   await page.getByRole("button", { name: /^Next: Species/ }).click();
   // 2. Species: Wood Elf, Wisdom, Perception -> we pick Survival to avoid clashing with class skills.
@@ -397,13 +398,67 @@ try {
   const tabText = await page.locator("main").innerText();
   check(acAfter === acBefore + 1 && /Hexblade Dagger/.test(tabText), "homebrew added just before a reload survives it");
 
-  // ----- Tablet and desktop: every section side by side, no tab bar -----
+  // ----- A phone on its side: a one-line top bar, the tabs in a rail on the left, the content gets the height -----
+  const hpNow = async () => Number((await page.locator(".hp-value").innerText()).split("/")[0].trim());
+  const TAB_HEADINGS = { Actions: "Attacks", Skills: "Skills", Spells: "Spell slots", Gear: "Inventory", Notes: "Features and traits" };
+  for (const [width, height, minContent] of [
+    [844, 390, 250],
+    [932, 430, 250],
+    [667, 375, 250],
+  ]) {
+    const at = `${width}×${height}`;
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    const rail = page.getByRole("navigation", { name: "Sheet sections" });
+    const railBox = await rail.boundingBox();
+    check(railBox && railBox.x === 0 && railBox.height >= height - 1 && railBox.width < 120, `${at}: the tabs stand in a rail down the left`);
+    const barBottom = await page.locator(".sheet-top").evaluate((el) => el.getBoundingClientRect().bottom);
+    check(height - barBottom >= minContent, `${at}: the content gets ${Math.round(height - barBottom)} pixels of height (at least ${minContent})`);
+    const barControls = await page.locator(".sheet-top button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0));
+    check(barControls.every((r) => r.right <= width && r.bottom <= barBottom + 1), `${at}: every top bar control sits on its one line, inside the screen`);
+    for (const [tab, heading] of Object.entries(TAB_HEADINGS)) {
+      await rail.getByRole("button", { name: tab }).click();
+      await page.getByRole("heading", { name: heading, exact: true }).first().waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check(overflow <= 0, `${at}: ${tab} shows "${heading}" with nothing running off the side`);
+    }
+    await shot(`sheet-sideways-${width}x${height}`);
+    await rail.getByRole("button", { name: "Skills" }).click();
+    await page.locator(".ability", { hasText: "Strength" }).first().click();
+    await page.locator(".roll-result .total").waitFor();
+    check(/Strength/.test(await page.getByRole("dialog").innerText()), `${at}: tapping Strength rolls a check`);
+    await page.keyboard.press("Escape");
+    const before = await hpNow();
+    await page.locator(".hp-vital").click();
+    await page.getByLabel("Amount").fill("2");
+    await tap("button", "Take damage");
+    check((await hpNow()) === before - 2, `${at}: taking 2 damage from the top bar leaves ${before - 2} HP`);
+    await page.getByLabel("Amount").fill("2");
+    await tap("button", "Heal");
+    check((await hpNow()) === before, `${at}: healing 2 brings it back to ${before}`);
+    await page.keyboard.press("Escape");
+    await page.locator(".sheet-top").getByRole("button", { name: "Roll dice" }).click();
+    await page.getByRole("button", { name: "d20", exact: true }).click();
+    const d20 = Number(await page.locator(".roll-result .total").innerText());
+    check(d20 >= 1 && d20 <= 20 && (await page.locator(".die-fab").count()) === 0, `${at}: the dice sit in the top bar (rolled ${d20}), not over the content`);
+    await page.keyboard.press("Escape");
+  }
+  // Conditions show in the one-line bar.
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(250);
-  check((await page.locator(".tabbar").count()) === 1, "a phone on its side keeps the tab bar");
+  await page.locator(".sheet-top").getByRole("button", { name: "Conditions" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Poisoned" }).click();
+  await page.keyboard.press("Escape");
+  check(/Poisoned/.test(await page.locator(".sheet-top").innerText()), "844×390: an active condition shows in the top bar");
+  await shot("sheet-sideways-condition");
+  await page.locator(".sheet-top").getByRole("button", { name: "Poisoned" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Poisoned" }).click();
+  await page.keyboard.press("Escape");
+  check(!/Poisoned/.test(await page.locator(".sheet-top").innerText()), "844×390: and leaves it once removed");
+
+  // ----- Tablet and desktop: every section side by side, no tab bar -----
   const SECTIONS = ["Actions", "Abilities and skills", "Spells", "Inventory", "Features", "Notes"];
   const HEADINGS = ["Attacks", "Abilities", "Skills", "Spell slots", "Inventory", "Features and traits", "Homebrew", "Notes", "Character"];
-  const hpNow = async () => Number((await page.locator(".hp-value").innerText()).split("/")[0].trim());
   for (const [width, height, cols] of [
     [820, 1180, 2],
     [1180, 820, 3],
@@ -467,6 +522,60 @@ try {
   await page.getByText(/choices are still open/).click();
   await page.waitForTimeout(600);
   check(await page.locator("#todo").evaluate((el) => el.getBoundingClientRect().top < window.innerHeight), "the To do banner scrolls to the open choices");
+
+  // ----- The builder on a wide screen: the character so far beside the step, long lists in columns -----
+  const columnsOf = (locator) => locator.evaluateAll((els) => new Set(els.filter((el) => el.getClientRects().length).map((el) => Math.round(el.getBoundingClientRect().left))).size);
+  const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  await page.getByRole("button", { name: "Back to the vault" }).click();
+  await tap("button", "Build a character");
+  await page.getByRole("heading", { name: "Build a character" }).waitFor();
+  check(await page.locator(".builder-summary").isVisible(), "1366×900: the builder shows the character so far beside the steps");
+  check((await columnsOf(page.locator(".choice-grid").first().locator(".choice"))) >= 4, "1366×900: the classes are laid out in at least 4 columns");
+  await page.getByRole("button", { name: /^Warlock/ }).click();
+  check(/Warlock 1/.test(await page.locator(".builder-summary").innerText()), "the summary follows the chosen class");
+  await page.getByRole("button", { name: /^Next: Species/ }).click();
+  await page.getByRole("button", { name: /^Dwarf/ }).click();
+  await page.getByRole("button", { name: /^Next: Background/ }).click();
+  await page.getByRole("button", { name: /^Soldier/ }).click();
+  await page.getByRole("group", { name: "Plus two" }).getByRole("button", { name: "Dexterity" }).click();
+  await page.getByRole("group", { name: "Plus one" }).getByRole("button", { name: "Constitution" }).click();
+  await page.getByRole("button", { name: /^Next: Abilities/ }).click();
+  await page.getByRole("button", { name: /^Next: Class options/ }).click();
+  const invocations = page.getByRole("button", { name: /^Armor of Shadows/ }).locator("xpath=..").locator(".choice");
+  check((await columnsOf(invocations)) >= 4, "1366×900: the invocations are laid out in at least 4 columns");
+  check(await noOverflow(), "1366×900: the class options run off no side");
+  await shot("builder-wide-invocations");
+  const wSkills = page.getByRole("group", { name: "Class skills" });
+  await wSkills.getByRole("button", { name: "Arcana" }).click();
+  await wSkills.getByRole("button", { name: "Deception" }).click();
+  await page.getByRole("button", { name: /^Armor of Shadows/ }).click();
+  await page.getByRole("button", { name: /^Next: Equipment/ }).click();
+  const equipmentTops = await page.locator(".builder-pair > .section").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  check(equipmentTops.length === 2 && equipmentTops[0] === equipmentTops[1], "1366×900: class and background equipment stand side by side");
+  await page.getByRole("button", { name: /^Option A/ }).nth(0).click();
+  await page.getByRole("button", { name: /^Option A/ }).nth(1).click();
+  await page.getByRole("button", { name: /^Next: Spells/ }).click();
+  await page.getByRole("heading", { name: "Warlock cantrips" }).waitFor();
+  check((await columnsOf(page.locator(".spell-list").first().locator("details"))) >= 2, "1366×900: the spells are laid out in columns");
+  check(await noOverflow(), "1366×900: the spells run off no side");
+  await shot("builder-wide-spells");
+  await pick("Warlock cantrips", 2);
+  await pick("Prepared Warlock spells", 2);
+  await page.getByRole("button", { name: /^Next: Name and finish/ }).click();
+  await page.getByLabel("Character name").fill("Ilsa Dusk");
+  await page.getByText("Every choice is made.").waitFor();
+  check(/Open choices: none/.test(await page.locator(".builder-summary").innerText()), "the summary agrees that every choice is made");
+  await tap("button", "Save to vault");
+  await page.getByRole("heading", { name: "Ilsa Dusk", level: 1 }).waitFor();
+  check(true, "1366×900: the wide builder saves the character to the vault");
+  // Level-up on a wide screen: the classes beside what the level brings.
+  await tap("button", "Level up");
+  await tap("button", "Add a class");
+  const dialogWidth = (await page.getByRole("dialog").boundingBox()).width;
+  check(dialogWidth > 700, `1366×900: the level-up dialog uses the width (${Math.round(dialogWidth)} pixels)`);
+  check((await columnsOf(page.getByRole("group", { name: "New class" }).locator(".choice"))) >= 3, "1366×900: the classes to add are in at least 3 columns");
+  await shot("level-up-wide");
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
 
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);

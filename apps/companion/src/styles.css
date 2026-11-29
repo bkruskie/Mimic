@@ -57,6 +57,9 @@
   /* The smallest thing a finger has to hit (docs/design.md). */
   --target: 44px;
   --tabbar: 64px;
+  /* A phone on its side: the sheet's tabs run down a rail this wide on the left. */
+  --rail: 76px;
+  --safe-left: env(safe-area-inset-left, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
 }
@@ -761,6 +764,24 @@ button.vital:hover {
     border-radius: var(--r-lg);
   }
 }
+.levelup-brings {
+  margin-top: 12px;
+}
+/* Level-up on a wide screen: the classes on the left, what the level brings and the hit points on the right. */
+@media (min-width: 1100px) {
+  .drawer-wide {
+    max-width: 960px;
+  }
+  .levelup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    column-gap: 28px;
+    align-items: start;
+  }
+  .levelup .levelup-brings {
+    margin-top: 0;
+  }
+}
 @keyframes rise {
   from {
     transform: translateY(32px);
@@ -1025,6 +1046,106 @@ details.feature[open] {
   justify-content: space-between;
 }
 
+/* ---------- the builder on wide screens ----------
+ * Phones and tablets keep one column of steps. From 1100 pixels the character so far stands beside the step, and
+ * long choice lists (classes, invocations, spells, equipment) spread into columns. Running text stays under about
+ * 80 characters. */
+.builder-summary {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .screen.builder {
+    max-width: 1760px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    column-gap: 32px;
+    align-items: start;
+  }
+  .builder-main {
+    min-width: 0;
+  }
+  .builder-main :is(p, li) {
+    max-width: 80ch;
+  }
+  .builder-main .section.stack {
+    max-width: 640px;
+  }
+  .builder-main .score-table {
+    max-width: 560px;
+  }
+  .builder-main .choice-grid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  }
+  /* Cards in a row share its height; their text starts at the top, level with their neighbours'. */
+  .builder-main .choice-grid .choice {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .builder-main .spell-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .builder-main .spell-list > details.feature {
+    margin-top: 0;
+  }
+  .builder-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    align-items: start;
+  }
+  .builder-summary {
+    display: block;
+    position: sticky;
+    top: 16px;
+    margin-top: 16px;
+  }
+  .builder-summary h2 {
+    font-size: var(--t-xl);
+    overflow-wrap: anywhere;
+  }
+  .screen.builder .builder-footer .inner {
+    max-width: calc(1760px - 2 * var(--pad));
+  }
+}
+.summary-vitals,
+.summary-abilities {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+.summary-vitals {
+  grid-template-columns: repeat(4, 1fr);
+}
+.summary-abilities {
+  grid-template-columns: repeat(2, 1fr);
+}
+.summary-vitals > div,
+.summary-abilities > div {
+  background: var(--hollow);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+}
+.summary-vitals dt,
+.summary-abilities dt {
+  font-size: var(--t-xs);
+  color: var(--bone-dim);
+}
+.summary-vitals dd,
+.summary-abilities dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--t-lg);
+  color: var(--brass-bright);
+}
+.summary-abilities dd .muted {
+  font-family: var(--font-body);
+  font-size: var(--t-sm);
+}
+
 .score-table {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -1138,6 +1259,112 @@ details.feature[open] {
   width: 26px;
   height: 26px;
   color: var(--tongue-text);
+}
+
+/* ---------- a phone on its side: one-line top bar, tabs in a rail on the left ----------
+ * Under 520 pixels tall, a two-row top bar and a bottom tab bar left about 110 pixels for the sheet. Here the top
+ * bar is one line (name, hit points, AC, initiative, speed, conditions, dice), the tabs stand in a rail down the
+ * left, and the game's chips (journal, the table) head the content, so the content keeps the screen's height. */
+.tabbar.rail {
+  top: 0;
+  right: auto;
+  width: calc(var(--rail) + var(--safe-left));
+  height: auto;
+  padding: 0 0 var(--safe-bottom) var(--safe-left);
+  grid-auto-flow: row;
+  grid-auto-rows: minmax(var(--target), 1fr);
+  grid-auto-columns: auto;
+  border-top: 0;
+  border-right: 1px solid var(--seam);
+}
+.tabbar.rail button[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--tongue-text);
+}
+.sheet-top:has(.sheet-top-inner.side),
+.screen.side {
+  margin-left: calc(var(--rail) + var(--safe-left));
+}
+.sheet-top:has(.sheet-top-inner.side) {
+  padding: 5px 10px;
+}
+.screen.side {
+  max-width: none;
+  padding-bottom: calc(24px + var(--safe-bottom));
+}
+html:has(.tabbar.rail) {
+  scroll-padding-bottom: 12px;
+  /* Focus scrolls clear of the sticky one-line bar. */
+  scroll-padding-top: calc(var(--target) + 24px);
+}
+.sheet-top-inner.side {
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sheet-top-inner.side .sheet-title {
+  flex: 1 1 0;
+  /* The name keeps a few letters; with many conditions, their chip gives way first. */
+  min-width: 120px;
+  gap: 4px;
+}
+.sheet-top-inner.side .sheet-title .portrait {
+  display: none;
+}
+.sheet-top-inner.side .sheet-title h1 {
+  font-size: var(--t-lg);
+}
+.sheet-top-inner.side .vitals {
+  display: flex;
+  min-width: 0;
+  margin-top: 0;
+  gap: 6px;
+}
+.sheet-top-inner.side .vital {
+  flex: none;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 2px 8px;
+}
+.sheet-top-inner.side .vital .value,
+.sheet-top-inner.side .hp-value {
+  font-size: var(--t-lg);
+}
+.sheet-top-inner.side .hp-vital {
+  min-width: 92px;
+}
+.sheet-top-inner.side .hp-vital .label,
+.sheet-top-inner.side .hp-value {
+  display: inline;
+  margin-right: 4px;
+}
+.sheet-top-inner.side .hp-bar {
+  margin-top: 2px;
+}
+.sheet-top-inner.side .vital-dice {
+  width: var(--target);
+  padding: 0;
+}
+.sheet-top-inner.side .vital-dice .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.side-conditions {
+  flex: 0 1 auto;
+  min-width: 80px;
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  line-height: calc(var(--target) - 10px);
+}
+.screen.side > .sheet-flags {
+  margin: 0 0 4px;
 }
 
 /* ---------- at a DM's table ---------- */
@@ -1896,6 +2123,49 @@ details.feature[open] {
 .table-panel-title {
   margin: 4px 0 8px;
   font-size: var(--t-xl);
+}
+
+/* A phone on its side: the map takes the whole body and the side panel slides in over its right-hand edge,
+ * leaving a strip of map showing beside it (docs/design.md). */
+.table-view.sideways .table-body {
+  position: relative;
+}
+.table-slide {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  max-width: calc(100% - 2 * var(--target));
+  background: var(--grain) var(--lid);
+  box-shadow: -8px 0 24px var(--shadow);
+  animation: slide-in 180ms ease-out;
+}
+/* The zoom controls under the map stay clear of the floating dice. */
+.table-view.sideways .map-zoom {
+  padding-right: calc(60px + 16px);
+}
+.table-slide-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--scrim);
+}
+.table-slide .dm-sound {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.table-slide .table-panel {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-right: calc(14px + env(safe-area-inset-right, 0px));
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(40px);
+    opacity: 0.6;
+  }
 }
 
 /* Phone in portrait: the map takes the width and at most the screen's height; the game continues below it. */
