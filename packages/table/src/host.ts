@@ -5,7 +5,7 @@
 import type { Session } from "./session.js";
 import type { Adventure, Scene } from "./scenes.js";
 import { shownArt, type ArtPiece } from "./art.js";
-import { CharacterImportError, derive, importCharacter, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
+import { CharacterImportError, derive, importCharacter, type Character, type Content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
 import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene } from "./map.js";
 import type { Encounter } from "./encounters.js";
@@ -86,6 +86,11 @@ export interface HostCampaign {
   /** Pictures for the table display, and the one up now. Never sent to players. */
   art?: ArtPiece[];
   shownArtId?: string | null;
+  /**
+   * The DM's own creatures this campaign uses, copied in from the library when an encounter or a fight takes one,
+   * so their stat blocks work here (and in a backup) without the library. DM-only: never sent to players.
+   */
+  creatures?: HomebrewCreature[];
   /** Recently applied command ids, per member. */
   seen: Record<string, string[]>;
   createdAt: string;

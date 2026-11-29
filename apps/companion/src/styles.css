@@ -3109,3 +3109,89 @@ body,
 .link-code .qr.qr-dense {
   width: min(400px, 100%);
 }
+
+/* The DM's library: creatures, what it holds, and its file, side by side on wide screens. */
+.library-screen {
+  max-width: 1400px;
+}
+.library-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 16px;
+}
+.library-head h1 {
+  margin: 0;
+}
+.library-grid {
+  display: grid;
+  gap: 0 16px;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .library-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "creatures contents" "files contents";
+    /* The first row is only as tall as the creatures, so the file section sits right under them. */
+    grid-template-rows: auto 1fr;
+  }
+  .library-creatures {
+    grid-area: creatures;
+  }
+  .library-contents {
+    grid-area: contents;
+  }
+  .library-files {
+    grid-area: files;
+  }
+}
+/* The DM's own creature in a bestiary search: named as theirs, not only coloured. */
+.own-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--brass);
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  color: var(--brass-bright);
+  vertical-align: 1px;
+}
+/* Writing a creature: the form, and its stat block beside it on wide screens or under it on phones. */
+.creature-editor {
+  display: grid;
+  gap: 0 16px;
+  align-items: start;
+}
+@media (min-width: 1000px) {
+  .creature-editor {
+    grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  }
+  .creature-preview {
+    position: sticky;
+    top: 8px;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+}
+.creature-fields {
+  display: grid;
+  gap: 8px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.creature-fields .wide-field {
+  grid-column: span 2;
+}
+@media (max-width: 400px) {
+  .creature-fields .wide-field {
+    grid-column: 1 / -1;
+  }
+}
+.creature-abilities {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+}
+.creature-action > .field + .field,
+.creature-action > .btn {
+  margin-top: 8px;
+}

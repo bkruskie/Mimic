@@ -1,7 +1,7 @@
 /**
  * The DM's campaigns, kept on the DM's device in their own IndexedDB database, apart from the player vault.
  */
-import type { HostCampaign } from "@mimicbox/table";
+import { emptyLibrary, type HostCampaign, type Library } from "@mimicbox/table";
 
 export interface StudioCampaign extends HostCampaign {
   /** WebSocket relays the DM runs; empty means the public Nostr relays. */
@@ -18,6 +18,9 @@ export interface SoundTrack {
   volume: number;
 }
 
+/** The DM's library: reusable things and the DM's own creatures, outside any campaign. Its files share the tiles store. */
+export type StudioLibrary = Library<SoundTrack>;
+
 const DB = "mimicbox-studio";
 /** Tabs of the studio tell each other here when one saves into a campaign another may have open. */
 export const STUDIO_CHANNEL = "mimicbox-studio";
@@ -25,13 +28,19 @@ export const STUDIO_CHANNEL = "mimicbox-studio";
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) return reject(new Error("This browser has no on-device storage, so campaigns can't be saved."));
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = (e) => {
       if (e.oldVersion < 1) req.result.createObjectStore("campaigns", { keyPath: "id" });
       // Map tiles, keyed "mapId:tx:ty", kept apart from campaigns so campaigns stay small.
       if (e.oldVersion < 2) req.result.createObjectStore("tiles");
+      // The DM's library, one record under "library".
+      if (e.oldVersion < 3) req.result.createObjectStore("library");
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // A newer studio tab (one with the library) can upgrade storage: let it, instead of blocking it.
+      req.result.onversionchange = () => req.result.close();
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error ?? new Error("Couldn't open campaign storage."));
   });
 }
@@ -50,6 +59,15 @@ export const listCampaigns = () => run<StudioCampaign[]>("readonly", (s) => s.ge
 export const getCampaign = (id: string) => run<StudioCampaign | undefined>("readonly", (s) => s.get(id) as IDBRequest<StudioCampaign | undefined>);
 export const saveCampaign = (c: StudioCampaign) => run("readwrite", (s) => s.put(c)).then(() => undefined);
 export const deleteCampaign = (id: string) => run("readwrite", (s) => s.delete(id)).then(() => undefined);
+
+export const getLibrary = () => run<StudioLibrary | undefined>("readonly", (s) => s.get("library") as IDBRequest<StudioLibrary | undefined>, "library").then((l) => ({ ...emptyLibrary<SoundTrack>(), ...l }));
+export const saveLibrary = (l: StudioLibrary) =>
+  run("readwrite", (s) => s.put(l, "library"), "library").then(
+    () => undefined,
+    () => {
+      throw new Error("Saving the library failed. The device may be out of space.");
+    },
+  );
 
 /** Relays from the page address, for a group running its own relay: studio.html?relay=wss://example. */
 export function relaysFromAddress(): string[] {

@@ -2,7 +2,7 @@
  * The DM's page: campaigns kept on this device, and hosting one so players can join from their sheets.
  */
 import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice } from "@mimicbox/dice";
-import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, derive, newId, srdContent as content } from "@mimicbox/ruleset-dnd5e";
+import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, creatureMonster, derive, homebrewCreatureId, newId, srdContent as content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import {
   CampaignImportError,
   HANDOUT_MAX_LENGTH,
@@ -23,6 +23,7 @@ import {
   campaignImageIds,
   exportCampaign,
   importCampaign,
+  keepCreature,
   randomSecret,
   removeHandout,
   removeMember,
@@ -57,8 +58,9 @@ import { Drawer } from "../components/Drawer";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
+import { LibraryScreen, PrepareLibrary } from "./Library";
 
-const route = () => /^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 
 export function StudioApp() {
   const [id, setId] = useState(route);
@@ -67,6 +69,7 @@ export function StudioApp() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  if (id === "library") return <LibraryScreen />;
   return id ? <CampaignLoader key={id} id={id} /> : <CampaignList />;
 }
 
@@ -149,7 +152,10 @@ function CampaignList() {
           </button>
         </form>
       </section>
-      <div className="row" style={{ marginTop: 12 }}>
+      <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
+        <a className="btn" href="#/library">
+          Your library
+        </a>
         <button className="btn" onClick={() => fileInput.current?.click()}>
           Import a campaign
         </button>
@@ -275,9 +281,11 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       onNext={() => update((c) => ({ ...c, ...nextTurn(c) }))}
       onPrevious={() => update((c) => ({ ...c, ...previousTurn(c) }))}
       canPlace={Boolean(campaign.activeMapId)}
-      onAdd={(list, place) =>
+      creatures={campaign.creatures ?? []}
+      onAdd={(list, place, monster) =>
         update((c) => {
-          let next = c;
+          // One of the DM's own creatures: the campaign keeps its stat block from now on.
+          let next = monster.own ? keepCreature(c, monster.own) : c;
           list.forEach((x, i) => {
             if (place && next.activeMapId) {
               const map = (next.maps ?? []).find((m) => m.id === next.activeMapId)!;
@@ -446,6 +454,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
               />
             )}
             {prep === "scenes" && <ScenesPanel campaign={campaign} update={update} />}
+            {prep === "library" && <PrepareLibrary campaign={campaign} update={update} />}
             {prep === "sessions" && <SessionsPanel campaign={campaign} update={update} open={openSession} onOpen={setOpenSession} />}
             {prep === "players" && (
               <>
@@ -557,9 +566,9 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 
 const MODES = ["prepare", "play"] as const;
 type Mode = (typeof MODES)[number];
-const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "players", "campaign"] as const;
+const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
-const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", players: "Players", campaign: "Campaign" };
+const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
 
 /** A choice remembered on this device, such as the studio's mode. */
 function useStoredChoice<T extends string>(key: string, options: readonly T[], fallback: T) {
@@ -1108,6 +1117,7 @@ function CombatPanel({
   combat,
   canStart,
   canPlace,
+  creatures,
   onStart,
   onEnd,
   onNext,
@@ -1120,17 +1130,20 @@ function CombatPanel({
   combat: Combat | null;
   canStart: boolean;
   canPlace: boolean;
+  /** The DM's own creatures this campaign carries, for their stat blocks. */
+  creatures: HomebrewCreature[];
   onStart: () => void;
   onEnd: () => void;
   onNext: () => void;
   onPrevious: () => void;
-  onAdd: (list: NewCombatant[], placeOnMap: boolean) => void;
+  onAdd: (list: NewCombatant[], placeOnMap: boolean, monster: { own?: HomebrewCreature }) => void;
   onChange: (id: string, patch: { initiative?: number | null; hidden?: boolean; hp?: { current: number; max: number } | null }) => void;
   onRemove: (id: string) => void;
   onRoll: (r: Omit<SharedRoll, "id" | "at">) => void;
 }) {
   const [statFor, setStatFor] = useState<string | null>(null);
-  const monsters = useMonsters(Boolean(statFor));
+  const statWho = combat?.combatants.find((c) => c.id === statFor);
+  const monsters = useMonsters(Boolean(statFor) && !homebrewCreatureId(statWho?.monsterId));
   const [name, setName] = useState("");
   const [mod, setMod] = useState("0");
   const [hp, setHp] = useState("");
@@ -1231,14 +1244,16 @@ function CombatPanel({
           </li>
         ))}
       </ol>
-      <BestiaryAdd existing={combat.combatants.map((c) => c.name)} canPlace={canPlace} onAdd={onAdd} />
+      <BestiaryAdd existing={combat.combatants.map((c) => c.name)} canPlace={canPlace} onAdd={onAdd} extra={creatures} />
       {statFor &&
         (() => {
-          const who = combat.combatants.find((c) => c.id === statFor);
-          const monster = Array.isArray(monsters) ? monsters.find((m) => m.id === who?.monsterId) : undefined;
+          const who = statWho;
+          const ownId = homebrewCreatureId(who?.monsterId);
+          const own = ownId ? creatures.find((x) => x.id === ownId) : undefined;
+          const monster = own ? creatureMonster(own) : Array.isArray(monsters) ? monsters.find((m) => m.id === who?.monsterId) : undefined;
           return (
             <Drawer title={who?.name ?? "Stat block"} onClose={() => setStatFor(null)}>
-              {!who ? <p className="muted">That creature has left the fight.</p> : monsters === "unavailable" ? <p className="notice">The stat block isn't on this computer yet. Open the studio once while online and the bestiary is kept for play without internet.</p> : !monster ? <p className="muted">Loading the stat block…</p> : <StatBlock monster={monster} who={who.name} hp={who.hp} onRoll={onRoll} />}
+              {!who ? <p className="muted">That creature has left the fight.</p> : ownId && !own ? <p className="notice">This creature's stat block isn't in this campaign. Add it again from your library, in Prepare → Library.</p> : monster && who ? <StatBlock monster={monster} who={who.name} hp={who.hp} onRoll={onRoll} /> : monsters === "unavailable" ? <p className="notice">The stat block isn't on this computer yet. Open the studio once while online and the bestiary is kept for play without internet.</p> : <p className="muted">Loading the stat block…</p>}
             </Drawer>
           );
         })()}
@@ -1249,7 +1264,7 @@ function CombatPanel({
           e.preventDefault();
           if (!name.trim() || Number.isNaN(modifier)) return;
           const roll = rollDice(`1d20${modifier >= 0 ? "+" : ""}${modifier}`).total;
-          onAdd([{ id: newId(), name: name.trim(), initiative: roll, hidden, hp: maxHp > 0 ? { current: maxHp, max: maxHp } : null }], canPlace && place);
+          onAdd([{ id: newId(), name: name.trim(), initiative: roll, hidden, hp: maxHp > 0 ? { current: maxHp, max: maxHp } : null }], canPlace && place, {});
           setName("");
           setHp("");
         }}
