@@ -24,6 +24,7 @@ A free, local-first tabletop roleplaying platform. Players keep their characters
 - Backups: the DM downloads a campaign file to keep or move to another computer; players back up every character in one file.
 - Inventory with equip toggles and SRD item lookup, coins, notes and a portrait.
 - Characters live in a vault on the device (IndexedDB), with a trash you can restore from, and export or import as `.mimicbox-character` files.
+- New here? The empty vault offers three ready-made sample characters (a fighter, a wizard and a cleric), and the studio offers a demo campaign, "The Dark Lamp": a short original adventure with code-drawn maps, secrets, handouts and SRD monsters.
 - On tablets and desktops the sheet shows every section at once, in two to five columns with no tabs; phones keep the tabs, and on a phone held sideways the sheet gets a one-line top bar with the tabs down the side. The builder and level-up use the width on wide screens, with a summary of the character so far.
 - Link another device (a phone and a laptop, say) by scanning a code: the two swap characters directly, with no account or server, online or on the same Wi-Fi with no internet. The newer copy of each character wins, and the older one goes to the trash.
 
@@ -41,7 +42,9 @@ Add your own ambient sound and music (rain, a tavern, a battle theme) and play i
 
 Dark by default, with a light Parchment theme for bright rooms and projectors. Each device picks its own (or follows the device setting), and a table display opened from the studio follows the DM's choice.
 
-Plan the game as scenes, in order. Each holds the DM's notes, the map to show, the fight to run, and the handouts and world pages to reveal. In Play, the scene being played shows all of it with one tap each, and Next scene moves on and shows the next map. Group scenes into adventures: Next scene stays within the adventure being played, and when it's finished Play offers the next one. Copy prepared maps (with their pictures), world entries, handouts, encounters, adventures, pictures for the table and sounds into another campaign: links between them follow, and the copies arrive hidden from players.
+Plan the game as scenes, in order. Each holds the DM's notes, the map to show, the fight to run, and the handouts and world pages to reveal. In Play, the scene being played shows all of it with one tap each, and Next scene moves on and shows the next map. Group scenes into adventures: Next scene stays within the adventure being played, and when it's finished Play offers the next one. Copy prepared maps (with their pictures), world entries, handouts, encounters, adventures, pictures for the table and sounds into another campaign: links between them follow, and the copies arrive hidden from players. Keep your own library outside any campaign, with your own creatures that roll like the SRD's, and move it between computers as one file.
+
+Invite a co-DM to help run play from their own computer: combat, the map in play, handouts and secret rolls, with prep, deleting and invites staying yours. Their invite can be ended at any time.
 
 Start a session when the game begins and the studio keeps a log of what the party saw: fights, creatures falling, handouts and world pages revealed, the map changing, players joining and public rolls, plus notes the DM adds. Secret rolls and hidden creatures never reach it. When the session ends, the log becomes a recap draft to edit and share with the players as a handout.
 
