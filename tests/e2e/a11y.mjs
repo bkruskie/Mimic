@@ -820,6 +820,22 @@ try {
     await audit(coDm, "co-dm-play");
     await eventually(async () => /Sam\s*Here/.test(await coDmBox.innerText()), "the DM sees the co-DM");
     await audit(dm, "prepare-players-co-dm");
+    // Joining on the DM's network: the DM's co-DM code, the co-DM's place to read it, and their reply.
+    await coDmBox.getByRole("button", { name: "Add a co-DM without internet" }).click();
+    const lanCode = await coDmBox.getByRole("textbox", { name: "Code for the co-DM" }).inputValue();
+    await audit(dm, "prepare-players-co-dm-lan-code");
+    const coDmLan = await device("Co-DM on the DM's network", DESKTOP);
+    await coDmLan.goto(`${base}studio.html#/`);
+    await coDmLan.getByRole("button", { name: "Help run a game on the DM's network" }).click();
+    await coDmLan.getByLabel("Co-DM code from the DM").waitFor();
+    await audit(coDmLan, "studio-co-dm-network");
+    await coDmLan.getByLabel("Co-DM code from the DM").fill(lanCode);
+    await coDmLan.getByRole("button", { name: "Read the code" }).click();
+    await coDmLan.getByLabel("Your name").fill("Ricky");
+    await coDmLan.getByRole("button", { name: "Join as co-DM" }).click();
+    await coDmLan.getByRole("textbox", { name: "Your reply" }).waitFor();
+    await audit(coDmLan, "co-dm-lan-reply");
+    await coDmLan.context().close();
     await coDmBox.getByRole("button", { name: "End co-DM access" }).click();
     await coDmBox.getByRole("button", { name: "End co-DM access now" }).click();
     await coDm.getByRole("heading", { name: /no longer co-DM/ }).waitFor();

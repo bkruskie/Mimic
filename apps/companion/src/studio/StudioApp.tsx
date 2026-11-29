@@ -64,30 +64,53 @@ import { Drawer } from "../components/Drawer";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
-import { CoDmScreen } from "./CoDm";
+import { CoDmNetworkJoin, CoDmScreen, endLanCoDm, type CoDmLanStart } from "./CoDm";
 import { LibraryScreen, PrepareLibrary } from "./Library";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
 const coDmRoute = () => /^#\/co-dm\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+/** A co-DM joining on the DM's network: studio.html#/co-dm-lan, with the code read on the campaign list. */
+const CO_DM_LAN = "#/co-dm-lan";
 
 export function StudioApp() {
   const [id, setId] = useState(route);
   const [coDm, setCoDm] = useState(coDmRoute);
+  // The code a co-DM read from the DM's screen. It lives only in this page: a reload starts again.
+  const [coDmLan, setCoDmLan] = useState<CoDmLanStart | null>(null);
+  const [atCoDmLan, setAtCoDmLan] = useState(() => location.hash === CO_DM_LAN);
   useEffect(() => {
     const on = () => {
       setId(route());
       setCoDm(coDmRoute());
+      const here = location.hash === CO_DM_LAN;
+      setAtCoDmLan(here);
+      if (!here) {
+        // Leaving the co-DM's page ends its local connection.
+        setCoDmLan(null);
+        endLanCoDm();
+      }
     };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
   if (coDm) return <CoDmScreen key={coDm} code={coDm} />;
+  if (atCoDmLan && coDmLan) return <CoDmScreen key={coDmLan.code} lan={coDmLan} />;
   if (id === "library") return <LibraryScreen />;
-  return id ? <CampaignLoader key={id} id={id} /> : <CampaignList />;
+  return id ? (
+    <CampaignLoader key={id} id={id} />
+  ) : (
+    <CampaignList
+      onCoDmCode={(start) => {
+        setCoDmLan(start);
+        if (location.hash === CO_DM_LAN) setAtCoDmLan(true);
+        else location.hash = CO_DM_LAN;
+      }}
+    />
+  );
 }
 
-function CampaignList() {
+function CampaignList({ onCoDmCode }: { onCoDmCode: (start: CoDmLanStart) => void }) {
   const [campaigns, setCampaigns] = useState<StudioCampaign[] | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +118,7 @@ function CampaignList() {
     listCampaigns().then(setCampaigns, (e: Error) => setError(e.message));
   }, []);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [coDmOnNetwork, setCoDmOnNetwork] = useState(false);
   async function onImport(file: File) {
     setError(null);
     try {
@@ -174,6 +198,9 @@ function CampaignList() {
           Import a campaign
         </button>
         {campaigns && campaigns.length > 0 && demoButton}
+        <button className="btn" aria-expanded={coDmOnNetwork} onClick={() => setCoDmOnNetwork((o) => !o)}>
+          Help run a game on the DM's network
+        </button>
         <input
           ref={fileInput}
           type="file"
@@ -186,6 +213,7 @@ function CampaignList() {
           }}
         />
       </div>
+      {coDmOnNetwork && <CoDmNetworkJoin onRead={onCoDmCode} />}
       {campaigns && campaigns.length === 0 && (
         <section className="section panel demo-offer">
           <h2>New here? Try the demo campaign</h2>
@@ -384,6 +412,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       onInvite={() => update((c) => ({ ...c, ...inviteCoDm(c, randomSecret(), randomSecret()) }))}
       onEnd={() => update((c) => ({ ...c, ...revokeCoDm(c) }))}
       onName={(name) => update((c) => ({ ...c, ...setDmName(c, name) }))}
+      startLan={host.startLanCoDm}
     />
   );
 
@@ -418,7 +447,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           Open table display
         </button>
       </header>
-      {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet.</p>}
+      {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet, and co-DMs with Add a co-DM without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
       {demo && (
@@ -674,14 +703,45 @@ type LanStep =
   | { at: "code"; code: string; accept: (reply: string) => Promise<{ player: string }>; cancel: () => void; scanning: boolean; reply: string; busy: boolean }
   | { at: "connecting"; player: string };
 
-/** Adding a player on this network without internet: show a code, then read the player's reply (ADR 0006). */
+/** The words of the local-network handshake, for a player or a co-DM: the steps are the same. */
+const LAN_COPY = {
+  player: {
+    about: "Players on the same Wi-Fi as this computer can join without internet. You scan each other's codes; their phone needs to have opened Mimic Box once before.",
+    add: "Add a player without internet",
+    fallback: "This browser couldn't make a code. Try again, or use the invite link instead.",
+    connecting: "Connecting to the player… If nothing happens within a minute, check you're both on the same Wi-Fi and start again.",
+    adding: "Adding a player on this Wi-Fi without internet. One code per player.",
+    scans: "1. The player scans this",
+    where: "On their phone: Join a game, then Join on the DM's network.",
+    qr: "QR code for the player",
+    field: "Code for the player",
+    reply: "Player's reply",
+  },
+  "co-dm": {
+    about: "A co-DM on the same Wi-Fi as this computer can join without internet. You scan each other's codes; their computer needs to have opened the Mimic Box studio once before.",
+    add: "Add a co-DM without internet",
+    fallback: "This browser couldn't make a code. Try again, or use the co-DM link instead.",
+    connecting: "Connecting to the co-DM… If nothing happens within a minute, check you're both on the same Wi-Fi and start again.",
+    adding: "Adding a co-DM on this Wi-Fi without internet. One code per co-DM, and it's not for players: anyone with it sees your secrets.",
+    scans: "1. The co-DM scans this",
+    where: "In their studio: Help run a game on the DM's network.",
+    qr: "QR code for the co-DM",
+    field: "Code for the co-DM",
+    reply: "Co-DM's reply",
+  },
+} as const;
+
+/** Adding a player or a co-DM on this network without internet: show a code, then read their reply (ADR 0006). */
 function LanInvite({
   start,
   connected,
+  who = "player",
 }: {
   start: () => Promise<{ code: string; accept: (reply: string) => Promise<{ player: string }>; cancel: () => void }>;
   connected: string[];
+  who?: keyof typeof LAN_COPY;
 }) {
+  const words = LAN_COPY[who];
   const [step, setStep] = useState<LanStep>({ at: "idle" });
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -707,7 +767,7 @@ function LanInvite({
     return (
       <div className="stack" style={{ marginTop: 16 }}>
         <h3>No internet?</h3>
-        <p className="muted small">Players on the same Wi-Fi as this computer can join without internet. You scan each other's codes; their phone needs to have opened Mimic Box once before.</p>
+        <p className="muted small">{words.about}</p>
         <button
           className="btn"
           disabled={step.at === "making"}
@@ -721,11 +781,11 @@ function LanInvite({
               setStep({ at: "code", ...s, scanning: false, reply: "", busy: false });
             } catch (e) {
               setStep({ at: "idle" });
-              setError(e instanceof LanCodeError ? e.message : "This browser couldn't make a code. Try again, or use the invite link instead.");
+              setError(e instanceof LanCodeError ? e.message : words.fallback);
             }
           }}
         >
-          {step.at === "making" ? "Making a code…" : "Add a player without internet"}
+          {step.at === "making" ? "Making a code…" : words.add}
         </button>
         {error && <p className="error small">{error}</p>}
       </div>
@@ -736,7 +796,7 @@ function LanInvite({
       <div className="stack" style={{ marginTop: 16 }}>
         <h3>No internet?</h3>
         <p className="muted small" role="status">
-          Connecting to the player… If nothing happens within a minute, check you're both on the same Wi-Fi and start again.
+          {words.connecting}
         </p>
         <button className="btn" onClick={() => setStep({ at: "idle" })}>
           Start again
@@ -745,13 +805,13 @@ function LanInvite({
     );
   }
   return (
-    <div className="stack" style={{ marginTop: 16 }} aria-label="Add a player without internet" role="group">
-      <p className="muted small">Adding a player on this Wi-Fi without internet. One code per player.</p>
-      <h3>1. The player scans this</h3>
-      <p className="muted small">On their phone: Join a game, then Join on the DM's network.</p>
-      <QrCode text={step.code} label="QR code for the player" level="L" />
+    <div className="stack" style={{ marginTop: 16 }} aria-label={words.add} role="group">
+      <p className="muted small">{words.adding}</p>
+      <h3>{words.scans}</h3>
+      <p className="muted small">{words.where}</p>
+      <QrCode text={step.code} label={words.qr} level="L" />
       <div className="row">
-        <input className="input" readOnly value={step.code} aria-label="Code for the player" onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
+        <input className="input" readOnly value={step.code} aria-label={words.field} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, minWidth: 0 }} />
         <button
           className="btn"
           onClick={() =>
@@ -786,7 +846,7 @@ function LanInvite({
           void finish(step.reply);
         }}
       >
-        <input className="input" style={{ flex: 1, minWidth: 0 }} value={step.reply} onChange={(e) => setStep({ ...step, reply: e.target.value })} aria-label="Player's reply" placeholder="Or paste their reply code" />
+        <input className="input" style={{ flex: 1, minWidth: 0 }} value={step.reply} onChange={(e) => setStep({ ...step, reply: e.target.value })} aria-label={words.reply} placeholder="Or paste their reply code" />
         <button className="btn" disabled={!step.reply.trim() || step.busy}>
           Connect
         </button>
@@ -1441,6 +1501,7 @@ function CoDmInvite({
   onInvite,
   onEnd,
   onName,
+  startLan,
 }: {
   campaign: StudioCampaign;
   url: string | null;
@@ -1449,11 +1510,34 @@ function CoDmInvite({
   onInvite: () => void;
   onEnd: () => void;
   onName: (name: string) => void;
+  startLan: () => Promise<{ code: string; accept: (reply: string) => Promise<{ player: string }>; cancel: () => void }>;
 }) {
   const [copied, setCopied] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [name, setName] = useState(campaign.dmName ?? "");
   const coDms = Object.values(campaign.coDms ?? {}).sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
+  // Ending access works with or without internet: it ends co-DMs on the local network too.
+  const endAccess = confirmEnd ? (
+    <>
+      <button
+        className="btn btn-danger"
+        onClick={() => {
+          setConfirmEnd(false);
+          setCopied(false);
+          onEnd();
+        }}
+      >
+        End co-DM access now
+      </button>
+      <button className="btn" onClick={() => setConfirmEnd(false)}>
+        Keep it
+      </button>
+    </>
+  ) : (
+    <button className="btn btn-quiet" onClick={() => setConfirmEnd(true)}>
+      End co-DM access
+    </button>
+  );
   return (
     <section className="section panel" aria-label="Co-DM">
       <h2>Co-DM</h2>
@@ -1506,34 +1590,19 @@ function CoDmInvite({
                   >
                     {copied ? "Copied" : "Copy co-DM link"}
                   </button>
-                  {confirmEnd ? (
-                    <>
-                      <button
-                        className="btn btn-danger"
-                        onClick={() => {
-                          setConfirmEnd(false);
-                          setCopied(false);
-                          onEnd();
-                        }}
-                      >
-                        End co-DM access now
-                      </button>
-                      <button className="btn" onClick={() => setConfirmEnd(false)}>
-                        Keep it
-                      </button>
-                    </>
-                  ) : (
-                    <button className="btn btn-quiet" onClick={() => setConfirmEnd(true)}>
-                      End co-DM access
-                    </button>
-                  )}
+                  {endAccess}
                 </div>
                 <p className="muted small">The co-DM opens this in a browser on a computer, with your studio open here. It's not for players: anyone with it sees your secrets.</p>
               </div>
             </div>
           ) : (
-            <p className="muted">{offline ? "The co-DM link appears when this computer is back online. Co-DMs need the internet; there's no local-network way yet." : "Preparing the co-DM link…"}</p>
+            <>
+              <p className="muted">{offline ? "The co-DM link appears when this computer is back online. A co-DM on this Wi-Fi can still join without internet." : "Preparing the co-DM link…"}</p>
+              {offline && <div className="row">{endAccess}</div>}
+            </>
           )}
+          {/* A new invite key makes a new handshake: a code made for the old one is gone with it. */}
+          <LanInvite key={campaign.coDmInvite.key} start={startLan} connected={here} who="co-dm" />
         </>
       )}
     </section>

@@ -29,6 +29,29 @@ export interface LanAnswer {
   player: string;
 }
 
+/**
+ * A co-DM's code from the DM (ADR 0009): its own kind, so a player's join never reads it. It carries the current
+ * co-DM key, never the players' campaign key, and the co-DM says `codm-hello` with it like an online co-DM.
+ */
+export interface LanCoDmOffer {
+  k: "codm-offer";
+  sdp: string;
+  campaign: string;
+  key: string;
+}
+
+/** A co-DM's reply. It names no device: the DM's host gives each local co-DM connection its own identity. */
+export interface LanCoDmAnswer {
+  k: "codm-answer";
+  sdp: string;
+}
+
+export type LanPayload = LanOffer | LanAnswer | LanCoDmOffer | LanCoDmAnswer;
+export type LanCodeKind = LanPayload["k"];
+
+/** The identity the DM's host gives a co-DM connected on the local network. Never taken from a code or message. */
+export const LAN_CO_DM_PREFIX = "codm-lan-";
+
 export class LanCodeError extends Error {}
 
 const toBase64Url = (b: Uint8Array) => btoa(Array.from(b, (x) => String.fromCharCode(x)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -64,7 +87,7 @@ export async function unpackCode(prefix: string, code: string): Promise<Record<s
 /** A WebRTC description as a code carries it: checked for size and shape before the browser sees it. */
 export const isSdp = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 20000 && /^v=0\r?\n/.test(v);
 
-export async function encodeLanCode(payload: LanOffer | LanAnswer): Promise<string> {
+export async function encodeLanCode(payload: LanPayload): Promise<string> {
   return packCode(LAN_CODE_PREFIX, payload);
 }
 
@@ -73,22 +96,39 @@ export function lanCodeFrom(text: string): string | null {
   return codeFrom(LAN_CODE_PREFIX, text);
 }
 
+/** What to say when a code of one kind is read where another is expected. */
+function wrongKind(expected: LanCodeKind, got: unknown): string {
+  if (got === "codm-offer") return expected === "offer" ? "That's a co-DM code: it doesn't seat a player. Ask the DM for the code under Add a player without internet." : expected === "answer" ? "That's your own co-DM code. Scan the reply code on the player's phone instead." : "That's your own code. Scan the reply code on the co-DM's screen instead.";
+  if (got === "codm-answer") return expected === "answer" ? "That's a co-DM's reply. Scan it under Co-DM, in Add a co-DM without internet." : "That's a co-DM's reply code. Scan the code on the DM's screen instead.";
+  if (got === "offer") return expected === "codm-offer" ? "That's a player's code: it doesn't make you co-DM. Ask the DM for the code under Co-DM, Add a co-DM without internet." : expected === "answer" ? "That's the DM's own code. Scan the reply code on the player's phone instead." : "That's your own player code. Scan the reply code on the co-DM's screen instead.";
+  if (got === "answer") return expected === "codm-answer" ? "That's a player's reply. Scan it under Players, in Add a player without internet." : expected === "offer" ? "That's a player's reply code. Scan the code on the DM's screen instead." : "That's a player's reply code. Scan the co-DM code on the DM's screen instead.";
+  return "That code is damaged. Scan it again, or copy all of it.";
+}
+
+const notOurs: Record<LanCodeKind, string> = {
+  offer: "That isn't a code from a DM's Mimic Box.",
+  answer: "That isn't a reply code from a player's Mimic Box.",
+  "codm-offer": "That isn't a co-DM code from a DM's Mimic Box.",
+  "codm-answer": "That isn't a reply code from a co-DM's Mimic Box.",
+};
+
 export async function decodeLanCode(text: string, expected: "offer"): Promise<LanOffer>;
 export async function decodeLanCode(text: string, expected: "answer"): Promise<LanAnswer>;
-export async function decodeLanCode(text: string, expected: "offer" | "answer"): Promise<LanOffer | LanAnswer> {
+export async function decodeLanCode(text: string, expected: "codm-offer"): Promise<LanCoDmOffer>;
+export async function decodeLanCode(text: string, expected: "codm-answer"): Promise<LanCoDmAnswer>;
+export async function decodeLanCode(text: string, expected: LanCodeKind): Promise<LanPayload> {
   const code = lanCodeFrom(text);
-  if (!code) throw new LanCodeError(expected === "offer" ? "That isn't a code from a DM's Mimic Box." : "That isn't a reply code from a player's Mimic Box.");
+  if (!code) throw new LanCodeError(notOurs[expected]);
   const raw = await unpackCode(LAN_CODE_PREFIX, code);
   if (!raw) throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
   const str = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (raw.k !== expected) {
-    throw new LanCodeError(expected === "offer" ? "That's a player's reply code. Scan the code on the DM's screen instead." : "That's the DM's own code. Scan the reply code on the player's phone instead.");
-  }
+  if (raw.k !== expected) throw new LanCodeError(wrongKind(expected, raw.k));
   if (!isSdp(raw.sdp)) throw new LanCodeError("That code is damaged. Scan it again, or copy all of it.");
-  if (expected === "offer") {
+  if (expected === "offer" || expected === "codm-offer") {
     if (!str(raw.campaign, 120) || !str(raw.key, 100)) throw new LanCodeError("That code is incomplete. Ask the DM for a new one.");
-    return { k: "offer", sdp: raw.sdp as string, campaign: raw.campaign as string, key: raw.key as string };
+    return { k: expected, sdp: raw.sdp as string, campaign: raw.campaign as string, key: raw.key as string };
   }
+  if (expected === "codm-answer") return { k: "codm-answer", sdp: raw.sdp as string };
   if (!str(raw.player, 64) || !/^[\w-]+$/.test(raw.player as string)) throw new LanCodeError("That reply code is incomplete. Ask the player to join again.");
   return { k: "answer", sdp: raw.sdp as string, player: raw.player as string };
 }
@@ -291,6 +331,45 @@ export async function startLanHost(campaign: string, key: string): Promise<{ cod
   };
 }
 
+/**
+ * The DM's side for a co-DM (ADR 0009): makes a code holding the current co-DM key, then connects once the co-DM's
+ * reply is given. `currentKey` is read when the reply arrives: if the co-DM invite was ended or replaced since the
+ * code was made, the reply is refused and nothing connects.
+ */
+export async function startLanCoDmHost(
+  campaign: string,
+  key: string,
+  currentKey: () => string | null,
+): Promise<{ code: string; peer: LanPeer; accept: (reply: string) => Promise<LanCoDmAnswer> }> {
+  const { sdp, peer, accept } = await openLanOffer(NO_DM_NETWORK);
+  const code = await encodeLanCode({ k: "codm-offer", sdp, campaign, key });
+  return {
+    code,
+    peer,
+    accept: async (reply) => {
+      if (!coDmCodeCurrent(key, currentKey())) throw new LanCodeError(CO_DM_CODE_ENDED);
+      const answer = await decodeLanCode(reply, "codm-answer");
+      if (!(await accept(answer.sdp))) throw new LanCodeError("That reply doesn't match this code. Ask the co-DM to scan the code on your screen again.");
+      return answer;
+    },
+  };
+}
+
+export const CO_DM_CODE_ENDED = "This co-DM code has ended: co-DM access was ended or replaced since it was made. Make a new code.";
+
+/** Whether a local co-DM code made with `key` still works: only while it holds the current co-DM key. */
+export function coDmCodeCurrent(key: string, current: string | null | undefined): boolean {
+  return typeof current === "string" && current.length > 0 && key === current;
+}
+
+/** The co-DM's side: reads the DM's co-DM code and makes the reply. The link opens once the DM scans the reply. */
+export async function joinLanCoDm(code: string): Promise<{ offer: LanCoDmOffer; reply: string; peer: LanPeer }> {
+  const offer = await decodeLanCode(code, "codm-offer");
+  const { sdp, peer } = await answerLanOffer(offer.sdp, NO_DM_NETWORK);
+  const reply = await encodeLanCode({ k: "codm-answer", sdp });
+  return { offer, reply, peer };
+}
+
 /** The player's side: reads the DM's code and makes the reply. The link opens once the DM scans the reply. */
 export async function joinLan(code: string, player: string): Promise<{ offer: LanOffer; reply: string; peer: LanPeer }> {
   const offer = await decodeLanCode(code, "offer");
@@ -299,7 +378,7 @@ export async function joinLan(code: string, player: string): Promise<{ offer: La
   return { offer, reply, peer };
 }
 
-/** A player's local-network connection to the DM, as the same TableLink the online path gives. */
+/** A player's or co-DM's local-network connection to the DM, as the same TableLink the online path gives. */
 export function lanLink(peer: LanPeer, self: string): TableLink {
   return {
     self: async () => self,

@@ -533,7 +533,7 @@ No decisions are waiting on the owner. Everything below the decided list is a re
 | D&D baseline | 5e 2024 rules via SRD 5.2.1; 2014 rules possible later as a variant |
 | Accounts | None. Identity is a key pair on each device |
 | Session size | Up to 8 players, 2 observers and 3 displays per session; benchmarked at double that |
-| Co-DMs | Built (ADR 0009, proposed): a separate revocable co-DM invite; co-DMs get the DM's view and can run play (combat, the map in play, handouts, secret rolls) but not prep, deletion, backups or invites; internet only, no local-network path yet |
+| Co-DMs | Built (ADR 0009, proposed): a separate revocable co-DM invite; co-DMs get the DM's view and can run play (combat, the map in play, handouts, secret rolls) but not prep, deletion, backups or invites; online or on the DM's network with no internet, by the same QR code swap as players (ADR 0006), with its own kind of code |
 | Physical play | Physical miniatures and dice are first-class: the DM can mirror miniature positions on the map, and rolls can be entered manually |
 | Encryption at rest | Not in v1; Mimic Box recommends the operating system's disk encryption and says what it does and does not protect |
 | Event history retention | Kept for the life of the campaign, compactable per session |
