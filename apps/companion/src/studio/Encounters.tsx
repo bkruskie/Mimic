@@ -2,7 +2,7 @@
  * Encounters: fights the DM prepares (Prepare → Encounters) and runs in one tap (Play). See packages/table/src/encounters.ts.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
-import { encounterXp, removeEncounter, runEncounter, saveEncounter, type Encounter, type EncounterGroup } from "@mimicbox/table";
+import { encounterXp, keepCreature, removeEncounter, runEncounter, saveEncounter, type Encounter, type EncounterGroup } from "@mimicbox/table";
 import { useState } from "react";
 import { MonsterSearch, rollHp, rollInitiative } from "./Bestiary";
 import type { StudioCampaign } from "./store";
@@ -72,7 +72,7 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
           </label>
 
           <h3>Creatures</h3>
-          {draft.groups.length === 0 && <p className="muted small">Add creatures from the bestiary or your own below.</p>}
+          {draft.groups.length === 0 && <p className="muted small">Add creatures from the bestiary (yours from the library too), or a quick one with just its numbers below.</p>}
           <ul className="rows" aria-label="Creatures in this encounter">
             {draft.groups.map((g) => (
               <li key={g.id} className="resource spread" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -111,15 +111,18 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
               <MonsterSearch
                 open={searching}
                 count={n}
-                onPick={(m) =>
-                  addGroup({ name: m.name, count: n, hidden: false, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.hp.formula, ac: m.ac, xp: m.xp })
-                }
+                extra={campaign.creatures}
+                onPick={(m) => {
+                  addGroup({ name: m.name, count: n, hidden: false, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.own ? m.own.hp : m.hp.formula, ac: m.ac, xp: m.xp });
+                  // One of the DM's own creatures: the campaign keeps its stat block, for the fight and for backups.
+                  if (m.own) update((c) => keepCreature(c, m.own!));
+                }}
               />
             </div>
           </details>
           <div className="row" style={{ alignItems: "end" }}>
             <label className="field" style={{ flex: 2, minWidth: 140 }}>
-              <span>Your own creature</span>
+              <span>Quick creature</span>
               <input className="input" value={own.name} maxLength={60} onChange={(e) => setOwn({ ...own, name: e.target.value })} placeholder="Harbour thug" />
             </label>
             <label className="field" style={{ width: 80 }}>

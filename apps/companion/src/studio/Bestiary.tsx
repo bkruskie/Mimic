@@ -1,12 +1,14 @@
 /**
- * The DM's bestiary: SRD 5.2.1 monsters (CC-BY-4.0) to add to a fight, and their stat blocks with every attack
- * bonus and damage roll one tap away. Loaded only when the DM opens it.
+ * The DM's bestiary: SRD 5.2.1 monsters (CC-BY-4.0) and the DM's own creatures from the library, to add to a fight,
+ * and their stat blocks with every attack bonus and damage roll one tap away. The SRD's are loaded only when the
+ * DM opens it.
  */
 import { describeRoll, roll as rollDice } from "@mimicbox/dice";
-import { crValue, loadMonsters, newId, rollSegments, type MonsterDef } from "@mimicbox/ruleset-dnd5e";
+import { crValue, loadMonsters, newId, rollSegments, type HomebrewCreature, type MonsterDef } from "@mimicbox/ruleset-dnd5e";
 import type { SharedRoll } from "@mimicbox/table";
 import { useEffect, useMemo, useState } from "react";
 import { Markdown, InlineMarkdown } from "../lib/markdown";
+import { useOwnMonsters } from "./useLibrary";
 
 export interface NewCombatant {
   id: string;
@@ -57,37 +59,39 @@ const ABILITY_NAMES = [
 ] as const;
 const signed = (n: number) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
 
-/** Searching the bestiary: a box and up to eight matches, each with a button that calls `onPick`. */
-export function MonsterSearch({ open, count, onPick }: { open: boolean; count: number; onPick: (m: MonsterDef) => void }) {
+/**
+ * Searching the bestiary: a box and up to eight matches, the DM's own creatures first (marked as theirs), each with
+ * a button that calls `onPick`. `extra` adds creatures a campaign carries that the library may not.
+ */
+export function MonsterSearch({ open, count, onPick, extra }: { open: boolean; count: number; onPick: (m: MonsterDef) => void; extra?: readonly HomebrewCreature[] }) {
   const monsters = useMonsters(open);
+  const own = useOwnMonsters(extra);
   const [query, setQuery] = useState("");
   const matches = useMemo(() => {
-    if (!Array.isArray(monsters)) return [];
     const q = query.trim().toLowerCase();
-    const list = q ? monsters.filter((m) => m.name.toLowerCase().includes(q) || m.type.toLowerCase().includes(q)) : monsters;
-    return list
-      .slice()
-      .sort((a, b) => (q ? Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) : 0) || crValue(a.cr) - crValue(b.cr) || a.name.localeCompare(b.name))
-      .slice(0, 8);
-  }, [monsters, query]);
+    const hit = (m: MonsterDef) => !q || m.name.toLowerCase().includes(q) || m.type.toLowerCase().includes(q);
+    const order = (a: MonsterDef, b: MonsterDef) => (q ? Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) : 0) || crValue(a.cr) - crValue(b.cr) || a.name.localeCompare(b.name);
+    const srd = Array.isArray(monsters) ? monsters.filter(hit).sort(order) : [];
+    return [...own.filter(hit).sort(order), ...srd].slice(0, 8);
+  }, [monsters, own, query]);
   return (
     <>
       <label className="field" style={{ flex: 1, minWidth: 160 }}>
-        <span>Search the SRD monsters</span>
-        <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Goblin, dragon, undead…" />
+        <span>Search the bestiary</span>
+        <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Goblin, dragon, undead, your own…" />
       </label>
-      {monsters === "unavailable" ? (
-        <p className="notice small">{UNAVAILABLE}</p>
-      ) : !monsters ? (
+      {monsters === "unavailable" && <p className="notice small">{UNAVAILABLE}</p>}
+      {!monsters && !own.length ? (
         <p className="muted small">Loading the bestiary…</p>
       ) : matches.length === 0 ? (
-        <p className="muted small">No SRD monster matches "{query}". Add it as your own creature instead.</p>
+        monsters !== "unavailable" && <p className="muted small">No monster matches "{query}". Add it as a quick creature, or write its stat block in <a href="#/library">your library</a>.</p>
       ) : (
         <ul className="rows" aria-label="Monsters">
           {matches.map((m) => (
-            <li key={m.id} className="resource spread">
+            <li key={m.id} className={`resource spread${m.own ? " own-creature" : ""}`}>
               <span>
                 {m.name}
+                {m.own && <span className="own-badge">Your creature</span>}
                 <br />
                 <span className="muted small">
                   CR {m.cr}, AC {m.ac}, HP {m.hp.average}. {m.size} {m.type}
@@ -116,7 +120,7 @@ export function MonsterSearch({ open, count, onPick }: { open: boolean; count: n
  * Search the bestiary and add one or more of a monster to the fight. Each gets its own number, initiative rolled
  * from its bonus, and hit points at the average or rolled from the stat block's formula.
  */
-export function BestiaryAdd({ existing, canPlace, onAdd }: { existing: string[]; canPlace: boolean; onAdd: (list: NewCombatant[], placeOnMap: boolean) => void }) {
+export function BestiaryAdd({ existing, canPlace, onAdd, extra }: { existing: string[]; canPlace: boolean; onAdd: (list: NewCombatant[], placeOnMap: boolean, monster: MonsterDef) => void; extra?: readonly HomebrewCreature[] }) {
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState("1");
   const [rolledHp, setRolledHp] = useState(false);
@@ -139,7 +143,7 @@ export function BestiaryAdd({ existing, canPlace, onAdd }: { existing: string[];
         ac: m.ac,
       };
     });
-    onAdd(list, canPlace && place);
+    onAdd(list, canPlace && place, m);
   };
 
   return (
@@ -168,7 +172,7 @@ export function BestiaryAdd({ existing, canPlace, onAdd }: { existing: string[];
             )}
           </div>
         </div>
-        <MonsterSearch open={open} count={n} onPick={add} />
+        <MonsterSearch open={open} count={n} onPick={add} extra={extra} />
       </div>
     </details>
   );
@@ -328,7 +332,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
           )}
         </section>
       ))}
-      <p className="muted small">From the System Reference Document 5.2.1, CC-BY-4.0.</p>
+      <p className="muted small">{monster.own ? "Your own creature, from your library." : "From the System Reference Document 5.2.1, CC-BY-4.0."}</p>
     </article>
   );
 }
