@@ -5,7 +5,7 @@
 import { CharacterImportError, importCharacter, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { readEncounters } from "./encounters.js";
 import { readSessions } from "./session.js";
-import { readScenes } from "./scenes.js";
+import { readAdventures, readScenes } from "./scenes.js";
 import { readArt } from "./art.js";
 import { GRID_KINDS, type GridKind } from "./grid.js";
 import { HANDOUT_MAX_LENGTH, isImageData, type Handout, type HostCampaign, type Member } from "./host.js";
@@ -187,7 +187,8 @@ export function importCampaign(
   const now = new Date().toISOString();
   const encounters = readEncounters(c.encounters, maps.map((m) => m.id));
   const art = readArt(c.art, keepImage);
-  const scenes = readScenes(c.scenes, { maps: maps.map((m) => m.id), encounters: encounters.map((e) => e.id), handouts: handouts.map((h) => h.id), entries: world.map((e) => e.id) });
+  const adventures = readAdventures(c.adventures);
+  const scenes = readScenes(c.scenes, { maps: maps.map((m) => m.id), encounters: encounters.map((e) => e.id), handouts: handouts.map((h) => h.id), entries: world.map((e) => e.id) }, adventures);
   return {
     tiles,
     images,
@@ -204,6 +205,7 @@ export function importCampaign(
       encounters,
       sessions: readSessions(c.sessions, handouts.map((h) => h.id)),
       scenes,
+      adventures,
       art,
       shownArtId: art.some((a) => a.id === c.shownArtId) ? (c.shownArtId as string) : null,
       currentSceneId: scenes.some((s) => s.id === c.currentSceneId) ? (c.currentSceneId as string) : null,

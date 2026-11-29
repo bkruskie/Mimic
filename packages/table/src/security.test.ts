@@ -22,6 +22,7 @@ import {
   placePin,
   playerView,
   saveEncounter,
+  saveAdventure,
   saveHandout,
   saveScene,
   saveWorldEntry,
@@ -72,7 +73,7 @@ function everySecret(): HostCampaign {
   c = addMap(c, { id: "SECRET-vault", name: "SECRET vault", width: 500, height: 500, grid: { size: 100, offsetX: 0, offsetY: 0 }, revealed: [], tokens: [] });
   c = setActiveMap(c, "docks");
 
-  // Handouts, world, encounters, scenes, sessions, art, DM rolls and hidden combatants.
+  // Handouts, world, encounters, adventures and scenes, sessions, art, DM rolls and hidden combatants.
   c = saveHandout(c, { id: "SECRET-handout", title: "SECRET villain's plan", body: "SECRET flood the city", imageId: "SECRET-handout-image" });
   c = saveHandout(c, { id: "letter", title: "A wet letter", body: "Meet me at the bell.", imageId: null });
   c = setHandoutRevealed(c, "letter", true);
@@ -90,7 +91,8 @@ function everySecret(): HostCampaign {
     ],
   });
   c = saveEncounter(c, { id: "SECRET-encounter", name: "SECRET ambush", notes: "SECRET notes", mapId: "docks", groups: [] });
-  c = saveScene(c, { id: "SECRET-scene", title: "SECRET the cult strikes", notes: "SECRET scene notes", mapId: null, encounterId: null, handoutIds: [], entryIds: [] });
+  c = saveAdventure(c, { id: "SECRET-adventure", title: "SECRET the drowned god wakes", summary: "SECRET the bell is a prison" });
+  c = saveScene(c, { adventureId: "SECRET-adventure", id: "SECRET-scene", title: "SECRET the cult strikes", notes: "SECRET scene notes", mapId: null, encounterId: null, handoutIds: [], entryIds: [] });
   c = beginScene(c, "SECRET-scene");
   c = startSession(c, "SECRET-session", "2026-11-28T19:00:00.000Z");
   c = addLogNote(c, "SECRET log note", "2026-11-28T19:01:00.000Z");

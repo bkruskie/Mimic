@@ -2429,6 +2429,18 @@ details.feature[open] {
   flex-wrap: nowrap;
   gap: 4px;
 }
+.scene-actions .btn-quiet {
+  min-width: 44px;
+  padding-inline: 8px;
+}
+/* On a phone the two "new" buttons drop under the heading together, side by side. */
+.scenes-head {
+  flex-wrap: wrap;
+}
+.scenes-new {
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
 .scene-picks {
   border: 1px solid var(--seam);
   border-radius: var(--r-sm);
@@ -2450,6 +2462,36 @@ details.feature[open] {
   gap: 8px;
   align-items: center;
   min-height: 44px;
+}
+/* An adventure: its title and summary over its scenes. The plan's sections sit close, one under the next. */
+.adventure {
+  margin-top: 14px;
+}
+.adventure-head {
+  margin-bottom: 6px;
+}
+.adventure-head h3,
+.scene-play h2,
+.scene-summary > h2 {
+  margin: 0;
+}
+.adventure-summary {
+  margin: 2px 0 0;
+  max-width: 80ch;
+  border-left: 3px dashed var(--veil);
+  padding-left: 8px;
+}
+.adventure-empty {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--seam);
+  border-radius: var(--r-md);
+}
+.scene-adventure {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .scene-notes {
   border-left: 3px dashed var(--veil);
@@ -2634,4 +2676,42 @@ body,
 }
 .sound-master input {
   accent-color: var(--brass);
+}
+
+/* ---------- linking another device ---------- */
+.measure {
+  max-width: 70ch;
+}
+/* The two ways in sit side by side where there's room, so neither is below the fold. */
+.link-start {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.link-grid {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  align-items: start;
+}
+.link-code {
+  min-width: 0;
+}
+.link-summary {
+  margin: 16px 0;
+  max-width: 70ch;
+}
+@media (min-width: 640px) {
+  .link-start {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 720px) {
+  .link-grid {
+    grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  }
+}
+/* Linking codes carry a whole connection description: the largest QR code the screen allows. */
+.link-code .qr.qr-dense {
+  width: min(400px, 100%);
 }
