@@ -759,6 +759,132 @@ try {
   await openTable(alice.page);
   check(!/Goblin Boss/.test(await alice.page.locator("body").innerText()), "but never the hidden Goblin Boss, in the turn order or on the map");
   await openSheet(alice.page);
+
+  // ----- A co-DM helps run the fight from a second computer, then loses access at once (ADR 0009) -----
+  {
+  const sam = await device("Sam", { width: 1366, height: 900 });
+  await dmTo(dm.page, "players");
+  const coDmBox = dm.page.getByRole("region", { name: "Co-DM" });
+  await coDmBox.getByRole("button", { name: "Invite a co-DM" }).click();
+  await coDmBox.getByLabel("Your name, as co-DMs see it").fill("Morgan");
+  await coDmBox.getByLabel("Your name, as co-DMs see it").press("Enter");
+  const coDmField = coDmBox.getByRole("textbox", { name: "Co-DM link" });
+  await coDmField.waitFor();
+  const coDmUrl = await coDmField.inputValue();
+  check(/studio\.html#\/co-dm\/[\w-]+$/.test(coDmUrl) && !coDmUrl.includes(newInvite.split("#/join/")[1]), "the DM makes a co-DM link, separate from the players' invite");
+  check((await coDmBox.getByRole("img", { name: "QR code of the co-DM link" }).locator("svg").count()) === 1, "shown with a QR code");
+  await shot(dm.page, "dm-co-dm-invite");
+  // Someone opening it as a player's invite is told it isn't for a character sheet.
+  {
+    const stranger = await device("Stranger", { width: 390, height: 844 });
+    await stranger.page.goto(`${base}#/join/${coDmUrl.split("#/co-dm/")[1]}`);
+    await eventually(async () => /This is a co-DM link/.test(await text(stranger.page)), "the co-DM link doesn't seat a player");
+    check((await stranger.page.getByRole("button", { name: "Join the game" }).count()) === 0, "and offers no way to join with it");
+    await stranger.context.close();
+  }
+
+  await sam.page.goto(coDmUrl);
+  await sam.page.getByRole("heading", { name: "Help run The Sunken Bell" }).waitFor();
+  await sam.page.getByLabel("Your name").fill("Sam");
+  await sam.page.getByRole("button", { name: "Join as co-DM" }).click();
+  await eventually(async () => /The Sunken Bell[\s\S]*Co-DM, hosted by Morgan/.test(await sam.page.locator(".studio-bar").innerText()), "Sam's studio says he is co-DM of The Sunken Bell, hosted by Morgan");
+  const samOrder = sam.page.getByRole("list", { name: "Initiative order" });
+  await eventually(async () => /Hidden from players/.test(await samOrder.getByRole("listitem").filter({ hasText: "Goblin Boss" }).innerText()), "Sam sees the whole fight, the hidden Goblin Boss too");
+  await eventually(async () => /Sam\s*Here/.test(await coDmBox.innerText()), "the DM sees Sam connected, under Players");
+  const samMap = sam.page.getByRole("group", { name: "docks, as you see it" });
+  await eventually(async () => samMap.locator(".map-surface > img").evaluateAll((imgs) => imgs.length === 6 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "and the map in play, every tile of it, as the DM sees it");
+  check((await sam.page.getByRole("navigation", { name: "Prepare" }).count()) === 0 && (await sam.page.getByRole("button", { name: "Delete map" }).count()) === 0, "with Play only: preparing and deleting stay with the DM");
+  await shot(sam.page, "co-dm-play");
+
+  // Sam runs a turn and wounds a goblin; the DM's studio follows.
+  await dmTo(dm.page, "play");
+  const dmCurrent = async () => {
+    const li = dm.page.getByRole("list", { name: "Initiative order" }).locator('li[aria-current="true"]');
+    return (await li.count()) ? li.innerText() : "";
+  };
+  const turnBefore = await dmCurrent();
+  await sam.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: /^(First|Next) turn$/ }).click();
+  await eventually(async () => (await dmCurrent()) !== turnBefore && (await dmCurrent()) !== "", "Sam advances the turn, and the DM's turn order moves on");
+  const hpBefore = Number(await dm.page.getByLabel("Goblin Warrior 1 hit points").inputValue());
+  await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
+  await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
+  await eventually(async () => Number(await dm.page.getByLabel("Goblin Warrior 1 hit points").inputValue()) === hpBefore - 2, `Sam deals Goblin Warrior 1 two damage: the DM sees ${hpBefore - 2} hit points`);
+  // Sam hides a goblin and brings it back: Alice's turn order follows.
+  const samGoblin2 = samOrder.getByRole("listitem").filter({ hasText: "Goblin Warrior 2" });
+  await openTable(alice.page);
+  const aliceOrder = alice.page.locator(".table-view").getByRole("list", { name: "Initiative order" });
+  await eventually(async () => /Goblin Warrior 2/.test(await aliceOrder.innerText()), "Alice sees Goblin Warrior 2 in the turn order");
+  await samGoblin2.getByRole("button", { name: "Hide" }).click();
+  await eventually(async () => !/Goblin Warrior 2/.test(await aliceOrder.innerText()), "Sam hides it, and it leaves Alice's turn order");
+  await samGoblin2.getByRole("button", { name: "Reveal" }).click();
+  await eventually(async () => /Goblin Warrior 2/.test(await aliceOrder.innerText()), "Sam reveals it again, and Alice sees it");
+  await openSheet(alice.page);
+  // A handout, shown by Sam.
+  await sam.page.getByRole("button", { name: "Show The ferryman's letter" }).click();
+  await eventually(async () => (await alice.page.getByText("New handout: The ferryman's letter").count()) > 0, "Sam shows a handout and Alice gets it");
+  await eventually(async () => (await dm.page.getByRole("button", { name: "Hide The ferryman's letter" }).count()) === 1, "and the DM's studio shows it as shown");
+  await sam.page.getByRole("button", { name: "Hide The ferryman's letter" }).click();
+  await eventually(async () => (await dm.page.getByRole("button", { name: "Show The ferryman's letter" }).count()) === 1, "Sam hides it again");
+  // A secret roll goes to the DM, never to players.
+  await sam.page.getByLabel("For", { exact: true }).fill("Ambush check");
+  await sam.page.getByRole("button", { name: "Roll in secret" }).click();
+  await eventually(async () => /Co-DM \(Sam\): Ambush check/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "Sam's secret roll lands in the DM's log");
+  await alice.page.waitForTimeout(800);
+  check(!/Ambush check/.test(await alice.page.locator("body").innerText()), "and never reaches Alice");
+  // Reveal and hide a square on the map in play.
+  const dmRevealed = async () => Number(/(\d+) of 66 squares revealed/.exec(await dm.page.locator(".play-map").innerText())?.[1]);
+  const paintSam = async (tool) => {
+    await sam.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: tool }).click();
+    const sb = await samMap.locator(".map-surface").boundingBox();
+    const sk = sb.width / 1100;
+    await sam.page.mouse.move(sb.x + 1050 * sk, sb.y + 550 * sk);
+    await sam.page.mouse.down();
+    await sam.page.mouse.move(sb.x + 1052 * sk, sb.y + 552 * sk, { steps: 2 });
+    await sam.page.mouse.up();
+  };
+  await paintSam("Reveal squares");
+  await dm.page.waitForTimeout(800);
+  const shown = await dmRevealed();
+  await paintSam("Hide squares");
+  await eventually(async () => (await dmRevealed()) === shown - 1, "Sam hides a square on the map in play, and the DM's map follows");
+  await paintSam("Reveal squares");
+  await eventually(async () => (await dmRevealed()) === shown, "and reveals it again");
+  await shot(dm.page, "dm-after-co-dm");
+  // Phone width and the light theme.
+  await sam.page.setViewportSize({ width: 390, height: 844 });
+  await sam.page.locator("aside.play-below").waitFor();
+  const samWidth = await sam.page.evaluate(() => document.documentElement.scrollWidth);
+  check(samWidth <= 390, `on a phone the co-DM's Play fits the width (${samWidth} pixels)`);
+  await shot(sam.page, "co-dm-phone");
+  await sam.page.evaluate(() => localStorage.setItem("mimicbox:theme", "light"));
+  await sam.page.reload();
+  await sam.page.getByRole("button", { name: "Join as co-DM" }).click();
+  await eventually(async () => (await samOrder.count()) === 1, "after a reload Sam joins again, his name remembered");
+  await shot(sam.page, "co-dm-phone-light");
+  await sam.page.setViewportSize({ width: 1366, height: 900 });
+  await samMap.waitFor();
+  await shot(sam.page, "co-dm-play-light");
+  await sam.page.evaluate(() => localStorage.setItem("mimicbox:theme", "dark"));
+  await dmTo(dm.page, "players");
+  await eventually(async () => (await coDmBox.getByRole("list", { name: "Co-DMs" }).getByRole("listitem").count()) === 1, "and is still one co-DM, not two");
+
+  // The DM ends co-DM access: Sam's studio empties at once and gets nothing more.
+  await coDmBox.getByRole("button", { name: "End co-DM access" }).click();
+  await coDmBox.getByRole("button", { name: "End co-DM access now" }).click();
+  await eventually(async () => /You're no longer co-DM of The Sunken Bell/.test(await sam.page.locator("body").innerText()), "the DM ends co-DM access and Sam is told at once");
+  check(!/Goblin|ferryman|Ambush/.test(await sam.page.locator("body").innerText()), "with nothing of the game left on his screen");
+  check((await coDmBox.getByRole("list", { name: "Co-DMs" }).count()) === 0 && (await coDmBox.getByRole("button", { name: "Invite a co-DM" }).count()) === 1, "and the DM's Players tab no longer lists him");
+  await shot(sam.page, "co-dm-ended");
+  await dmTo(dm.page, "play");
+  await dm.page.getByRole("button", { name: "Next turn" }).click();
+  await dm.page.waitForTimeout(1500);
+  check(!/Goblin|Round/.test(await sam.page.locator("body").innerText()), "the next turn reaches the party, not Sam");
+  await sam.page.reload();
+  await sam.page.getByRole("button", { name: "Join as co-DM" }).click();
+  await sam.page.waitForTimeout(4000);
+  check(!/Co-DM, hosted by|Goblin/.test(await sam.page.locator("body").innerText()), "and the old co-DM link opens nothing");
+  await sam.context.close();
+  }
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
   await dm.page.getByRole("button", { name: "End combat" }).first().click();
 

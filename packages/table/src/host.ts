@@ -9,6 +9,7 @@ import { CharacterImportError, derive, importCharacter, type Character, type Con
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
 import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene } from "./map.js";
 import type { Encounter } from "./encounters.js";
+import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import {
   PROTOCOL_VERSION,
@@ -86,12 +87,18 @@ export interface HostCampaign {
   /** Pictures for the table display, and the one up now. Never sent to players. */
   art?: ArtPiece[];
   shownArtId?: string | null;
+  /** The co-DM invite, if the DM has made one (ADR 0009). Never sent to anyone, never in backups. */
+  coDmInvite?: CoDmInvite | null;
+  /** Co-DMs who joined with it, by device identity. */
+  coDms?: Record<string, CoDm>;
+  /** The DM's name as co-DMs see it. */
+  dmName?: string;
   /**
    * The DM's own creatures this campaign uses, copied in from the library when an encounter or a fight takes one,
    * so their stat blocks work here (and in a backup) without the library. DM-only: never sent to players.
    */
   creatures?: HomebrewCreature[];
-  /** Recently applied command ids, per member. */
+  /** Recently applied command ids, per member (co-DMs' under "codm:<id>"). */
   seen: Record<string, string[]>;
   createdAt: string;
   updatedAt: string;
