@@ -11,7 +11,7 @@ Ambient sound (Phase 7) plays the DM's own files from the DM's computer. Players
 - The DM's page mixes every playing sound with the Web Audio API: each file plays through its own gain (volume, fades) into one master gain (All sound), which goes to the speakers and into a `MediaStreamAudioDestinationNode`.
 - When the DM turns on "Play for remote players too" (off by default, remembered per campaign on the DM's computer), that one stream is sent as a WebRTC audio track over the existing link (Trystero's `addStream`, targeted at each player's connection). It is sent only to connected party members, only while something plays, and stops when sound stops or the switch goes off. A player who joins late gets it at once and hears what is playing now.
 - Players accept a stream only from the DM's device identity named in the invite, as with messages. Nothing plays until the player taps "Tap to hear the DM's sound", which is also the tap browsers need before a page may play sound. The choice and a volume of their own are kept on the device.
-- The game protocol is unchanged: no new message types, and nothing else about what players receive changes.
+- One small message tells each player when the DM starts or stops sending to them (`{ t: "sound", on }`, added Nov 29, 2026). The audio track alone was slow to say so: it ends only once the link has renegotiated, which can take seconds on a busy device, so a stopped sound's control could linger. The player's control shows only while the track is live and the DM's last word was yes; with a host from before this message, the track alone decides. Nothing else about what players receive changes.
 
 ## Consequences
 
