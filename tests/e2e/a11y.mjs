@@ -5,7 +5,7 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/a11y.mjs
  *
  * A DM hosts a game over a relay on this machine and a player joins with a character, as in table.mjs, so every
- * screen has real content. On each screen, at 390 and 1366 pixels wide, in the dark and light themes, it checks:
+ * screen has real content. On each screen, at 390 and 1366 pixels wide (the sheet also at 820 and 1180, a tablet both ways up), in the dark and light themes, it checks:
  *
  * - text contrast (WCAG 2.2 AA: 4.5:1, or 3:1 for large text) of every visible piece of text, placeholders and
  *   field values against the first opaque background behind it. The grain texture is ignored (the solid colour under
@@ -62,6 +62,8 @@ const browser = await chromium.launch({
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1366, height: 900 };
+const TABLET = { width: 820, height: 1180 };
+const TABLET_LANDSCAPE = { width: 1180, height: 820 };
 const errors = [];
 async function device(name, viewport) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
@@ -740,7 +742,8 @@ try {
 
   console.log("Player at the table");
   await eventually(async () => (await player.locator(".combat-banner").count()) > 0, "the fight reaches the player");
-  await audit(player, "sheet-actions");
+  // The sheet in every shape: tabs on a phone; every section side by side on a tablet either way up and a desktop.
+  await audit(player, "sheet-actions", { shapes: { phone: PHONE, tablet: TABLET, "tablet-landscape": TABLET_LANDSCAPE, desktop: DESKTOP } });
   for (const tab of ["Skills", "Spells", "Gear", "Notes"]) {
     await player.getByRole("navigation", { name: "Sheet sections" }).getByRole("button", { name: tab }).click();
     await audit(player, `sheet-${tab.toLowerCase()}`, {

@@ -10,6 +10,7 @@ import { AbilitiesTab } from "./sheet/AbilitiesTab";
 import { ActionsTab } from "./sheet/ActionsTab";
 import { GearTab } from "./sheet/GearTab";
 import { NotesTab } from "./sheet/NotesTab";
+import { SheetColumns, useColumns } from "./sheet/SheetColumns";
 import { SpellsTab } from "./sheet/SpellsTab";
 import { Portrait } from "./VaultScreen";
 import { Drawer } from "../components/Drawer";
@@ -35,20 +36,6 @@ export interface SheetProps {
 }
 
 type Tab = "actions" | "abilities" | "spells" | "gear" | "notes";
-
-/** How many columns the sheet gets: tabs on phones, every section side by side on tablets and desktops. */
-function useColumns(): 1 | 2 | 3 {
-  const query = (q: string) => typeof window !== "undefined" && window.matchMedia(q).matches;
-  const measure = (): 1 | 2 | 3 => (query("(min-width: 1280px)") ? 3 : query("(min-width: 900px)") ? 2 : 1);
-  const [cols, setCols] = useState(measure);
-  useEffect(() => {
-    const lists = ["(min-width: 1280px)", "(min-width: 900px)"].map((q) => window.matchMedia(q));
-    const onChange = () => setCols(measure());
-    lists.forEach((l) => l.addEventListener("change", onChange));
-    return () => lists.forEach((l) => l.removeEventListener("change", onChange));
-  }, []);
-  return cols;
-}
 
 const TAB_LABELS: Record<Tab, string> = { actions: "Actions", abilities: "Skills", spells: "Spells", gear: "Gear", notes: "Notes" };
 
@@ -176,8 +163,14 @@ export function SheetScreen({ id }: { id: string }) {
               <span className="label">Speed</span>
               <span className="value">{sheet.speed.value}</span>
             </div>
+            {cols > 1 && (
+              <button className="vital vital-dice" onClick={() => setDrawer("dice")}>
+                <D20Icon aria-hidden="true" />
+                <span className="label">Roll dice</span>
+              </button>
+            )}
           </div>
-          <div className="row" style={{ marginTop: 8 }}>
+          <div className="row sheet-flags">
             {character.state.conditions.map((c) => (
               <button key={c} className="chip chip-condition" onClick={() => setDrawer("conditions")}>
                 {c}
@@ -231,32 +224,30 @@ export function SheetScreen({ id }: { id: string }) {
             {tab === "notes" && <NotesTab {...props} onHistory={() => setDrawer("history")} />}
           </>
         ) : (
-          <div className="sheet-grid">
-            {(cols === 3
-              ? [["abilities"], ["actions", "spells"], ["gear", "notes"]]
-              : [["abilities", "gear"], ["actions", "spells", "notes"]]
-            ).map((column, i) => (
-              <div key={i} className="sheet-col">
-                {column.map((section) => (
-                  <div key={section} className="sheet-block" aria-label={TAB_LABELS[section as Tab]} role="region">
-                    {section === "actions" && <ActionsTab {...props} />}
-                    {section === "abilities" && <AbilitiesTab {...props} />}
-                    {section === "spells" && <SpellsTab {...props} />}
-                    {section === "gear" && <GearTab {...props} />}
-                    {section === "notes" && <NotesTab {...props} onHistory={() => setDrawer("history")} />}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+          <SheetColumns
+            cols={cols}
+            layoutKey={`${character.id}|${sheet.level}`}
+            sections={[
+              { id: "actions", label: "Actions", node: <ActionsTab {...props} /> },
+              { id: "abilities", label: "Abilities and skills", node: <AbilitiesTab {...props} /> },
+              // A character with no spells gets no empty Spells column; the phone's tab still says why.
+              ...(sheet.spellcasting || sheet.grantedSpells.length ? [{ id: "spells", label: "Spells", node: <SpellsTab {...props} /> }] : []),
+              { id: "gear", label: "Inventory", node: <GearTab {...props} /> },
+              { id: "features", label: "Features", node: <NotesTab {...props} part="progress" onHistory={() => setDrawer("history")} /> },
+              { id: "notes", label: "Notes", node: <NotesTab {...props} part="journal" onHistory={() => setDrawer("history")} /> },
+            ]}
+          />
         )}
       </main>
       </>
       )}
 
-      <button className={showTabs ? "die-fab" : "die-fab no-tabs"} aria-label="Roll dice" onClick={() => setDrawer("dice")}>
-        <D20Icon />
-      </button>
+      {/* Wide, the dice sit in the top bar instead, so the button never covers the right-hand column. */}
+      {(cols === 1 || view === "table") && (
+        <button className={showTabs ? "die-fab" : "die-fab no-tabs"} aria-label="Roll dice" onClick={() => setDrawer("dice")}>
+          <D20Icon />
+        </button>
+      )}
 
       {showTabs && (
         <nav className="tabbar" aria-label="Sheet sections">
