@@ -5,7 +5,7 @@
  */
 import { addCombatant, startCombat, type Combatant } from "./combat.js";
 import type { HostCampaign } from "./host.js";
-import { columns, rows, saveToken, setActiveMap } from "./map.js";
+import { columns, isFigure, rows, saveToken, setActiveMap, type Figure } from "./map.js";
 
 export const ENCOUNTER_GROUP_MAX = 20;
 
@@ -23,6 +23,8 @@ export interface EncounterGroup {
   ac: number | null;
   /** XP for one, when known. */
   xp: number;
+  /** The figure for its tokens, from its creature type. */
+  figure?: Figure;
 }
 
 export interface Encounter {
@@ -52,6 +54,7 @@ const cleanGroup = (g: EncounterGroup): EncounterGroup | null => {
     hpFormula: g.hpFormula && /^[\dd+\-\s]{1,30}$/.test(g.hpFormula) ? g.hpFormula : null,
     ac: g.ac === null ? null : whole(g.ac, 0, 40),
     xp: whole(g.xp, 0, 1_000_000),
+    ...(isFigure(g.figure) ? { figure: g.figure } : {}),
   };
 };
 
@@ -131,7 +134,7 @@ export function runEncounter(c: HostCampaign, encounterId: string, dice: Encount
       if (map) {
         const tokenId = newId();
         const { x, y } = spot();
-        next = saveToken(next, map.id, { id: tokenId, name, x, y, memberId: null, hidden: g.hidden, color: "#D9476B", fight: true });
+        next = saveToken(next, map.id, { id: tokenId, name, x, y, memberId: null, hidden: g.hidden, color: "#D9476B", fight: true, ...(g.figure ? { figure: g.figure } : {}) });
         combatant.tokenId = tokenId;
       }
       next = addCombatant(next, combatant);
@@ -160,6 +163,7 @@ export function readEncounters(raw: unknown, mapIds: readonly string[]): Encount
         hpFormula: typeof g.hpFormula === "string" ? g.hpFormula : null,
         ac: typeof g.ac === "number" ? g.ac : null,
         xp: n(g.xp, 0),
+        ...(isFigure(g.figure) ? { figure: g.figure } : {}),
       });
       return clean ? [clean] : [];
     });

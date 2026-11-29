@@ -14,6 +14,19 @@ export const TILE_SIZE = 512;
 /** Longest image edge kept, in pixels: big enough for a table, small enough for phones. */
 export const MAX_MAP_EDGE = 4096;
 
+/**
+ * Figures drawn on creature tokens: one per kind of creature, original drawings (apps/companion's figures.ts). The
+ * names follow D&D's creature types; other rule systems map their own kinds onto them.
+ */
+export const FIGURES = ["aberration", "beast", "celestial", "construct", "dragon", "elemental", "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead"] as const;
+export type Figure = (typeof FIGURES)[number];
+export const isFigure = (v: unknown): v is Figure => typeof v === "string" && (FIGURES as readonly string[]).includes(v);
+/** The figure for a creature type such as "Humanoid (Goblinoid)" or "Swarm of Tiny Beasts", if one fits. */
+export function figureForType(type: string | null | undefined): Figure | undefined {
+  const lower = (type ?? "").toLowerCase();
+  return FIGURES.find((f) => lower.includes(f));
+}
+
 export interface Token {
   id: string;
   name: string;
@@ -35,6 +48,8 @@ export interface Token {
    * DM's only: never sent. Absent on every token from before this mark existed.
    */
   fight?: true;
+  /** A creature's figure, drawn instead of its initials. Party tokens have none. */
+  figure?: Figure;
 }
 
 /** A token the DM moved in Prepare: part of the prepared map from now on, even if a fight brought it. */

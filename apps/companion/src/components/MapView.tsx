@@ -12,6 +12,7 @@
  */
 import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, distanceFeet, gridKind, gridPaths, polygonPath, rows, tokenSpotAt, type MapScene, type Point, type Token } from "@mimicbox/table";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { figureSprite } from "./figures";
 import { canvasDensity, contains, drawRegion, drawTokens, visibleRegion, type PlacedToken, type Region, type TokenLook } from "./tokenCanvas";
 
 export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "wall" | "erase" | "door" | "pin" | "light";
@@ -312,7 +313,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     if (c.height !== h) c.height = h;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId });
+    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, sprite: figureSprite });
   }, [placed, region, scale, size, activeTokenId, look]);
 
   return (

@@ -2,7 +2,7 @@
  * Encounters: fights the DM prepares (Prepare → Encounters) and runs in one tap (Play). See packages/table/src/encounters.ts.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
-import { encounterXp, keepCreature, removeEncounter, runEncounter, saveEncounter, type Encounter, type EncounterGroup } from "@mimicbox/table";
+import { encounterXp, figureForType, keepCreature, removeEncounter, runEncounter, saveEncounter, type Encounter, type EncounterGroup } from "@mimicbox/table";
 import { useState } from "react";
 import { MonsterSearch, rollHp, rollInitiative } from "./Bestiary";
 import type { StudioCampaign } from "./store";
@@ -113,7 +113,7 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
                 count={n}
                 extra={campaign.creatures}
                 onPick={(m) => {
-                  addGroup({ name: m.name, count: n, hidden: false, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.own ? m.own.hp : m.hp.formula, ac: m.ac, xp: m.xp });
+                  addGroup({ name: m.name, count: n, hidden: false, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.own ? m.own.hp : m.hp.formula, ac: m.ac, xp: m.xp, ...(figureForType(m.type) ? { figure: figureForType(m.type) } : {}) });
                   // One of the DM's own creatures: the campaign keeps its stat block, for the fight and for backups.
                   if (m.own) update((c) => keepCreature(c, m.own!));
                 }}

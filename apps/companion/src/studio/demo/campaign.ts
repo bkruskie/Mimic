@@ -13,7 +13,7 @@
  * Everything starts hidden from players, as anything the DM prepares does. This file is pure: the studio draws the
  * pictures and stores them (create.ts).
  */
-import type { Adventure, ArtPiece, Encounter, EncounterGroup, Handout, HostCampaign, MapScene, Scene, WorldEntry } from "@mimicbox/table";
+import { figureForType, type Adventure, type ArtPiece, type Encounter, type EncounterGroup, type Handout, type HostCampaign, type MapScene, type Scene, type WorldEntry } from "@mimicbox/table";
 import type { MonsterDef } from "@mimicbox/ruleset-dnd5e";
 import { CISTERN, DOCKS, doorCells, planColumns, planRows, wallCells, type DemoLayout } from "./layouts";
 import type { DemoArt } from "./draw";
@@ -34,7 +34,7 @@ export interface DemoBuild {
   pictures: { id: string; art: DemoArt }[];
 }
 
-type Monster = Pick<MonsterDef, "id" | "name" | "ac" | "hp" | "initiative" | "xp">;
+type Monster = Pick<MonsterDef, "id" | "name" | "type" | "ac" | "hp" | "initiative" | "xp">;
 
 const NPC_COLOR = "#C9973F";
 
@@ -46,7 +46,7 @@ function mapFrom(l: DemoLayout, id: string, newId: () => string, tokens: { name:
     height: planRows(l) * l.cell,
     grid: { size: l.cell, offsetX: 0, offsetY: 0, kind: "square" },
     revealed: [],
-    tokens: tokens.map((t) => ({ id: newId(), name: t.name, x: t.x, y: t.y, memberId: null, hidden: false, color: NPC_COLOR })),
+    tokens: tokens.map((t) => ({ id: newId(), name: t.name, x: t.x, y: t.y, memberId: null, hidden: false, color: NPC_COLOR, figure: "humanoid" as const })),
     walls: wallCells(l),
     doors: doorCells(l),
     explore: { on: true, radius: l.explore },
@@ -67,7 +67,7 @@ export function buildDemoCampaign(opts: { newId: () => string; room: string; key
   };
   const group = (id: (typeof DEMO_MONSTERS)[number], count: number, name?: string, hidden = false): EncounterGroup => {
     const m = monster(id);
-    return { id: newId(), name: name ?? m.name, count, hidden, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.hp.formula.replace(/\s+/g, " "), ac: m.ac, xp: m.xp };
+    return { id: newId(), name: name ?? m.name, count, hidden, monsterId: m.id, initiativeBonus: m.initiative.bonus, hp: m.hp.average, hpFormula: m.hp.formula.replace(/\s+/g, " "), ac: m.ac, xp: m.xp, ...(figureForType(m.type) ? { figure: figureForType(m.type) } : {}) };
   };
 
   // ----- maps -----

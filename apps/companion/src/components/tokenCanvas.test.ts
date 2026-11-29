@@ -71,7 +71,7 @@ describe("drawing", () => {
       { token: token("a", { name: "Wren Ashdown", color: "#7FA66B" }), cx: 40, cy: 40 },
       { token: token("b", { name: "Goblin", hidden: true }), cx: 120, cy: 40 },
     ];
-    drawTokens(ctx, placedTokens, { x: 0, y: 0, w: 200, h: 100 }, 2, { size: 80, scale: 1, activeTokenId: "a", font: "Fraunces", brass: "#c9973f" });
+    drawTokens(ctx, placedTokens, { x: 0, y: 0, w: 200, h: 100 }, 2, { size: 80, scale: 1, activeTokenId: "a", font: "Fraunces", brass: "#c9973f", sprite: () => null });
     expect(calls).toContain("fillStyle=#7FA66B");
     const text = (t: string) => calls.findIndex((c) => c.startsWith(`fillText(${t},`));
     expect(calls[text("WA")]).toMatch(/^fillText\(WA,40,41\.02/);
@@ -81,6 +81,25 @@ describe("drawing", () => {
     expect(calls).toContain("setLineDash(4,3)");
     // The goblin is drawn first; Wren, whose turn it is, last.
     expect(text("G")).toBeLessThan(text("WA"));
+  });
+
+  it("draws a creature's figure instead of its initials, and its number on a badge", () => {
+    const calls: string[] = [];
+    const ctx = new Proxy({ canvas: { width: 100, height: 100 } } as Record<string, unknown>, {
+      get: (target, key: string) => (key in target ? target[key] : (...args: unknown[]) => calls.push(`${key}(${args.map(String).join(",")})`)),
+      set: (target, key: string, value) => ((target[key] = value), true),
+    }) as unknown as CanvasRenderingContext2D;
+    const asked: string[] = [];
+    const sprite = (figure: string, pixels: number) => (asked.push(`${figure}@${Math.round(pixels)}`), `[${figure}]` as unknown as CanvasImageSource);
+    drawTokens(ctx, [{ token: token("a", { name: "Bandit 2", figure: "humanoid" }), cx: 40, cy: 40 }, { token: token("b", { name: "Wren Ashdown" }), cx: 140, cy: 40 }], { x: 0, y: 0, w: 200, h: 100 }, 2, { size: 80, scale: 1, activeTokenId: null, font: "Fraunces", brass: "#c9973f", sprite });
+    // The figure fills about 0.6 of the token, in canvas pixels at density 2.
+    expect(asked).toEqual(["humanoid@82"]);
+    expect(calls.some((c) => c.startsWith("drawImage([humanoid]"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("fillText(B,"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("fillText(2,"))).toBe(true);
+    // A party token has no figure or number: its initials, and no badge.
+    expect(calls.some((c) => c.startsWith("fillText(WA,"))).toBe(true);
+    expect(calls.filter((c) => c.startsWith("fillText(")).length).toBe(2);
   });
 
   it("uses the first letters of the first two words", () => {

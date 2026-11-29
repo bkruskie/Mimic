@@ -4,7 +4,7 @@ import { addMap, createCampaign, encounterXp, exportCampaign, importCampaign, pl
 
 let n = 0;
 const newId = () => `id${++n}`;
-const goblin: EncounterGroup = { id: "g1", name: "Goblin Warrior", count: 3, hidden: false, monsterId: "goblin-warrior", initiativeBonus: 2, hp: 10, hpFormula: "3d6", ac: 15, xp: 50 };
+const goblin: EncounterGroup = { id: "g1", name: "Goblin Warrior", count: 3, hidden: false, monsterId: "goblin-warrior", initiativeBonus: 2, hp: 10, hpFormula: "3d6", ac: 15, xp: 50, figure: "humanoid" };
 const boss: EncounterGroup = { id: "g2", name: "Goblin Boss", count: 1, hidden: true, monsterId: "goblin-boss", initiativeBonus: 2, hp: 21, hpFormula: "6d6", ac: 17, xp: 200 };
 
 function campaign(): HostCampaign {
@@ -36,6 +36,10 @@ describe("encounters", () => {
     expect(tokens).toHaveLength(4);
     expect(new Set(tokens.map((t) => `${t.x},${t.y}`)).size).toBe(4);
     expect(tokens.find((t) => t.name === "Goblin Boss")!.hidden).toBe(true);
+    // Each token wears its group's figure; a group without one keeps its initials.
+    expect(tokens.filter((t) => t.figure === "humanoid").map((t) => t.name)).toEqual(["Goblin Warrior 1", "Goblin Warrior 2", "Goblin Warrior 3"]);
+    expect(tokens.find((t) => t.name === "Goblin Boss")!.figure).toBeUndefined();
+    expect(c.combat!.combatants[0]).not.toHaveProperty("figure");
     // Running it again numbers on from the goblins already fighting.
     const again = runEncounter(c, "e1", dice, newId);
     expect(again.combat!.combatants.map((x) => x.name)).toContain("Goblin Warrior 6");
@@ -58,10 +62,11 @@ describe("encounters", () => {
   it("travel in campaign backups, cleaned on the way in", () => {
     const file = JSON.parse(JSON.stringify(exportCampaign(campaign())));
     delete file.checksum; // edited below, like a hand-made file: no checksum to match
-    file.campaign.encounters.push({ id: "bad" }, { id: "e3", name: "Odd", groups: [{ id: "x", name: "Rat", count: -4, hp: "lots" }], mapId: "gone" });
+    file.campaign.encounters.push({ id: "bad" }, { id: "e3", name: "Odd", groups: [{ id: "x", name: "Rat", count: -4, hp: "lots", figure: "kraken" }], mapId: "gone" });
     const back = importCampaign(file, content, { room: "r2", key: "k2" }).campaign;
     expect(back.encounters!.map((e) => e.id)).toEqual(["e1", "e3"]);
     expect(back.encounters![0]!.groups).toEqual(campaign().encounters![0]!.groups);
     expect(back.encounters![1]).toMatchObject({ mapId: null, groups: [{ name: "Rat", count: 1, hp: 1 }] });
+    expect(back.encounters![1]!.groups[0]).not.toHaveProperty("figure");
   });
 });

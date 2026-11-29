@@ -7,7 +7,8 @@
  * redraw. Regions are in image pixels; the canvas itself is placed in screen pixels, like the map's tiles, with no
  * transform, because a canvas inside the zoomed layer is rescaled on every frame the map scrolls.
  */
-import type { Token } from "@mimicbox/table";
+import type { Figure, Token } from "@mimicbox/table";
+import { tokenNumber } from "./figures";
 
 /** A rectangle in image pixels. */
 export interface Region {
@@ -65,6 +66,8 @@ export interface TokenLook {
   font: string;
   /** The turn colour, from the theme. */
   brass: string;
+  /** A creature's figure drawn at a size in canvas pixels (figures.ts), or null to draw its initials instead. */
+  sprite: (figure: Figure, pixels: number) => CanvasImageSource | null;
 }
 
 /** The tokens to draw, in drawing order: those touching the region, the acting token last so it sits on top. */
@@ -126,8 +129,32 @@ export function drawTokens(ctx: CanvasRenderingContext2D, placed: PlacedToken[],
       ctx.stroke();
       ctx.shadowColor = "transparent";
     }
-    ctx.fillStyle = "#241a26";
-    ctx.fillText(initials(t.name), cx, cy + fontSize * 0.04);
+    // Its figure, or its initials.
+    const figureSize = r * 1.22;
+    const art = t.figure ? look.sprite(t.figure, figureSize * density) : null;
+    if (art) ctx.drawImage(art, cx - figureSize / 2, cy - figureSize / 2, figureSize, figureSize);
+    else {
+      ctx.fillStyle = "#241a26";
+      ctx.font = `700 ${fontSize}px ${look.font}`;
+      ctx.fillText(initials(t.name), cx, cy + fontSize * 0.04);
+    }
+    // Its number, as in Bandit 2, on a badge at the lower right: several creatures can share a figure.
+    const n = tokenNumber(t.name);
+    if (n) {
+      const br = Math.max(8 * px, r * 0.38);
+      const bx = cx + r * 0.68;
+      const by = cy + r * 0.68;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fillStyle = "#efe4d2";
+      ctx.fill();
+      ctx.lineWidth = px;
+      ctx.strokeStyle = "#241a26";
+      ctx.stroke();
+      ctx.fillStyle = "#241a26";
+      ctx.font = `700 ${br * (n.length > 1 ? 1.05 : 1.3)}px ${look.font}`;
+      ctx.fillText(n, bx, by + br * 0.06);
+    }
   }
   ctx.globalAlpha = 1;
   ctx.shadowBlur = 0;
