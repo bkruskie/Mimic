@@ -969,6 +969,16 @@ try {
   await dm.getByRole("region", { name: "Your creatures" }).getByRole("button", { name: "Edit Bog hag" }).waitFor();
   await dm.getByRole("region", { name: "In your library" }).getByRole("group", { name: "Encounters" }).getByLabel("Docks ambush").check();
   await audit(dm, "library");
+
+  // The demo campaign, made from the campaign list: its note on where to start, and its adventure's plan.
+  console.log("Demo campaign");
+  await dm.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}#/`);
+  await dm.getByRole("heading", { name: "Your campaigns" }).waitFor();
+  await dm.getByRole("button", { name: "Try the demo campaign" }).click();
+  await dm.getByRole("heading", { name: "The Dark Lamp (demo)" }).waitFor({ timeout: 30000 });
+  await audit(dm, "demo-campaign");
+  await dmTo(dm, "scenes");
+  await audit(dm, "demo-scenes");
 } catch (e) {
   failed = e;
 }

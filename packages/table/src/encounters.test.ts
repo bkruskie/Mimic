@@ -41,6 +41,14 @@ describe("encounters", () => {
     expect(again.combat!.combatants.map((x) => x.name)).toContain("Goblin Warrior 6");
   });
 
+  it("place creatures beside whoever already stands in the middle of the map, and never on a wall", () => {
+    // Docks is 10 by 6 squares: the middle is 5,3. The party stands there and a wall is beside it.
+    let c = campaign();
+    c = { ...c, maps: c.maps!.map((m) => ({ ...m, walls: [3 * 10 + 6], tokens: [{ id: "wren", name: "Wren", x: 5, y: 3, memberId: "alice", hidden: false, color: "#7FA66B" }] })) };
+    const spots = runEncounter(c, "e1", dice, newId).maps![0]!.tokens.filter((t) => t.fight).map((t) => `${t.x},${t.y}`);
+    expect(spots).toEqual(["7,3", "8,3", "9,3", "5,4"]);
+  });
+
   it("stay the DM's: players never receive them", () => {
     const wire = JSON.stringify(playerView(campaign(), new Set(), content, "alice"));
     expect(wire).not.toContain("ambush");

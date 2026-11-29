@@ -97,6 +97,25 @@ function CampaignList() {
       setError(e instanceof SyntaxError ? "That file isn't valid JSON, so it can't be a campaign." : e instanceof CampaignImportError ? e.message : "That campaign file couldn't be read.");
     }
   }
+  const [makingDemo, setMakingDemo] = useState(false);
+  async function tryDemo() {
+    setError(null);
+    setMakingDemo(true);
+    try {
+      const { createDemoCampaign } = await import("./demo/demoCampaign");
+      const c = await createDemoCampaign();
+      sessionStorage.setItem(`demo:${c.id}`, "1");
+      location.hash = `#/c/${c.id}`;
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "The demo campaign couldn't be made. Try again.");
+      setMakingDemo(false);
+    }
+  }
+  const demoButton = (
+    <button className="btn" disabled={makingDemo} onClick={() => void tryDemo()}>
+      {makingDemo ? "Making the demo campaign…" : "Try the demo campaign"}
+    </button>
+  );
   async function create() {
     const c: StudioCampaign = { ...createCampaign({ id: newId(), name: name.trim(), room: randomSecret(), key: randomSecret() }), relays: relaysFromAddress() };
     await saveCampaign(c);
@@ -140,6 +159,7 @@ function CampaignList() {
         <button className="btn" onClick={() => fileInput.current?.click()}>
           Import a campaign
         </button>
+        {campaigns && campaigns.length > 0 && demoButton}
         <input
           ref={fileInput}
           type="file"
@@ -152,6 +172,16 @@ function CampaignList() {
           }}
         />
       </div>
+      {campaigns && campaigns.length === 0 && (
+        <section className="section panel demo-offer">
+          <h2>New here? Try the demo campaign</h2>
+          <p className="muted small">
+            The Dark Lamp: a short adventure for two to four level 1 characters, with two maps, two fights, handouts and world pages, ready to run. It becomes
+            a campaign of your own to change or delete, and nothing in it is shown to players until you reveal it.
+          </p>
+          {demoButton}
+        </section>
+      )}
       {campaigns && campaigns.length > 0 && (
         <section className="section">
           <h2>Your campaigns</h2>
@@ -213,6 +243,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [importProblems] = useState(() => sessionStorage.getItem(`import-problems:${initial.id}`));
   const [imported] = useState(() => sessionStorage.getItem(`imported:${initial.id}`) === "1");
+  const [demo, setDemo] = useState(() => sessionStorage.getItem(`demo:${initial.id}`) === "1");
   // Prepare and Play (docs/design.md): prep tools never crowd the play screen. Both are remembered per campaign.
   const [mode, setMode] = useStoredChoice<Mode>(`studio-mode:${initial.id}`, MODES, "prepare");
   const [prep, setPrep] = useStoredChoice<PrepTab>(`studio-prep:${initial.id}`, PREP_TABS, members.length ? "world" : "players");
@@ -374,6 +405,23 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
+      {demo && (
+        <div className="notice notice-todo studio-notice demo-notice">
+          <span>
+            The demo campaign is yours to change or delete. Invite players under Players, then begin its first scene in Play. Nothing is shown to players
+            until you reveal it.
+          </span>
+          <button
+            className="btn btn-quiet"
+            onClick={() => {
+              sessionStorage.removeItem(`demo:${initial.id}`);
+              setDemo(false);
+            }}
+          >
+            Got it
+          </button>
+        </div>
+      )}
       {imported && <p className="notice notice-todo studio-notice">Imported. Send your players the new invite link (under Players): links from before the import don't work.</p>}
 
       {mode === "prepare" ? (

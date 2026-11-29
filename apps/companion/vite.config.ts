@@ -30,14 +30,19 @@ export default defineConfig({
       workbox: {
         // Precache everything, including the spell list, so the sheet works fully offline after the first visit.
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,json}"],
-        // Except the DM's bestiary: players never need it. The studio fetches it whenever it's online, and this
-        // keeps it on the DM's device for play without internet.
-        globIgnores: ["**/monsters-*.js"],
+        // Except the DM's bestiary and the demo campaign: players never need them. The studio fetches them when it's
+        // online, and this keeps them on the DM's device for play without internet.
+        globIgnores: ["**/monsters-*.js", "**/demoCampaign-*.js"],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/monsters-[^/]*\.js$/.test(url.pathname),
             handler: "CacheFirst",
             options: { cacheName: "mimicbox-bestiary", expiration: { maxEntries: 4 } },
+          },
+          {
+            urlPattern: ({ url }) => /\/assets\/demoCampaign-[^/]*\.js$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: { cacheName: "mimicbox-demo", expiration: { maxEntries: 2 } },
           },
         ],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

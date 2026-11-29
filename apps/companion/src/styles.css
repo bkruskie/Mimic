@@ -1183,6 +1183,15 @@ details.feature[open] {
   height: 96px;
   margin-bottom: 12px;
 }
+.empty h3 {
+  margin-top: 24px;
+}
+/* Sample characters in the empty vault: cards like the vault's own, side by side when there is room. */
+.sample-list {
+  text-align: left;
+  margin-top: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
 
 .footer-note {
   margin-top: 40px;
@@ -2244,6 +2253,18 @@ html:has(.tabbar.rail) {
 }
 .studio-notice {
   margin: 8px 12px 0;
+}
+.demo-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.demo-notice > span {
+  flex: 1;
+  max-width: 80ch;
+}
+.demo-notice > .btn {
+  flex: none;
 }
 .studio-prepare {
   width: 100%;
