@@ -21,6 +21,9 @@ import {
   addFromLibrary,
   emptyLibrary,
   keepCreature,
+  logChanges,
+  endSession,
+  shareRecap,
   pickEverything,
   runEncounter,
   saveToLibrary,
@@ -127,6 +130,12 @@ function everySecret(): HostCampaign {
   c = addLogNote(c, "SECRET log note", "2026-11-28T19:01:00.000Z");
   c = addArt(c, { id: "SECRET-art", imageId: "SECRET-art-image", caption: "SECRET art" });
   c = addDmRoll(c, { by: "DM", characterName: "", label: "SECRET ambush check", expression: "1d20", total: 17, breakdown: "17", visibility: "dm" }, newId);
+  // Alice's Insight check, sent to the DM only, while the session log runs (the studio logs every change this way).
+  {
+    const before = c;
+    c = handlePlayerMessage(c, "alice", { t: "roll", v, commandId: "SECRET-insight", roll: { characterName: "Wren", label: "SECRET insight check", expression: "1d20+3", total: 23, breakdown: "20 + 3", flag: "crit", visibility: "dm" } }, content, newId).campaign;
+    c = logChanges(before, c, "2026-11-28T19:02:00.000Z");
+  }
   c = startCombat(c, newId);
   c = addCombatant(c, { id: "SECRET-combatant", name: "SECRET hidden in the turn order", initiative: 30, hidden: true, hp: { current: 59, max: 59 } });
   // A hidden creature's condition (Invisible is on no one else), and a visible one's duration, which is the DM's.
@@ -196,6 +205,28 @@ describe("a whole campaign's secrets", () => {
     expect(sent.join(" ")).not.toContain("SECRET");
     // Only the DM's own devices (backups, co-DMs) ever have them.
     expect(campaignImageIds(c)).toEqual(expect.arrayContaining(["SECRET-handout-image", "SECRET-page-1", "SECRET-page-2"]));
+  });
+
+  it("include a player's roll sent to the DM only: the DM and co-DMs have it, nobody else, nor the session log", () => {
+    let c = everySecret();
+    expect(c.rolls.find((r) => r.label === "SECRET insight check")).toMatchObject({ by: "Alice", visibility: "dm", sentPrivately: true });
+    // Not Bob, not the display, and not Alice's own device either: her sheet keeps it in her own history.
+    for (const text of wire(c)) {
+      expect(text).not.toContain("insight");
+      expect(text).not.toContain("sentPrivately");
+    }
+    // The log records only what the party saw, so the recap, even shared as a handout, never has it.
+    expect(JSON.stringify(c.sessions)).not.toContain("insight");
+    c = endSession(c, "2026-11-28T22:00:00.000Z");
+    c = shareRecap(c, "SECRET-session", "recap-handout");
+    expect(c.sessions![0]!.recap).not.toContain("insight");
+    for (const text of wire(c)) expect(text).not.toContain("insight");
+    // Co-DMs see it, as they see the DM's own secret rolls.
+    c = inviteCoDm(c, "codm-room", "codm-key");
+    c = handleCoDmMessage(c, "sam", { t: "codm-hello", v, invite: "codm-key", name: "Sam" }, { content, newId, connected: new Set() }).campaign;
+    const samSees = JSON.stringify(coDmView(c, "sam", new Set(["alice", "bob"])));
+    expect(samSees).toContain("SECRET insight check");
+    expect(samSees).toContain("SECRET ambush check");
   });
 
   it("stay secret under area templates: a template carries its shape and its placer's name, and nothing it covers", () => {

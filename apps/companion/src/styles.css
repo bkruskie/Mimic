@@ -864,6 +864,25 @@ button.vital:hover {
 .history .fumble {
   color: var(--tongue-text);
 }
+/* Where a player's roll went in a game. Said in words; one kept from the table wears the violet veil's dashes. */
+.sent-to {
+  display: block;
+  color: var(--bone-dim);
+}
+.sent-to.private {
+  color: var(--veil-text);
+  text-decoration: underline dashed var(--veil);
+  text-underline-offset: 3px;
+}
+.roll-result .sent-to {
+  margin: 0 0 8px;
+}
+.rolls-go-to {
+  margin: 0 0 12px;
+}
+.rolls-go-to p {
+  margin: 6px 0 0;
+}
 
 .dice-pad {
   display: grid;

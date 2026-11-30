@@ -160,7 +160,7 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
     const next: Member = member ? { ...member, playerName: m.playerName } : { userId: from, playerName: m.playerName, character: null, joinedAt: now() };
     return {
       campaign: touch({ ...campaign, members: { ...campaign.members, [from]: next } }),
-      replies: [{ to: from, msg: msg({ t: "welcome", campaign: campaign.name, memberId: from }) }],
+      replies: [{ to: from, msg: msg({ t: "welcome", campaign: campaign.name, memberId: from, privateRolls: true }) }],
       changed: true,
     };
   }
@@ -208,8 +208,9 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
     return { campaign: touch(remember(next, from, m.commandId)), replies: [acked], changed: true };
   }
 
-  // A shared roll: players' shared rolls are public at the table.
-  const roll: SharedRoll = { ...m.roll, id: newId(), by: member.playerName, at: now(), visibility: "public" };
+  // A shared roll: public at the table, or for the DM's eyes only (and co-DMs'), never anyone else's.
+  const { visibility = "public", ...shared } = m.roll;
+  const roll: SharedRoll = { ...shared, id: newId(), by: member.playerName, at: now(), visibility, ...(visibility === "dm" ? { sentPrivately: true as const } : {}) };
   const next = { ...campaign, rolls: [...campaign.rolls, roll].slice(-ROLL_LOG_LIMIT) };
   return { campaign: touch(remember(next, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: true };
 }

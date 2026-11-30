@@ -3,7 +3,7 @@
  * Characters autosave to the vault a moment after every change.
  */
 import { describeRoll, roll as rollDice, type RollResult } from "@mimicbox/dice";
-import { Vault, requestPersistence, type RollEntry, type StorageStatus, type VaultEntry } from "@mimicbox/local-store";
+import { Vault, requestPersistence, type RollEntry, type RollSentTo, type StorageStatus, type VaultEntry } from "@mimicbox/local-store";
 import { derive, newId, srdContent, type Character, type Content, type DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -21,6 +21,8 @@ export function summaryFor(c: Character): string {
 export interface RollRequest {
   label: string;
   expression: string;
+  /** In a game: who the roll goes to, kept in the history beside it. */
+  sentTo?: RollSentTo;
 }
 
 export interface ShownRoll {
@@ -28,6 +30,7 @@ export interface ShownRoll {
   result: RollResult;
   breakdown: string;
   flag?: "crit" | "fumble";
+  sentTo?: RollSentTo;
 }
 
 interface AppState {
@@ -209,7 +212,7 @@ export function useRoller(characterId: string | null) {
     async (req: RollRequest) => {
       const result = rollDice(req.expression);
       const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
-      const shownRoll: ShownRoll = { label: req.label, result, breakdown: describeRoll(result), ...(flag ? { flag } : {}) };
+      const shownRoll: ShownRoll = { label: req.label, result, breakdown: describeRoll(result), ...(flag ? { flag } : {}), ...(req.sentTo ? { sentTo: req.sentTo } : {}) };
       setShown(shownRoll);
       if (vault && characterId) {
         const entry: RollEntry = {
@@ -221,6 +224,7 @@ export function useRoller(characterId: string | null) {
           total: result.total,
           breakdown: shownRoll.breakdown,
           ...(flag ? { flag } : {}),
+          ...(req.sentTo ? { sentTo: req.sentTo } : {}),
         };
         await vault.addRoll(entry);
         await loadHistory();

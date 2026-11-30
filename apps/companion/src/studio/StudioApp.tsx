@@ -1059,7 +1059,7 @@ export function RollLog({ rolls, secretLabel = "Only you" }: { rolls: SharedRoll
             <span className={`t ${r.flag ?? ""}`}>{r.total}</span>
             <span className="grow">
               {r.characterName === "DM" ? "DM" : `${r.characterName} (${r.by})`}: {r.label}
-              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>{secretLabel}</span>}
+              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>{r.sentPrivately ? "Sent privately" : secretLabel}</span>}
               <br />
               <span className="breakdown small">{r.breakdown}</span>
             </span>
