@@ -421,12 +421,13 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
   const shareRoll = useCallback(
     (roll: Omit<Extract<PlayerMessage, { t: "roll" }>["roll"], "visibility">, to: RollAudience) => {
-      // Just me: nothing leaves this device, not even the initiative it would set.
-      if (to === "self" || (to === "dm" && privateRollsRef.current === false)) return;
-      enqueue({ t: "roll", v: PROTOCOL_VERSION, commandId: newId(), roll: { ...roll, visibility: to === "dm" ? "dm" : "public" } });
-      // An initiative roll during a fight also takes this character's place in the order.
+      // An initiative roll during a fight takes this character's place in the order, wherever the roll itself goes:
+      // the turn order shows everyone the total anyway, and a player left out of it can't play their turn.
       const mine = combat?.order.find((c) => c.memberId === memberId);
       if (/^Initiative\b/.test(roll.label) && mine && mine.initiative === null) enqueue({ t: "initiative", v: PROTOCOL_VERSION, commandId: newId(), total: roll.total });
+      // Just me: the roll itself leaves this device in no form.
+      if (to === "self" || (to === "dm" && privateRollsRef.current === false)) return;
+      enqueue({ t: "roll", v: PROTOCOL_VERSION, commandId: newId(), roll: { ...roll, visibility: to === "dm" ? "dm" : "public" } });
     },
     [enqueue, combat, memberId],
   );

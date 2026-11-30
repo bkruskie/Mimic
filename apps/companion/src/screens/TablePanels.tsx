@@ -60,7 +60,7 @@ export function RollsGoTo() {
       ) : table.rollAudience === "dm" ? (
         <p className="muted small">Only your DM sees your rolls until you change this. Other players and the table display don't.</p>
       ) : table.rollAudience === "self" ? (
-        <p className="muted small">Your rolls stay on this device until you change this. Nobody else sees them.</p>
+        <p className="muted small">Your rolls stay on this device until you change this. Nobody else sees them, though an initiative roll still sets your place in the turn order.</p>
       ) : null}
     </div>
   );
