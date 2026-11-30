@@ -3822,3 +3822,30 @@ body,
   padding-left: 12px;
   padding-right: 12px;
 }
+.rail-key {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 20px;
+}
+.keys {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+.keys > div {
+  display: grid;
+  grid-template-columns: minmax(9ch, auto) 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.keys dd {
+  margin: 0;
+}
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font: inherit;
+  font-size: var(--t-xs);
+}

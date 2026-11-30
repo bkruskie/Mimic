@@ -258,6 +258,16 @@ try {
   await ask.getByRole("button", { name: "They found it" }).click();
   await eventually(async () => (await ana.page.getByText("New handout: The lighthouse keeper's log").count()) > 0, "they find it, and the log reaches Ana");
 
+  // ----- Keys for the map tools in Play -----
+  await dm.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: "Move tokens" }).click();
+  await dm.page.keyboard.press("m");
+  check((await dm.page.getByRole("button", { name: "Measure" }).getAttribute("aria-pressed")) === "true", "M picks Measure");
+  await dm.page.keyboard.press("Shift+?");
+  await dm.page.getByRole("dialog", { name: "Keys and commands" }).waitFor();
+  check(/Draw[\s\S]*\/gr 1d20/.test(await dm.page.getByRole("dialog", { name: "Keys and commands" }).innerText()), "? lists the keys and the chat commands");
+  await dm.page.keyboard.press("Escape");
+  await dm.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: "Move tokens" }).click();
+
   // ----- The map maker: a room with a door, a table and a barrel, made square by square -----
   await dmTo(dm.page, "maps");
   await dm.page.getByRole("button", { name: "Make a map" }).click();
