@@ -32,6 +32,9 @@ import {
   placedByDm,
   removePin,
   clearTemplates,
+  isUvttName,
+  readUvtt,
+  type UvttMap,
   tokenHealth,
   clearDrawings,
   liveDrawings,
@@ -94,29 +97,49 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
   const [selected, setSelected] = useState<string | null>(maps[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const map = maps.find((m) => m.id === selected) ?? null;
   // The map maker, open on a new map (null) or a made one.
   const [making, setMaking] = useState<{ map: MapScene | null } | null>(null);
 
-  async function addFromFile(file: File) {
+  async function addFromFile(picked: File) {
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
+      // A Universal VTT map: its picture, and walls, doors and lights from its lines.
+      let vtt: UvttMap | null = null;
+      let file = picked;
+      if (isUvttName(picked.name)) {
+        let json: unknown;
+        try {
+          json = JSON.parse(await picked.text());
+        } catch {
+          throw new Error("That Universal VTT file isn't valid JSON, so it can't be read.");
+        }
+        vtt = readUvtt(json);
+        file = new File([await (await fetch(vtt.image)).blob()], picked.name.replace(/\.[^.]+$/, ".png"));
+      }
       const { width, height, tiles } = await cutMap(file);
       const id = newId();
       await saveTiles(id, tiles);
-      const size = Math.max(32, Math.round(Math.max(width, height) / 30));
+      const size = vtt ? width / vtt.cols : Math.max(32, Math.round(Math.max(width, height) / 30));
       const party = Object.values(campaign.members).filter((m) => m.character);
       const scene: MapScene = {
         id,
-        name: file.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Map",
+        name: picked.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Map",
         width,
         height,
         grid: { size, offsetX: 0, offsetY: 0 },
         revealed: [],
         tokens: party.map((m, i) => ({ id: newId(), ...partyToken(m, i, 0, PARTY_COLORS[i % PARTY_COLORS.length]!) })),
+        ...(vtt ? { walls: vtt.walls, doors: vtt.doors, lights: vtt.lights.map((l) => ({ ...l, id: newId() })) } : {}),
       };
+      if (vtt)
+        setNote(
+          `${scene.name} came with ${vtt.walls.length} wall squares, ${vtt.doors.length} door${vtt.doors.length === 1 ? "" : "s"} and ${vtt.lights.length} light${vtt.lights.length === 1 ? "" : "s"}. Walls here are squares, so a wall along a grid line takes the squares on one side of it: check them with Draw walls and Erase walls.`,
+        );
       update((c) => ({ ...c, ...addMap(c, scene) }));
       onTilesChanged(id);
       setSelected(id);
@@ -157,7 +180,7 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
         <input
           ref={fileInput}
           type="file"
-          accept="image/*"
+          accept="image/*,.dd2vtt,.df2vtt,.uvtt"
           hidden
           aria-label="Map image"
           onChange={(e) => {
@@ -168,7 +191,8 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
         />
       </div>
       {error && <p className="notice">{error}</p>}
-      {maps.length === 0 && <p className="muted small">Add a battle map image (JPEG, PNG or WebP). It stays on this device; players get only the squares you reveal.</p>}
+      {note && <p className="notice notice-todo">{note}</p>}
+      {maps.length === 0 && <p className="muted small">Make a map here, or add a battle map picture (JPEG, PNG or WebP) or a Universal VTT file from Dungeondraft or DungeonFog, which brings its walls and doors. It stays on this device; players get only the squares you reveal.</p>}
       {maps.length > 0 && (
         <div className="row" role="group" aria-label="Your maps" style={{ marginTop: 8 }}>
           {maps.map((m) => (
