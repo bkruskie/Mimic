@@ -170,6 +170,41 @@ try {
   await shot(alice.page, "alice-party");
   await alice.page.keyboard.press("Escape");
 
+  // ----- A player's rolls: to the DM only, or just to themselves -----
+  // Alice sets her rolls to go to the DM, for the secret Perception check the DM asked for.
+  await alice.page.locator(".chip-table").click();
+  const rollsGoTo = () => alice.page.getByRole("group", { name: "Rolls go to" });
+  await rollsGoTo().getByRole("button", { name: "The DM" }).click();
+  check((await rollsGoTo().getByRole("button", { name: "The DM" }).getAttribute("aria-pressed")) === "true", "Alice sets her rolls to go to the DM");
+  await shot(alice.page, "alice-rolls-to-dm");
+  await alice.page.keyboard.press("Escape");
+  await alice.page.locator(".roll-row", { hasText: /^Perception/ }).click();
+  await alice.page.locator(".roll-result .total").waitFor();
+  check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Sent to the DM only", "her Perception roll says it went to the DM only");
+  await alice.page.keyboard.press("Escape");
+  await eventually(async () => /Wren Ashdown \(Alice\): Perception check\s*Sent privately/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM sees it, marked as sent privately");
+  await alice.page.locator(".chip-table").click();
+  await alice.page.waitForTimeout(500);
+  check(!/Perception/.test(await alice.page.getByRole("list", { name: "Table rolls" }).innerText()), "it isn't among the table's rolls");
+  // Then just her: nothing is sent at all.
+  await rollsGoTo().getByRole("button", { name: "Just me" }).click();
+  await alice.page.keyboard.press("Escape");
+  const dmRollsBefore = await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count();
+  await alice.page.locator(".roll-row", { hasText: /^Insight/ }).click();
+  await alice.page.locator(".roll-result .total").waitFor();
+  check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Just you: not sent", "her Insight roll says it wasn't sent");
+  await alice.page.getByRole("dialog").getByRole("button", { name: "History" }).click();
+  const history = await alice.page.getByRole("list", { name: "Your rolls" }).innerText();
+  check(
+    /Insight check[\s\S]*Just you: not sent/.test(history) && /Perception check[\s\S]*Sent to the DM only/.test(history) && /Athletics check[\s\S]*Sent to everyone/.test(history),
+    "her own history says where each roll went",
+  );
+  await shot(alice.page, "alice-roll-history");
+  await rollsGoTo().getByRole("button", { name: "Everyone" }).click();
+  await alice.page.keyboard.press("Escape");
+  await dm.page.waitForTimeout(1500);
+  check((await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count()) === dmRollsBefore && !/Insight/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "and the DM never receives the Insight roll");
+
   // ----- The table display -----
   const [display] = await Promise.all([dm.page.waitForEvent("popup"), dm.page.getByRole("button", { name: "Open table display" }).click()]);
   display.on("pageerror", (e) => errors.push(`Display: ${e.message}`));
@@ -178,6 +213,7 @@ try {
   const shown = await display.locator("main").innerText();
   check(/HP 6\/12/.test(shown) && /Ogre club/.test(shown), "the display shows the party and public rolls");
   check(!/Ambush/.test(shown), "the display never receives the secret roll");
+  check(!/Perception|Insight/.test(shown), "nor Alice's roll for the DM, or the one she kept to herself");
   await shot(display, "display");
 
   // ----- Handouts: written in private, shown when the DM chooses -----
@@ -1133,7 +1169,7 @@ try {
   );
   check(/Ogre is prone\./.test(logText) && /Ogre is no longer prone\./.test(logText) && /Goblin Warrior 2 is restrained\./.test(logText), "and conditions put on creatures the party saw, and running out");
   check(!/no longer restrained/.test(logText), "but not one the co-DM took off by hand");
-  check(!/Ambush|Goblin Boss|Villain/.test(logText), "and nothing the party never saw: no secret roll, hidden creature or hidden handout");
+  check(!/Ambush|Perception|Insight|Goblin Boss|Villain/.test(logText), "and nothing the party never saw: no secret roll (the DM's or Alice's), hidden creature or hidden handout");
   await shot(dm.page, "dm-session-log");
   await sessionBox.getByRole("button", { name: "End session" }).click();
   const recapBox = dm.page.getByRole("article", { name: "Session 1" }).getByLabel("Recap");

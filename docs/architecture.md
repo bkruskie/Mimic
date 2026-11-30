@@ -36,7 +36,7 @@ Starting here makes sense for the architecture too. The sheet needs the rules en
 | Rules | D&D 5e (2024) with SRD 5.2.1 content | Pathfinder 2e (Phase 2), Neon Odyssey after its release |
 | Building | Guided builder: class, species, background, ability scores (standard array, point buy or rolled), choices, starting equipment | Templates, random character, import from other tools |
 | Sheet | Abilities, saves, skills, AC, initiative, speed, passive scores, proficiencies, features and traits, all computed | Custom sheet layouts per ruleset |
-| Rolling | Tap any number to roll it; advantage and disadvantage; roll history; manual entry for physical dice | Shared rolls in a DM's game |
+| Rolling | Tap any number to roll it; advantage and disadvantage; roll history; manual entry for physical dice | Shared rolls in a DM's game, to everyone, the DM only or just the player |
 | Play tracking | HP, temporary HP, death saves, hit dice, short and long rests, spell slots, limited-use features, conditions, exhaustion | Effects pushed by the DM |
 | Spells | Prepared and known spells, slots, concentration, spell details | Spell cards on the table display |
 | Inventory | Equipment, attunement, currency, weight, containers | Trading items with other players |
@@ -443,7 +443,7 @@ Revealing is a command, not a toggle in the interface: it changes the grant, the
 - **Fog backgrounds**: secret-sensitive maps are cut into tiles, and an audience is sent a tile only once its fog area overlaps it. A player who inspects their browser finds only the revealed part.
 - **Assets**: files are fetched by hash, but the host serves a hash only to an audience that can see an entity referencing it. Guessing a hash gets nothing.
 - **Hidden tokens and combatants** are absent from player and display views, not flagged as hidden. Initiative shows them only once revealed.
-- **Rolls** marked DM or self never reach other audiences, not even as "someone rolled".
+- **Rolls** marked DM or self never reach other audiences, not even as "someone rolled". Built: a player chooses "Rolls go to: Everyone, The DM or Just me" on their sheet in a game, kept on their device until changed. A DM-only roll is sent with `visibility: "dm"` and the host keeps it for the DM and co-DMs, marked as sent privately; players, the display and the session log (so the recap too) never get it. "Just me" is never sent at all; the player's own history marks every roll with where it went. The host accepts only "public" or "dm", and a roll with none, from an older player, is public. Players send a DM-only roll only to a host whose welcome says it keeps them (`privateRolls`), since an older host would show it to everyone; otherwise it stays on the device.
 - **Display credentials** are read-only by capability: the host rejects any command on a display connection.
 - **Invites** are 128-bit random secrets carried in the link fragment, stored only as hashes, scoped by role, expiring, revocable and rate-limited. Short codes only find the route; they do not grant access alone.
 - **Logs** never contain invite secrets, private notes or full character payloads.
@@ -453,7 +453,7 @@ Revealing is a command, not a toggle in the interface: it changes the grant, the
 
 The kit's ten cases are kept and extended. Each runs against real projected payloads, not the interface:
 
-- [x] Player requests a DM-only layer, entry block, token or roll: nothing secret in any response (`security.test.ts` sets up every kind of secret at once, from hidden tokens and the DM's pins to scenes, session logs, encounters and lights, and searches everything players and the display receive)
+- [x] Player requests a DM-only layer, entry block, token or roll: nothing secret in any response (`security.test.ts` sets up every kind of secret at once, from hidden tokens and the DM's pins to scenes, session logs, encounters, lights and a player's roll sent to the DM only, and searches everything players and the display receive)
 - [x] Display connection sends any command: rejected, state unchanged (the display has no command path)
 - [x] Player moves another player's token or edits another character: rejected unless granted (a player's commands only ever touch their own token and character)
 - [x] Revoked invite or removed member reconnects: denied (a replaced link finds no game; a removed member's commands are ignored)

@@ -38,7 +38,7 @@ describe("joining", () => {
   it("welcomes a device with the right key", () => {
     const c = createCampaign({ id: "camp", name: "The Sunken Bell", room: "room-1", key: "key-1" });
     const r = handlePlayerMessage(c, "alice", { t: "hello", v, invite: "key-1", playerName: "Alice" }, content, newId);
-    expect(r.replies).toEqual([{ to: "alice", msg: { t: "welcome", v, campaign: "The Sunken Bell", memberId: "alice" } }]);
+    expect(r.replies).toEqual([{ to: "alice", msg: { t: "welcome", v, campaign: "The Sunken Bell", memberId: "alice", privateRolls: true } }]);
     expect(r.campaign.members.alice?.playerName).toBe("Alice");
   });
 
@@ -85,6 +85,47 @@ describe("commands", () => {
     expect(again.changed).toBe(false);
     expect(again.replies).toEqual([{ to: "alice", msg: { t: "ack", v, commandId: "r1" } }]);
     expect(again.campaign.rolls).toHaveLength(1);
+  });
+
+  it("keeps a player's DM-only roll for the DM, marked as sent privately", () => {
+    let c = joined();
+    const send = (commandId: string, visibility?: unknown) =>
+      handlePlayerMessage(c, "alice", { t: "roll", v, commandId, roll: { characterName: "Wren", label: "Insight", expression: "1d20+3", total: 15, breakdown: "12 + 3", ...(visibility === undefined ? {} : { visibility }) } }, content, newId);
+    const secret = send("p1", "dm");
+    expect(secret.changed).toBe(true);
+    expect(secret.replies).toEqual([{ to: "alice", msg: { t: "ack", v, commandId: "p1" } }]);
+    expect(secret.campaign.rolls.at(-1)).toMatchObject({ by: "Alice", characterName: "Wren", label: "Insight", visibility: "dm", sentPrivately: true });
+    c = secret.campaign;
+    // Public, said or unsaid (a player from before the choice sends none), and never marked private.
+    for (const [id, vis] of [["p2", "public"], ["p3", undefined]] as const) {
+      const r = send(id, vis);
+      expect(r.campaign.rolls.at(-1)!.visibility).toBe("public");
+      expect(r.campaign.rolls.at(-1)!.sentPrivately).toBeUndefined();
+    }
+    // Anything else is refused outright, "self" included: a roll kept to oneself is never sent.
+    for (const vis of ["self", "everyone", "DM", "", null, 1, { dm: true }]) {
+      expect(parsePlayerMessage({ t: "roll", v, commandId: "p4", roll: { characterName: "Wren", label: "Insight", expression: "1d20", total: 3, breakdown: "3", visibility: vis } })).toBeNull();
+      expect(send("p4", vis)).toEqual({ campaign: c, replies: [], changed: false });
+    }
+    // A player can't mark their own public roll as sent privately, or forge its sender.
+    const forged = handlePlayerMessage(c, "alice", { t: "roll", v, commandId: "p5", roll: { characterName: "Wren", label: "Luck", expression: "1d20", total: 20, breakdown: "20", sentPrivately: true, by: "DM", visibility: "public" } }, content, newId);
+    expect(forged.campaign.rolls.at(-1)).toMatchObject({ by: "Alice", visibility: "public" });
+    expect(forged.campaign.rolls.at(-1)!.sentPrivately).toBeUndefined();
+  });
+
+  it("never shows a player's DM-only roll to the other players or the display", () => {
+    let c = joined();
+    c = handlePlayerMessage(c, "alice", { t: "roll", v, commandId: "p1", roll: { characterName: "Wren", label: "Insight", expression: "1d20+3", total: 15, breakdown: "12 + 3", visibility: "dm" } }, content, newId).campaign;
+    c = handlePlayerMessage(c, "bob", { t: "roll", v, commandId: "p2", roll: { characterName: "Bram", label: "Athletics", expression: "1d20+5", total: 9, breakdown: "4 + 5" } }, content, newId).campaign;
+    for (const viewer of ["alice", "bob", null]) {
+      const text = JSON.stringify(playerView(c, new Set(["alice", "bob"]), content, viewer));
+      expect(text).not.toContain("Insight");
+      expect(text).toContain("Athletics");
+    }
+    const display = displayView(c, new Set(["alice", "bob"]), content);
+    expect(display.rolls.map((r) => r.label)).toEqual(["Athletics"]);
+    // No trace of it at all: not even the mark that one was sent.
+    expect(JSON.stringify(display)).not.toContain("sentPrivately");
   });
 
   it("rejects malformed and oversized messages without a crash", () => {

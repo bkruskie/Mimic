@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  PROTOCOL_VERSION,
   addCombatant,
   addDmRoll,
   addLogNote,
@@ -9,6 +10,7 @@ import {
   endCombat,
   endSession,
   exportCampaign,
+  handlePlayerMessage,
   importCampaign,
   logChanges,
   nextTurn,
@@ -93,6 +95,22 @@ describe("sessions", () => {
     expect(texts(c)).toContain("DM rolled Stealth: 22 (natural 20).");
     expect(texts(c).join(" ")).not.toContain("Ambush");
     expect(runningSession(c)!.events.at(-1)).toMatchObject({ kind: "roll", flag: "crit" });
+  });
+
+  it("keep a player's roll sent to the DM only out of the log and the recap", () => {
+    let c = startSession(campaign(), "s1", T0);
+    c = step(c, (x) => handlePlayerMessage(x, "alice", { t: "hello", v: PROTOCOL_VERSION, invite: "k", playerName: "Alice" }, content, newId).campaign);
+    const roll = (commandId: string, label: string, visibility?: "public" | "dm") => (x: HostCampaign) =>
+      handlePlayerMessage(x, "alice", { t: "roll", v: PROTOCOL_VERSION, commandId, roll: { characterName: "Wren", label, expression: "1d20", total: 20, breakdown: "20", flag: "crit", ...(visibility ? { visibility } : {}) } }, content, newId).campaign;
+    c = step(c, roll("r1", "Insight", "dm"));
+    c = step(c, roll("r2", "Athletics", "public"));
+    c = step(c, roll("r3", "Stealth"));
+    expect(texts(c)).toContain("Wren rolled Athletics: 20 (natural 20).");
+    expect(texts(c)).toContain("Wren rolled Stealth: 20 (natural 20).");
+    expect(texts(c).join(" ")).not.toContain("Insight");
+    c = endSession(c, T1);
+    expect(c.sessions![0]!.recap).toContain("Athletics");
+    expect(c.sessions![0]!.recap).not.toContain("Insight");
   });
 
   it("log a player joining", () => {
