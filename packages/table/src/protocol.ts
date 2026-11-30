@@ -59,6 +59,8 @@ export interface PublicHandout {
   body: string;
   /** The handout's picture, sent separately in an "image" message; null when it has none. */
   imageId: string | null;
+  /** A PDF's pages as pictures, in order, each sent in its own "image" message. Missing when there is no PDF. */
+  pages?: string[];
   revealedAt: string;
 }
 

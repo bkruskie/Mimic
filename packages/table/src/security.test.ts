@@ -8,6 +8,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  campaignImageIds,
+  sharedImageIds,
   PROTOCOL_VERSION,
   addArt,
   addCombatant,
@@ -101,6 +103,10 @@ function everySecret(): HostCampaign {
 
   // Handouts, world, encounters, adventures and scenes, sessions, art, DM rolls and hidden combatants.
   c = saveHandout(c, { id: "SECRET-handout", title: "SECRET villain's plan", body: "SECRET flood the city", imageId: "SECRET-handout-image" });
+  // A PDF handout, hidden, and a shown one: only the shown one's pages are named or sent.
+  c = saveHandout(c, { id: "SECRET-pdf", title: "SECRET cult ledger", body: "", imageId: null, pages: ["SECRET-page-1", "SECRET-page-2"] });
+  c = saveHandout(c, { id: "tide-table", title: "Tide table", body: "", imageId: null, pages: ["tide-page-1", "tide-page-2"] });
+  c = setHandoutRevealed(c, "tide-table", true);
   c = saveHandout(c, { id: "letter", title: "A wet letter", body: "Meet me at the bell.", imageId: null });
   c = setHandoutRevealed(c, "letter", true);
   c = saveWorldEntry(c, { id: "SECRET-entry", kind: "place", title: "SECRET drowned vault", parentId: null, revealed: false, questStatus: null, blocks: [{ id: "b", text: "SECRET", revealed: true }] });
@@ -188,6 +194,17 @@ describe("a whole campaign's secrets", () => {
     }
     // Players' journals have Mara, but not her secret or the hidden place she belongs to.
     expect(alice).toContain("A ferrywoman.");
+    // The shown PDF handout's pages are named to players; the hidden one's never are.
+    for (const text of [alice, bob]) expect(text).toContain('"pages":["tide-page-1","tide-page-2"]');
+  });
+
+  it("send only the pictures of what is shown: never a hidden handout's picture or PDF pages", () => {
+    const c = everySecret();
+    const sent = sharedImageIds(c);
+    expect(sent).toEqual(expect.arrayContaining(["tide-page-1", "tide-page-2"]));
+    expect(sent.join(" ")).not.toContain("SECRET");
+    // Only the DM's own devices (backups, co-DMs) ever have them.
+    expect(campaignImageIds(c)).toEqual(expect.arrayContaining(["SECRET-handout-image", "SECRET-page-1", "SECRET-page-2"]));
   });
 
   it("include a player's roll sent to the DM only: the DM and co-DMs have it, nobody else, nor the session log", () => {

@@ -148,7 +148,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const knownWorld = useRef<Set<string> | null>(null);
   // A handout or picture the DM hides again takes the picture with it.
   useEffect(() => {
-    const used = new Set([...handouts.map((h) => h.imageId), ...world.map((e) => e.imageId)]);
+    const used = new Set([...handouts.flatMap((h) => [h.imageId, ...(h.pages ?? [])]), ...world.map((e) => e.imageId)]);
     setPictures((prev) => {
       const keep = Object.entries(prev).filter(([id]) => used.has(id));
       return keep.length === Object.keys(prev).length ? prev : Object.fromEntries(keep);

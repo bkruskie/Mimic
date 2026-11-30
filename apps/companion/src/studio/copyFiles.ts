@@ -3,7 +3,7 @@
  * another campaign, saving to the library, adding from it and importing a library file. Files go first and the
  * campaign or library is saved after, so a failure adds nothing.
  */
-import type { ArtPiece, LibraryCount } from "@mimicbox/table";
+import type { ArtPiece, Handout, LibraryCount } from "@mimicbox/table";
 import { loadImage, loadSound, loadTiles, saveImage, saveSound, saveTiles } from "./store";
 
 interface Plan {
@@ -24,7 +24,7 @@ export interface FileSource {
  * Stores the plan's files, then drops what is nothing without its file (a picture for the table, a sound) and
  * says so. Returns the result to save, the count actually copied, and every note for the DM.
  */
-export async function storeCopies<T extends { art?: ArtPiece[]; sounds?: { id: string; name: string }[] }>(plan: Plan, result: T, file?: FileSource): Promise<{ value: T; count: LibraryCount; dropped: string[] }> {
+export async function storeCopies<T extends { art?: ArtPiece[]; sounds?: { id: string; name: string }[]; handouts?: Handout[] }>(plan: Plan, result: T, file?: FileSource): Promise<{ value: T; count: LibraryCount; dropped: string[] }> {
   for (const t of plan.tiles) {
     const tiles = file ? new Map(Object.entries(file.tiles?.[t.from] ?? {})) : await loadTiles(t.from);
     if (tiles.size) await saveTiles(t.to, tiles);
@@ -40,6 +40,19 @@ export async function storeCopies<T extends { art?: ArtPiece[]; sounds?: { id: s
   for (const a of (value.art ?? []).filter((x) => lost.has(x.imageId))) {
     dropped.push(`${a.caption || "A picture for the table"} wasn't copied: its picture isn't on this computer any more.`);
     value = { ...value, art: (value.art ?? []).filter((x) => x.id !== a.id) };
+  }
+  // A handout keeps its text when a picture or a PDF page is missing, and loses only what is gone.
+  if (lost.size && value.handouts?.some((h) => (h.imageId && lost.has(h.imageId)) || h.pages?.some((p) => lost.has(p)))) {
+    value = {
+      ...value,
+      handouts: value.handouts.map((h) => {
+        const pages = h.pages?.filter((p) => !lost.has(p));
+        const next: Handout = { ...h, imageId: h.imageId && lost.has(h.imageId) ? null : (h.imageId ?? null) };
+        if (pages?.length) next.pages = pages;
+        else delete next.pages;
+        return next;
+      }),
+    };
   }
   for (const s of plan.sounds) {
     const blob = await loadSound(s.from);

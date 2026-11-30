@@ -688,7 +688,15 @@ try {
     }
     await dm.getByRole("button", { name: "Save handout" }).click();
   }
+  // A PDF handout: its pages become pictures in the studio.
+  await dm.getByRole("button", { name: "Write a handout" }).click();
+  await dm.getByLabel("Title").fill("The tide table");
+  await dm.getByLabel("Handout picture or PDF").setInputFiles(join(FIXTURES, "letter.pdf"));
+  await dm.getByRole("button", { name: "Replace PDF" }).waitFor({ timeout: 30000 });
+  await audit(dm, "prepare-handout-edit-pdf");
+  await dm.getByRole("button", { name: "Save handout" }).click();
   await dm.getByRole("article", { name: "The ferryman's letter" }).getByRole("button", { name: "Show to the party" }).click();
+  await dm.getByRole("article", { name: "The tide table" }).getByRole("button", { name: "Show to the party" }).click();
   await audit(dm, "prepare-handouts");
 
   // Encounters: two goblins and a hidden boss.
@@ -924,10 +932,20 @@ try {
   await audit(player, "drawer-table", { prepare: openTableDrawer });
   const openHandout = async () => {
     await openTableDrawer();
-    if ((await player.getByRole("dialog").locator("img.handout-image").count()) === 0) await player.getByRole("dialog").getByText("The ferryman's letter").click();
+    // Only this handout's picture: the PDF handout's pages are in the drawer too, folded away.
+    if (!(await player.getByRole("dialog").locator('img.handout-image[alt="The ferryman\'s letter"]').isVisible())) await player.getByRole("dialog").getByText("The ferryman's letter").click();
   };
   await openHandout();
   await audit(player, "drawer-handout", { prepare: openHandout });
+  await player.keyboard.press("Escape");
+  const openPdfHandout = async () => {
+    await openTableDrawer();
+    const pages = player.getByRole("list", { name: "The tide table, 3 pages" });
+    if (!(await pages.isVisible())) await player.getByRole("dialog").getByText("The tide table").click();
+    await eventually(async () => pages.locator("img.handout-image").evaluateAll((imgs) => imgs.length === 3 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "the player gets the PDF handout's three pages");
+  };
+  await openPdfHandout();
+  await audit(player, "drawer-handout-pdf", { prepare: openPdfHandout });
   await player.keyboard.press("Escape");
   const openJournal = async () => {
     if ((await player.getByRole("dialog").count()) > 0) return;

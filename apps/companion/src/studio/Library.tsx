@@ -17,6 +17,7 @@ import {
   exportLibrary,
   importLibrary,
   libraryAsCampaign,
+  libraryImageIds,
   mergeLibrary,
   removeCreature,
   removeFromLibrary,
@@ -413,7 +414,7 @@ function LibraryFiles({ library, save }: { library: StudioLibrary; save: (l: Stu
     const tiles: Record<string, Record<string, string>> = {};
     for (const m of library.maps) tiles[m.id] = Object.fromEntries(await loadTiles(m.id));
     const images: Record<string, string> = {};
-    for (const id of new Set([...library.handouts.flatMap((h) => (h.imageId ? [h.imageId] : [])), ...library.world.flatMap((e) => (e.image ? [e.image.id] : [])), ...library.art.map((a) => a.imageId)])) {
+    for (const id of libraryImageIds(library)) {
       const data = await loadImage(id);
       if (data) images[id] = data;
     }
