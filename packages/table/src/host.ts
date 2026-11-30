@@ -12,7 +12,7 @@ import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
-import { publicChat, sayInChat, type ChatLine } from "./chat.js";
+import { publicChat, sayInChat, type ChatLine, type ChatMacro } from "./chat.js";
 import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
   PROTOCOL_VERSION,
@@ -99,6 +99,8 @@ export interface HostCampaign {
   pings?: MapPing[];
   /** The table chat, its latest lines (chat.ts). Whispers included: the DM's side reads every line. */
   chat?: ChatLine[];
+  /** The DM's macros for the chat: prepared, so kept in backups. DM-only. */
+  macros?: ChatMacro[];
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */

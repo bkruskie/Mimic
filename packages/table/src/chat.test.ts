@@ -7,7 +7,12 @@ import {
   exportCampaign,
   handleCoDmMessage,
   handlePlayerMessage,
+  importCampaign,
   inviteCoDm,
+  macroLines,
+  parseMacro,
+  saveMacro,
+  setCampaignMacros,
   parseChatCommand,
   parsePlayerMessage,
   playerView,
@@ -106,5 +111,26 @@ describe("the table chat", () => {
     c = handleCoDmMessage(c, "sam", { t: "codm", v, commandId: newId(), command: { c: "chat", text: "Psst.", to: ["alice"], as: "Hooded figure", emote: false, desc: false } }, ctx).campaign;
     expect(publicChat(c, "alice")[0]).toMatchObject({ name: "Hooded figure", text: "Psst." });
     expect(publicChat(c, "bob")).toHaveLength(0);
+  });
+});
+
+describe("macros", () => {
+  it("are tidied: a name, and up to ten non-blank lines", () => {
+    expect(parseMacro({ id: "m1", name: "  Longsword  ", text: "/r 1d20+5 Attack\n\n  /r 1d8+3 Damage  \n" })).toEqual({ id: "m1", name: "Longsword", text: "/r 1d20+5 Attack\n/r 1d8+3 Damage" });
+    expect(parseMacro({ id: "m1", name: "", text: "/r 1d20" })).toBeNull();
+    expect(parseMacro({ id: "m1", name: "x", text: "   \n " })).toBeNull();
+    expect(macroLines(Array.from({ length: 15 }, (_, i) => `line ${i}`).join("\n"))).toHaveLength(10);
+  });
+  it("are added or replaced by id", () => {
+    const one = saveMacro([], { id: "a", name: "A", text: "hi" });
+    expect(saveMacro(one, { id: "a", name: "A2", text: "hello" })).toEqual([{ id: "a", name: "A2", text: "hello" }]);
+    expect(saveMacro(one, { id: "b", name: "B", text: "yo" })).toHaveLength(2);
+  });
+  it("the DM's go with the campaign into its backup and back, and stay off players' devices", () => {
+    const c = setCampaignMacros(table(), [{ id: "m", name: "Guard", text: "/desc A bell rings." }]);
+    const file = exportCampaign(c);
+    const back = importCampaign(JSON.parse(JSON.stringify(file)), content, { room: "r2", key: "k2" }).campaign;
+    expect(back.macros).toEqual([{ id: "m", name: "Guard", text: "/desc A bell rings." }]);
+    expect(JSON.stringify(playerView(c, new Set(["alice"]), content, "alice"))).not.toContain("bell rings");
   });
 });

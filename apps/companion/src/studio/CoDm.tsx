@@ -428,6 +428,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
         dmSide
         npcNames={[...new Set([...(game.creatures ?? []).map((x) => x.name), ...(game.world ?? []).filter((e) => e.kind === "person").map((e) => e.title)])].sort()}
         secretLabel="DMs only"
+        macros={game.macros ?? []}
         onSay={(line) => send({ c: "chat", text: line.text, to: line.to, as: line.as ?? null, emote: line.emote ?? false, desc: line.desc ?? false })}
         onRoll={(expression, label, secret) => {
           try {
