@@ -1,4 +1,7 @@
 import { ThemePicker } from "../components/ThemePicker";
+import { Drawer } from "../components/Drawer";
+import { DiceSettings } from "../dice3d/DiceSettings";
+import { DICE_CREDIT } from "../dice3d/credit";
 import { SAMPLE_CHARACTERS, exportVaultBackup, importVaultBackup, newId, type Character } from "@mimicbox/ruleset-dnd5e";
 import { downloadJson } from "../lib/download";
 import { useMemo, useRef, useState } from "react";
@@ -39,6 +42,7 @@ export function VaultScreen() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [showTrash, setShowTrash] = useState(false);
+  const [diceOpen, setDiceOpen] = useState(false);
   const [trash, setTrash] = useState<Awaited<ReturnType<NonNullable<typeof vault>["trash"]>>>([]);
 
   async function onImport(file: File) {
@@ -202,6 +206,17 @@ export function VaultScreen() {
         <span className="muted small">Theme on this device</span>
         <ThemePicker />
       </div>
+      <div className="row theme-row">
+        <span className="muted small">Dice on this device</span>
+        <button className="btn" onClick={() => setDiceOpen(true)}>
+          Dice settings
+        </button>
+      </div>
+      {diceOpen && (
+        <Drawer title="Dice settings" onClose={() => setDiceOpen(false)}>
+          <DiceSettings />
+        </Drawer>
+      )}
       <footer className="footer-note stack">
         {storage && !storage.persisted && (
           <p>
@@ -210,6 +225,7 @@ export function VaultScreen() {
           </p>
         )}
         <p>{content.pack.attribution}</p>
+        <p>{DICE_CREDIT}</p>
         <p>Mimic Box VTT is free and works offline. It is compatible with fifth edition and not affiliated with Wizards of the Coast.</p>
       </footer>
     </main>
