@@ -1100,6 +1100,7 @@ try {
   await eventually(async () => !/Restrained/.test(await aliceGoblin2.innerText()), "Sam removes it, and it leaves Alice's turn order");
   await eventually(async () => (await aliceMap.getByRole("button", { name: /^Goblin Warrior 2(, acting now)?$/ }).count()) === 1, "and the marker leaves the goblin's token on Alice's map");
   // A player character's conditions show the same way: Sam knocks Wren prone from her party card.
+  await playTab(sam.page, "Party");
   await sam.page.locator(".member", { hasText: "Wren Ashdown" }).getByText("Conditions").click();
   const samWrenConditions = sam.page.getByRole("group", { name: "Wren Ashdown's conditions" });
   await samWrenConditions.getByRole("button", { name: "Prone" }).click();
@@ -1113,6 +1114,7 @@ try {
   await eventually(async () => (await aliceMap.getByRole("button", { name: /^Wren Ashdown, prone/ }).count()) === 0 && !/Prone/.test(await aliceWren.innerText()), "standing up clears the marker and the turn order");
   await openSheet(alice.page);
   // A handout, shown by Sam.
+  await playTab(sam.page, "Handouts");
   await sam.page.getByRole("button", { name: "Show The ferryman's letter" }).click();
   await eventually(async () => (await alice.page.getByText("New handout: The ferryman's letter").count()) > 0, "Sam shows a handout and Alice gets it");
   await playTab(dm.page, "Session");
@@ -1120,6 +1122,7 @@ try {
   await sam.page.getByRole("button", { name: "Hide The ferryman's letter" }).click();
   await eventually(async () => (await dm.page.getByRole("button", { name: "Show The ferryman's letter" }).count()) === 1, "Sam hides it again");
   // A secret roll goes to the DM, never to players.
+  await playTab(sam.page, "Chat");
   await sam.page.getByLabel("For", { exact: true }).fill("Ambush check");
   await sam.page.getByRole("button", { name: "Roll in secret" }).click();
   await playTab(dm.page, "Chat");
@@ -1673,6 +1676,7 @@ try {
     };
     await eventually(async () => /Wren Ashdown/.test(await cabinCurrent()), "Ricky starts the fight and runs the first turn over the local link: the DM's turn order follows");
     await eventually(async () => (await dana.page.locator(".combat-banner").count()) > 0, "and Dana's sheet shows the fight");
+    await playTab(ricky.page, "Chat");
     await ricky.page.getByLabel("For", { exact: true }).fill("Wolves nearby");
     await ricky.page.getByRole("button", { name: "Roll in secret" }).click();
     await playTab(cabin.page, "Chat");

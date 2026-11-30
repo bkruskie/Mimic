@@ -28,6 +28,7 @@ import {
   type Adventure,
   type Scene,
   type SceneDraft,
+  runningSession,
 } from "@mimicbox/table";
 import { useState } from "react";
 import { Markdown } from "../lib/markdown";
@@ -361,7 +362,7 @@ export function ScenePlay({ campaign, update, onFire }: { campaign: StudioCampai
             <h2>Scene</h2>
           </div>
           {next && (
-            <button className="btn btn-primary" onClick={() => begin(next.id)}>
+            <button className={runningSession(campaign) ? "btn btn-primary" : "btn"} onClick={() => begin(next.id)}>
               Begin {next.title}
             </button>
           )}

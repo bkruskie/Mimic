@@ -185,7 +185,7 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
 
 const MapMaker = lazy(() => import("./MapMaker"));
 
-const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
+export const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
   move: HandIcon,
   reveal: EyeIcon,
   hide: EyeOffIcon,
@@ -202,7 +202,7 @@ const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
   view: EyeIcon,
 };
 /** The rail's short labels: each is a word of the tool's full name, which the button keeps as its name. */
-const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", draw: "Draw", note: "Notes", ping: "Ping", view: "View" };
+export const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", draw: "Draw", note: "Notes", ping: "Ping", view: "View" };
 
 /**
  * One map's tools and view. In Play mode (`play`) it keeps what a session needs (tools, pins, exploring, tokens)

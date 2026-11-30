@@ -47,6 +47,7 @@ import { BackIcon } from "../lib/icons";
 import { PictureSource } from "./pictures";
 import { QrCode, QrScanner } from "../components/qr";
 import { CombatPanel, DmDice, MemberCard, ReadyToReveal } from "./StudioApp";
+import { TOOL_ICONS, TOOL_SHORT } from "./MapsPanel";
 import { ChatBox } from "../components/ChatBox";
 import { DiceSyntaxError, describeRoll, roll as rollDice } from "@mimicbox/dice";
 
@@ -365,7 +366,7 @@ export function CoDmNetworkJoin({ onRead }: { onRead: (start: CoDmLanStart) => v
 function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: TableLink }) {
   const { status, problem, view, images, tiles, send } = useCoDm(invite, name, lan);
   const wide = useWideTable();
-  const [panel, setPanel] = usePanelLayout("mimicbox:co-dm-layout", ["play"] as const, { open: true, width: 440, tab: "play" });
+  const [panel, setPanel] = usePanelLayout("mimicbox:co-dm-layout", CO_TABS, { open: true, width: 440, tab: "fight" });
 
   if (status === "denied" || status === "error" || status === "lost") {
     return (
@@ -384,8 +385,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
   const here = new Set(view?.connected ?? []);
   const map = game ? (game.maps ?? []).find((m) => m.id === game.activeMapId) ?? null : null;
 
-  const playPanel = game && (
-    <>
+  const fightPart = game && (
       <CombatPanel
         combat={game.combat ?? null}
         canStart={members.some((m) => m.character)}
@@ -403,7 +403,11 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
         onRemove={(id) => send({ c: "remove-combatant", id })}
         onRoll={({ label, expression, total, breakdown, flag, visibility }) => send({ c: "roll", roll: { label, expression, total, breakdown, visibility, ...(flag ? { flag } : {}) } })}
       />
+  );
+  const handoutPart = game && (
       <ReadyToReveal handouts={game.handouts ?? []} onReveal={(id, revealed) => send({ c: "handout", id, revealed })} hint={`${dmName} writes handouts; they wait here to be shown.`} hiddenLabel="Only the DMs" />
+  );
+  const partyPart = game && (
       <section className="section">
         <h2>Party</h2>
         {members.length === 0 && <p className="muted">No one has joined yet.</p>}
@@ -420,6 +424,9 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
           />
         ))}
       </section>
+  );
+  const chatPart = game && (
+    <>
       <DmDice onRoll={({ label, expression, total, breakdown, flag, visibility }) => send({ c: "roll", roll: { label, expression, total, breakdown, visibility, ...(flag ? { flag } : {}) } })} secretNote={`Secret rolls go to ${dmName} and other co-DMs only. Players and the table display never receive them.`} />
       <ChatBox
         lines={dmChat(game, { kind: "codm", id: "" })}
@@ -443,10 +450,42 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
       />
     </>
   );
+  const playPanel = game && (
+    <>
+      {fightPart}
+      {handoutPart}
+      {partyPart}
+      {chatPart}
+    </>
+  );
+  const coTab = panel.tab;
+  const tabbedPanel = game && (
+    <>
+      <div className="row table-panel-tabs play-tabs" role="tablist" aria-label="Play panel">
+        {CO_TABS.map((t) => (
+          <button key={t} role="tab" id={`co-tab-${t}`} aria-controls={`co-pane-${t}`} className="chip" aria-selected={coTab === t} onClick={() => setPanel((l) => ({ ...l, tab: t }))}>
+            {CO_NAMES[t]}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="co-pane-fight" aria-labelledby="co-tab-fight" hidden={coTab !== "fight"}>
+        {fightPart}
+      </div>
+      <div role="tabpanel" id="co-pane-handouts" aria-labelledby="co-tab-handouts" hidden={coTab !== "handouts"}>
+        {handoutPart}
+      </div>
+      <div role="tabpanel" id="co-pane-party" aria-labelledby="co-tab-party" hidden={coTab !== "party"}>
+        {partyPart}
+      </div>
+      <div role="tabpanel" id="co-pane-chat" aria-labelledby="co-tab-chat" hidden={coTab !== "chat"}>
+        {chatPart}
+      </div>
+    </>
+  );
 
   return (
     <PictureSource.Provider value={images}>
-      <div className="studio play">
+      <div className={`studio play${wide && game ? " fill" : ""}`}>
         <header className="studio-bar">
           <a className="btn btn-quiet table-bar-btn" href="#/" aria-label="Back to your campaigns">
             <BackIcon width={22} height={22} />
@@ -467,7 +506,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
           </main>
         ) : (
           <div className={`studio-play ${wide ? "wide" : ""}`}>
-            <main className="play-map">
+            <main className={`play-map${wide && map ? " with-rail" : ""}`}>
               {map ? (
                 <>
                   <h2 className="visually-hidden">{map.name}</h2>
@@ -483,7 +522,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
             {(wide ? panel.open : true) &&
               (wide ? (
                 <SidePanel width={panel.width} onWidth={(width) => setPanel((l) => ({ ...l, width }))} label="Play panel">
-                  {playPanel}
+                  {tabbedPanel}
                 </SidePanel>
               ) : (
                 <aside className="play-below" aria-label="Play panel">
@@ -496,6 +535,10 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
     </PictureSource.Provider>
   );
 }
+
+/** A co-DM's Play panel, one tab at a time on a wide screen, as on the DM's own. */
+const CO_TABS = ["fight", "handouts", "party", "chat"] as const;
+const CO_NAMES: Record<(typeof CO_TABS)[number], string> = { fight: "Fight", handouts: "Handouts", party: "Party", chat: "Chat" };
 
 /** The map in play, for a co-DM: move any token, reveal and hide squares, open and close doors, measure. */
 function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene; tiles: Map<string, string>; send: (c: CoDmCommand) => void }) {
@@ -539,28 +582,8 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         }),
     [tiles, map.id],
   );
-  return (
-    <div className="stack">
-      {narrow ? (
-        <label className="field">
-          <span>Tool</span>
-          <select className="input" aria-label="Map tool" value={tool} onChange={(e) => setTool(e.target.value as MapTool)}>
-            {tools.map(([t, label]) => (
-              <option key={t} value={t}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <div className="row" role="group" aria-label="Map tool">
-          {tools.map(([t, label]) => (
-            <button key={t} className="chip" aria-pressed={tool === t} onClick={() => setTool(t)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+  const hint = (
+    <>
       <p className="muted small" style={{ margin: 0 }}>
         {
           {
@@ -576,6 +599,10 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
           }[tool as "move"]
         }
       </p>
+    </>
+  );
+  const options = (
+    <>
       {(tool === "draw" || tool === "note") && (
         <DrawTools
           note={tool === "note"}
@@ -607,7 +634,12 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
           secret={{ on: templateSecret, set: setTemplateSecret, label: "Only you and the DM" }}
         />
       )}
+    </>
+  );
+  const mapView = (
+    <>
       <MapView
+        fit={narrow ? "width" : "contain"}
         label={`${map.name}, as you see it`}
         map={map}
         tiles={mapTiles}
@@ -639,6 +671,59 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         pings={pings}
         onPing={(at) => send({ c: "ping", mapId: map.id, x: at.x, y: at.y, dmOnly: drawSecret })}
       />
+    </>
+  );
+  // A laptop or tablet: the tools in a rail beside the map, as on the DM's own Play (ADR 0010).
+  if (!narrow)
+    return (
+      <div className="map-work">
+        <nav className="map-rail" aria-label="Map tools">
+          <div role="group" aria-label="Map tool" className="map-rail-tools">
+            {tools.map(([t, name]) => {
+              const Icon = TOOL_ICONS[t];
+              return (
+                <button key={t} className="rail-btn" aria-pressed={tool === t} aria-label={name} title={name} onClick={() => setTool(t)}>
+                  <Icon width={20} height={20} />
+                  <span>{TOOL_SHORT[t]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+        <div className="map-middle">
+          <div className="map-options">
+            {hint}
+            {options}
+          </div>
+          {mapView}
+        </div>
+      </div>
+    );
+  return (
+    <div className="stack">
+      {narrow ? (
+        <label className="field">
+          <span>Tool</span>
+          <select className="input" aria-label="Map tool" value={tool} onChange={(e) => setTool(e.target.value as MapTool)}>
+            {tools.map(([t, label]) => (
+              <option key={t} value={t}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <div className="row" role="group" aria-label="Map tool">
+          {tools.map(([t, label]) => (
+            <button key={t} className="chip" aria-pressed={tool === t} onClick={() => setTool(t)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {hint}
+      {options}
+      {mapView}
     </div>
   );
 }
