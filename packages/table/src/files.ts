@@ -2,6 +2,7 @@
  * Campaign files: a DM's backup of a campaign, and the way to move it to another device. Everything in an
  * imported file is checked; characters go through the ruleset's own import checks.
  */
+import { parseMadePlan } from "./map.js";
 import { MACROS_MAX, parseMacro, type ChatMacro } from "./chat.js";
 import { CharacterImportError, importCharacter, readCreatures, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { readCombat } from "./combat.js";
@@ -96,6 +97,7 @@ function readMap(m: unknown): MapScene | null {
       .map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label.slice(0, PIN_TEXT_MAX), layer: p.layer })),
     ...(m.dark === true ? { dark: true } : {}),
     ...readLights(m.lights),
+    ...(parseMadePlan(m.made) ? { made: parseMadePlan(m.made)! } : {}),
   };
 }
 

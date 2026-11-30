@@ -48,7 +48,7 @@ import {
   type MapScene,
   type Token,
 } from "@mimicbox/table";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 import { createPortal } from "react-dom";
 import { DoorIcon, EraserIcon, EyeIcon, EyeOffIcon, HandIcon, LampIcon, NoteIcon, PenIcon, PingIcon, PinIcon, RulerIcon, ShapesIcon, WallIcon } from "../lib/icons";
 import { DEFAULT_DRAW_STYLE, DrawTools, type DrawStyle } from "../components/DrawTools";
@@ -95,6 +95,8 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const map = maps.find((m) => m.id === selected) ?? null;
+  // The map maker, open on a new map (null) or a made one.
+  const [making, setMaking] = useState<{ map: MapScene | null } | null>(null);
 
   async function addFromFile(file: File) {
     setBusy(true);
@@ -124,13 +126,33 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
     }
   }
 
+  if (making)
+    return (
+      <Suspense fallback={<p className="muted">Opening the map maker…</p>}>
+        <MapMaker
+          map={making.map}
+          update={update}
+          onTilesChanged={onTilesChanged}
+          onDone={(id) => {
+            setMaking(null);
+            if (id) setSelected(id);
+          }}
+        />
+      </Suspense>
+    );
+
   return (
     <section className="section panel" aria-label="Maps">
       <div className="spread">
         <h2>Maps</h2>
-        <button className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>
-          {busy ? "Preparing the map…" : "Add a map"}
-        </button>
+        <div className="row">
+          <button className="btn" onClick={() => setMaking({ map: null })}>
+            Make a map
+          </button>
+          <button className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>
+            {busy ? "Preparing the map…" : "Add a map"}
+          </button>
+        </div>
         <input
           ref={fileInput}
           type="file"
@@ -156,10 +178,12 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
           ))}
         </div>
       )}
-      {map && <MapEditor key={map.id} campaign={campaign} map={map} update={update} onDeleted={() => setSelected(null)} />}
+      {map && <MapEditor key={map.id} campaign={campaign} map={map} update={update} onDeleted={() => setSelected(null)} onMake={map.made ? () => setMaking({ map }) : undefined} />}
     </section>
   );
 }
+
+const MapMaker = lazy(() => import("./MapMaker"));
 
 const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
   move: HandIcon,
@@ -191,6 +215,7 @@ export function MapEditor({
   onDeleted,
   play = false,
   side = null,
+  onMake,
 }: {
   campaign: StudioCampaign;
   map: MapScene;
@@ -199,6 +224,8 @@ export function MapEditor({
   play?: boolean;
   /** In Play on a wide screen: where the map's settings and tokens go (the side panel's Map tab). */
   side?: HTMLElement | null;
+  /** A map made in the map maker: opens it there to change. */
+  onMake?: () => void;
 }) {
   const [tiles, setTiles] = useState<{ tx: number; ty: number; url: string }[]>([]);
   const [tool, setTool] = useState<MapTool>("move");
@@ -300,6 +327,11 @@ export function MapEditor({
         <span className="muted small" style={{ alignSelf: "center" }}>
           {map.revealed.length} of {columns(map) * rows(map)} {cellWord} revealed
         </span>
+        {onMake && !play && (
+          <button className="btn" onClick={onMake}>
+            Change in the map maker
+          </button>
+        )}
       </div>
     </>);
   const hint = (

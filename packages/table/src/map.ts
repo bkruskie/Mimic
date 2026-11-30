@@ -111,6 +111,49 @@ export interface MapScene {
   dark?: boolean;
   /** Lights placed on the map. Their positions are the DM's: players see only what they light. */
   lights?: Light[];
+  /**
+   * A map made in Mimic Box's map maker: its plan of squares and what stands on them, so it can be opened again and
+   * changed. The picture, walls and doors are made from it. The DM's only: never sent.
+   */
+  made?: MadePlan;
+}
+
+/** Plan letters (the map maker's terrain, as in the demo maps): see the studio's maker for their names. */
+export const PLAN_LETTERS = "#oD=pqca~.,S";
+export const PLAN_SIZE_MAX = 80;
+export const PLAN_DECOR_MAX = 600;
+
+/** A made map's plan: rows of letters, one per square, and the things placed on it, in squares. */
+export interface MadePlan {
+  look: "town" | "under";
+  plan: string[];
+  decor: { kind: string; x: number; y: number; w?: number; h?: number; turn?: 0 | 1 | 2 | 3 }[];
+}
+
+/** A made map's plan as it arrives in a backup, checked, or null. */
+export function parseMadePlan(raw: unknown): MadePlan | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if ((r.look !== "town" && r.look !== "under") || !Array.isArray(r.plan) || r.plan.length < 1 || r.plan.length > PLAN_SIZE_MAX) return null;
+  const width = typeof r.plan[0] === "string" ? r.plan[0].length : 0;
+  if (width < 1 || width > PLAN_SIZE_MAX) return null;
+  const rowOk = (row: unknown) => typeof row === "string" && row.length === width && [...row].every((ch) => PLAN_LETTERS.includes(ch));
+  if (!r.plan.every(rowOk)) return null;
+  const rowCount = r.plan.length;
+  const int = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi;
+  const decor = (Array.isArray(r.decor) ? r.decor : [])
+    .filter((d): d is Record<string, unknown> => typeof d === "object" && d !== null)
+    .filter((d) => typeof d.kind === "string" && /^[a-z]{2,20}$/.test(d.kind) && int(d.x, 0, width - 1) && int(d.y, 0, rowCount - 1))
+    .slice(0, PLAN_DECOR_MAX)
+    .map((d) => ({
+      kind: d.kind as string,
+      x: d.x as number,
+      y: d.y as number,
+      ...(int(d.w, 1, 12) ? { w: d.w } : {}),
+      ...(int(d.h, 1, 12) ? { h: d.h } : {}),
+      ...(int(d.turn, 1, 3) ? { turn: d.turn as 1 | 2 | 3 } : {}),
+    }));
+  return { look: r.look, plan: r.plan as string[], decor };
 }
 
 /** Map layers a pin can sit on. */

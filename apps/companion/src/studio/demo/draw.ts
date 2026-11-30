@@ -30,7 +30,7 @@ export function shade(hex: string, amount: number): string {
   return `#${ch.map((c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, "0")).join("")}`;
 }
 
-const GROUND: Record<Terrain, string> = {
+export const GROUND: Record<Terrain, string> = {
   "#": "#3a2c22",
   o: "#6d675e",
   D: "#6d675e",
@@ -69,7 +69,7 @@ export function mapSvg(l: DemoLayout): string {
   const rws = planRows(l);
   const W = cols * S;
   const H = rws * S;
-  const rand = seeded(l.key === "docks" ? 1913 : 2207);
+  const rand = seeded(l.seed ?? (l.key === "docks" ? 1913 : 2207));
   const at = (x: number, y: number) => terrainAt(l, x, y);
   const out: string[] = [];
   const push = (s: string) => out.push(s);
@@ -582,4 +582,11 @@ function cisternArt(W: number, H: number, rand: () => number): { defs: string; s
   svg += `<circle cx="${lx}" cy="${ly}" r="104" fill="#9fd0d9" fill-opacity="0.35" stroke="#c9973f" stroke-width="12"/>`;
   for (const k of [84, 64, 44, 24]) svg += `<circle cx="${lx}" cy="${ly}" r="${k}" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3"/>`;
   return { defs, svg };
+}
+
+/** One thing from the map maker's palette, drawn on a plain floor square: its button's picture. */
+export function decorPreview(kind: Decor["kind"], look: DemoLayout["look"] = "town"): string {
+  const S = 64;
+  const d: Decor = { kind, x: 0, y: 0 };
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><defs>${filters(S)}</defs><rect width="${S}" height="${S}" fill="${look === "town" ? GROUND["="] : GROUND[","]}"/>${decor(d, S, seeded(3))}</svg>`;
 }

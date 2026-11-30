@@ -44,6 +44,9 @@ export type DecorKind =
   | "sacks"
   | "glow";
 
+/** Every kind of thing the maps can show, in the map maker's order. */
+export const DECOR_KINDS: readonly DecorKind[] = ["crate", "barrel", "sacks", "chest", "table", "stool", "desk", "counter", "shelf", "bed", "rug", "hearth", "brazier", "lamppost", "trapdoor", "rubble", "bollard", "rope", "net", "boat", "lens", "glow"];
+
 /** Something drawn on the map, in squares from the top left: w and h in squares too (default 1). */
 export interface Decor {
   kind: DecorKind;
@@ -56,7 +59,10 @@ export interface Decor {
 }
 
 export interface DemoLayout {
-  key: "docks" | "cistern";
+  /** The demo's maps by name; a map from the map maker has its own. */
+  key: string;
+  /** The seed its drawing's random details grow from, so a map looks the same each time it's drawn. */
+  seed?: number;
   name: string;
   /** "town" draws walls as timber and plaster; "under" as rock. */
   look: "town" | "under";

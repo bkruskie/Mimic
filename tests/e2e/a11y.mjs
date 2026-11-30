@@ -675,6 +675,16 @@ try {
   await dm.mouse.click(...(await at(150, 50)));
   await dm.getByRole("button", { name: "Show this map to players" }).click();
   await audit(dm, "prepare-maps");
+  // The map maker, with a thing placed and selected so its controls are audited too.
+  await dm.getByRole("button", { name: "Make a map" }).click();
+  {
+    const maker = dm.getByRole("region", { name: "Map maker" });
+    await maker.getByRole("button", { name: /^Crate/ }).click();
+    const b = await maker.getByRole("img", { name: "Squares to paint" }).boundingBox();
+    await dm.mouse.click(b.x + b.width / 4, b.y + b.height / 4);
+  }
+  await audit(dm, "prepare-map-maker");
+  await dm.getByRole("region", { name: "Map maker" }).getByRole("button", { name: "Cancel" }).click();
 
   // Handouts: one shown, one kept back, the editor open.
   await dmTo(dm, "handouts");

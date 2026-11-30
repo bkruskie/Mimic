@@ -224,6 +224,49 @@ try {
   await shot(ana.page, "player-cistern");
   await shot(dm.page, "dm-cistern-fight");
 
+  // ----- The map maker: a room with a door, a table and a barrel, made square by square -----
+  await dmTo(dm.page, "maps");
+  await dm.page.getByRole("button", { name: "Make a map" }).click();
+  const maker = dm.page.getByRole("region", { name: "Map maker" });
+  await maker.getByLabel("Name").fill("Smugglers' den");
+  const paintSquares = maker.getByRole("img", { name: "Squares to paint" });
+  const cellPoint = async (x, y) => {
+    await paintSquares.scrollIntoViewIfNeeded();
+    const b = await paintSquares.boundingBox();
+    return [b.x + ((x + 0.5) * b.width) / 24, b.y + ((y + 0.5) * b.height) / 16];
+  };
+  const dragCells = async (from, to) => {
+    await dm.page.mouse.move(...(await cellPoint(...from)));
+    await dm.page.mouse.down();
+    await dm.page.mouse.move(...(await cellPoint(...to)), { steps: 6 });
+    await dm.page.mouse.up();
+  };
+  await maker.getByRole("button", { name: "Fill a box" }).click();
+  await maker.getByRole("button", { name: /^Wall/ }).click();
+  await dragCells([2, 2], [10, 8]);
+  await maker.getByRole("button", { name: /^Wooden floor/ }).click();
+  await dragCells([3, 3], [9, 7]);
+  await maker.getByRole("button", { name: "Brush" }).click();
+  await maker.getByRole("button", { name: /^Door/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(6, 8)));
+  await maker.getByRole("button", { name: /^Round table/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(5, 5)));
+  await maker.getByRole("button", { name: /^Barrel/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(8, 4)));
+  await shot(dm.page, "dm-map-maker");
+  await maker.getByRole("button", { name: "Save the map" }).click();
+  const denMap = dm.page.getByRole("group", { name: "Smugglers' den, as you see it" });
+  await eventually(async () => denMap.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "saving draws the map and cuts it into tiles");
+  // 9 by 7 squares of wall, less the 7 by 5 floor inside, less the door.
+  check((await denMap.locator(".map-overlay .wall").count()) === 9 * 7 - 7 * 5 - 1, "its walls become the squares that block sight");
+  check((await denMap.locator(".map-overlay .door").count()) === 1, "and its door a door");
+  await dm.page.getByRole("button", { name: "Change in the map maker" }).click();
+  await maker.getByRole("button", { name: "Move or change" }).click();
+  await dm.page.mouse.click(...(await cellPoint(5, 5)));
+  check((await maker.getByRole("group", { name: "Round table, selected" }).count()) === 1, "the map opens again in the maker with what was placed on it");
+  await maker.getByRole("button", { name: "Cancel" }).click();
+  await shot(dm.page, "dm-made-map");
+
   // ----- Secrets stay secret: nothing the DM kept back is on the player's device -----
   const known = await playerKnows(ana.page);
   check(!SECRETS.test(known), `nothing secret reached the player's device${SECRETS.test(known) ? ` (found "${known.match(SECRETS)[0]}")` : ""}`);
