@@ -127,6 +127,10 @@ button {
   cursor: pointer;
 }
 
+/* Tabbing to a control scrolls its panel only far enough to show the control: leave room for its focus ring too. */
+:where(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin: 12px;
+}
 :focus-visible {
   outline: 2px solid var(--brass-bright);
   outline-offset: 2px;
