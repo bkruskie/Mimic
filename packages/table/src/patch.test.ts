@@ -390,12 +390,14 @@ describe("co-DMs sent only what changed", () => {
     const page = applyCoDmUpdate(null, a.msg as never)!;
     const c2 = saveToken(c, "docks", { ...c.maps![0]!.tokens[0]!, x: 7 });
     const b = coDmUpdate(a.sent, coDmView(c2, "sam", new Set())!, true);
-    const d = coDmUpdate(b.sent, coDmView(saveToken(c2, "docks", { ...c.maps![0]!.tokens[0]!, x: 9 }), "sam", new Set())!, true);
+    // Made once, so its updatedAt is the same in both places it is used below.
+    const c3 = saveToken(c2, "docks", { ...c.maps![0]!.tokens[0]!, x: 9 });
+    const d = coDmUpdate(b.sent, coDmView(c3, "sam", new Set())!, true);
     expect(applyCoDmUpdate(null, b.msg as never)).toBeNull(); // nothing to apply it to
     expect(applyCoDmUpdate(page, d.msg as never)).toBeNull(); // one missing
     expect(applyCoDmUpdate(applyCoDmUpdate(page, b.msg as never), b.msg as never)).toBeNull(); // applied twice
     expect(applyCoDmUpdate(page, { t: "codm-patch", v, seq: 2, change: { k: [["game", { a: [0, 0, []] }]] } })).toBeNull(); // doesn't fit
     expect(applyCoDmUpdate(page, { t: "codm-patch", v, seq: 2, change: { k: [["game", { k: [["rolls", { s: "not a list" }]] }]] } })).toBeNull(); // makes a view that isn't one
-    expect(applyCoDmUpdate(applyCoDmUpdate(page, b.msg as never), d.msg as never)!.view).toEqual(wire(coDmView(saveToken(c2, "docks", { ...c.maps![0]!.tokens[0]!, x: 9 }), "sam", new Set())));
+    expect(applyCoDmUpdate(applyCoDmUpdate(page, b.msg as never), d.msg as never)!.view).toEqual(wire(coDmView(c3, "sam", new Set())));
   });
 });

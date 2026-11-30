@@ -226,6 +226,46 @@ try {
   await dm.page.getByRole("article", { name: "The ferryman's letter" }).getByRole("button", { name: "Hide again" }).click();
   await eventually(async () => !/ferryman/.test(await display.locator("main").innerText()), "hiding it again takes it off the display");
 
+  // ----- A PDF handout: the DM's computer turns its pages into pictures, and players get only the pictures -----
+  await dm.page.getByRole("button", { name: "Write a handout" }).click();
+  await dm.page.getByLabel("Title").fill("The tide table");
+  await dm.page.getByLabel("Handout picture or PDF").setInputFiles(join(FIXTURES, "letter.pdf"));
+  await dm.page.getByRole("button", { name: "Replace PDF" }).waitFor({ timeout: 30000 });
+  check(/Page 1 of 3/.test(await dm.page.locator("form.handout-card").innerText()), "the DM attaches a three-page PDF and the studio turns it into pages");
+  await dm.page.getByRole("button", { name: "Save handout" }).click();
+  await alice.page.waitForTimeout(800);
+  check((await alice.page.getByText("The tide table").count()) === 0, "a saved PDF handout stays with the DM");
+  await dm.page.getByRole("article", { name: "The tide table" }).getByRole("button", { name: "Show to the party" }).click();
+  await eventually(async () => (await alice.page.getByText("New handout: The tide table").count()) > 0, "the DM shows it and Alice is told");
+  await alice.page.locator(".chip-table").click();
+  await alice.page.getByRole("dialog").getByText("The tide table").click();
+  const alicePages = alice.page.getByRole("list", { name: "The tide table, 3 pages" });
+  await eventually(
+    async () => alicePages.locator("img.handout-image").evaluateAll((imgs) => imgs.length === 3 && imgs.every((i, n) => i.complete && i.naturalWidth > 0 && i.alt === `The tide table, page ${n + 1}`)),
+    "Alice sees its three pages, in order",
+  );
+  check(/Page 1 of 3[\s\S]*Page 2 of 3[\s\S]*Page 3 of 3/.test(await alicePages.innerText()), "each numbered");
+  check(
+    await alicePages.locator("img.handout-image").evaluateAll((imgs) => imgs.every((i) => i.src.startsWith("data:image/jpeg;base64,") && Math.max(i.naturalWidth, i.naturalHeight) <= 1600)),
+    "as pictures no larger than handout pictures, never the PDF",
+  );
+  await shot(alice.page, "alice-pdf-handout");
+  const pdfCodeOnPhone = await alice.page.evaluate(async () => {
+    const pdfCode = (url) => /pdfjsReader|pdf\.worker|\/pdfjs\//.test(url);
+    let n = performance.getEntriesByType("resource").filter((e) => pdfCode(e.name)).length;
+    for (const key of await caches.keys()) n += (await (await caches.open(key)).keys()).filter((r) => pdfCode(r.url)).length;
+    return n;
+  });
+  check(pdfCodeOnPhone === 0, "and her phone never downloads or keeps the PDF reader: it's the DM's");
+  await alice.page.keyboard.press("Escape");
+  await eventually(
+    async () => /The tide table[\s\S]*Page 1 of 3/.test(await display.locator("main").innerText()) && display.locator(".display-handout img.handout-image").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0),
+    "the display shows its first page",
+  );
+  await shot(display, "display-pdf-handout");
+  await dm.page.getByRole("article", { name: "The tide table" }).getByRole("button", { name: "Hide again" }).click();
+  await eventually(async () => !/tide table/.test(await display.locator("main").innerText()), "hiding it again takes its pages off the display");
+
   // ----- Combat: initiative from the sheet, hidden creatures, turns -----
   await dmTo(dm.page, "play");
   await dm.page.getByRole("button", { name: "Start combat" }).click();
@@ -1286,6 +1326,15 @@ try {
     async () => cabin.page.evaluate(async () => (await caches.keys()).includes("mimicbox-bestiary") && (await (await caches.open("mimicbox-bestiary")).keys()).length > 0),
     "and keeps the bestiary for later",
   );
+  await eventually(
+    async () =>
+      cabin.page.evaluate(async () => {
+        if (!(await caches.keys()).includes("mimicbox-pdf")) return false;
+        const urls = (await (await caches.open("mimicbox-pdf")).keys()).map((r) => r.url);
+        return [/pdfjsReader-/, /pdf\.worker/, /\/pdfjs\/jbig2\.wasm$/].every((x) => urls.some((u) => x.test(u)));
+      }),
+    "and the PDF reader for PDF handouts",
+  );
   await cabin.context.setOffline(true);
   await cabin.page.reload();
   await cabin.page.getByLabel("Campaign name").fill("Snowbound");
@@ -1306,6 +1355,14 @@ try {
   await cabin.page.getByRole("heading", { name: "Snowbound" }).waitFor(); // the address keeps the campaign open
   await cabinWorld.getByRole("heading", { name: "Hollow Keep" }).waitFor();
   check(true, "the world prepared offline is still there after a reload");
+  await dmTo(cabin.page, "handouts");
+  await cabin.page.getByRole("button", { name: "Write a handout" }).click();
+  await cabin.page.getByLabel("Title").fill("The keep's ledger");
+  await cabin.page.getByLabel("Handout picture or PDF").setInputFiles(join(FIXTURES, "letter.pdf"));
+  await cabin.page.getByRole("button", { name: "Replace PDF" }).waitFor({ timeout: 30000 });
+  check(/Page 1 of 3/.test(await cabin.page.locator("form.handout-card").innerText()), "offline, a PDF still becomes handout pages");
+  await cabin.page.getByRole("button", { name: "Save handout" }).click();
+  await dmTo(cabin.page, "world");
 
   await cabin.context.setOffline(false);
   await dmTo(cabin.page, "players");

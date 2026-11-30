@@ -6,6 +6,7 @@ import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, creatureMonste
 import {
   CampaignImportError,
   HANDOUT_MAX_LENGTH,
+  handoutImageIds,
   addToFight,
   addDmRoll,
   inviteCoDm,
@@ -51,6 +52,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BackIcon } from "../lib/icons";
 import { scaleHandoutImage } from "../lib/mapImages";
 import { StoredImage } from "./pictures";
+import { HandoutPages } from "../components/HandoutPages";
+import { isPdfFile, loadPdfReader, pdfToPages } from "./pdfPages";
 import { CopyToCampaign } from "./CopyToCampaign";
 import { deleteCampaign, deleteImage, getCampaign, listCampaigns, loadImage, loadTiles, relaysFromAddress, saveCampaign, saveImage, saveTiles, type StudioCampaign } from "./store";
 import { MapEditor, MapsPanel } from "./MapsPanel";
@@ -488,15 +491,16 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
               <Handouts
                 handouts={campaign.handouts ?? []}
                 onSave={(h) => {
-                  const old = campaign.handouts?.find((x) => x.id === h.id)?.imageId;
+                  const before = campaign.handouts?.find((x) => x.id === h.id);
                   update((c) => ({ ...c, ...saveHandout(c, h) }));
-                  if (old && old !== h.imageId) void deleteImage(old);
+                  const kept = new Set(handoutImageIds(h));
+                  for (const id of before ? handoutImageIds(before) : []) if (!kept.has(id)) void deleteImage(id);
                 }}
                 onReveal={revealHandout}
                 onRemove={(id) => {
-                  const old = campaign.handouts?.find((x) => x.id === id)?.imageId;
+                  const before = campaign.handouts?.find((x) => x.id === id);
                   update((c) => ({ ...c, ...removeHandout(c, id) }));
-                  if (old) void deleteImage(old);
+                  for (const old of before ? handoutImageIds(before) : []) void deleteImage(old);
                 }}
               />
             )}
@@ -1074,13 +1078,14 @@ function Handouts({
   onRemove,
 }: {
   handouts: Handout[];
-  onSave: (h: Pick<Handout, "id" | "title" | "body" | "imageId">) => void;
+  onSave: (h: Pick<Handout, "id" | "title" | "body" | "imageId"> & { pages: string[] }) => void;
   onReveal: (id: string, revealed: boolean) => void;
   onRemove: (id: string) => void;
 }) {
-  const [editing, setEditing] = useState<{ id: string; title: string; body: string; imageId: string | null } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; title: string; body: string; imageId: string | null; pages: string[] } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const [picture, setPicture] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  // While a picture or a PDF is being added: what to say on the button (a PDF counts its pages), or null.
+  const [picture, setPicture] = useState<{ busy: string | null; error: string | null }>({ busy: null, error: null });
   const pictureInput = useRef<HTMLInputElement>(null);
   // Pictures added in the editor and not yet saved; dropped if the edit is cancelled.
   const unsaved = useRef(new Set<string>());
@@ -1088,7 +1093,7 @@ function Handouts({
     for (const id of unsaved.current) void deleteImage(id);
     unsaved.current.clear();
     setEditing(null);
-    setPicture({ busy: false, error: null });
+    setPicture({ busy: null, error: null });
   };
   return (
     <section className="section">
@@ -1106,13 +1111,14 @@ function Handouts({
             <details className="small" style={{ marginTop: 6 }}>
               <summary style={{ cursor: "pointer" }}>Read</summary>
               {h.imageId && <StoredImage id={h.imageId} alt={h.title} />}
+              <HandoutPages title={h.title} pages={h.pages ?? []} picture={(id, alt) => <StoredImage id={id} alt={alt} />} />
               <Markdown text={h.body} />
             </details>
             <div className="row" style={{ marginTop: 8 }}>
               <button className={h.revealed ? "btn" : "btn btn-primary"} onClick={() => onReveal(h.id, !h.revealed)}>
                 {h.revealed ? "Hide again" : "Show to the party"}
               </button>
-              <button className="btn btn-quiet" onClick={() => setEditing({ id: h.id, title: h.title, body: h.body, imageId: h.imageId ?? null })}>
+              <button className="btn btn-quiet" onClick={() => setEditing({ id: h.id, title: h.title, body: h.body, imageId: h.imageId ?? null, pages: h.pages ?? [] })}>
                 Edit
               </button>
               {confirm === h.id ? (
@@ -1134,8 +1140,9 @@ function Handouts({
           onSubmit={(e) => {
             e.preventDefault();
             if (!editing.title.trim() || picture.busy) return;
-            onSave({ id: editing.id, title: editing.title.trim(), body: editing.body, imageId: editing.imageId });
-            for (const id of unsaved.current) if (id !== editing.imageId) void deleteImage(id);
+            onSave({ id: editing.id, title: editing.title.trim(), body: editing.body, imageId: editing.imageId, pages: editing.pages });
+            const kept = new Set(handoutImageIds(editing));
+            for (const id of unsaved.current) if (!kept.has(id)) void deleteImage(id);
             unsaved.current.clear();
             setEditing(null);
           }}
@@ -1156,44 +1163,60 @@ function Handouts({
             />
           </label>
           <div className="field">
-            <span>Picture</span>
+            <span>Picture or PDF</span>
             {editing.imageId && <StoredImage id={editing.imageId} alt={`Picture for ${editing.title || "this handout"}`} />}
+            <HandoutPages title={editing.title || "This handout"} pages={editing.pages} limit={1} picture={(id, alt) => <StoredImage id={id} alt={alt} />} />
             <div className="row">
-              <button type="button" className="btn" disabled={picture.busy} onClick={() => pictureInput.current?.click()}>
-                {picture.busy ? "Adding the picture…" : editing.imageId ? "Replace picture" : "Add a picture"}
+              <button type="button" className="btn" disabled={Boolean(picture.busy)} onClick={() => pictureInput.current?.click()}>
+                {picture.busy ?? (editing.pages.length ? "Replace PDF" : editing.imageId ? "Replace picture" : "Add a picture or PDF")}
               </button>
-              {editing.imageId && (
-                <button type="button" className="btn btn-quiet" onClick={() => setEditing({ ...editing, imageId: null })}>
-                  Remove picture
+              {(editing.imageId || editing.pages.length > 0) && (
+                <button type="button" className="btn btn-quiet" onClick={() => setEditing({ ...editing, imageId: null, pages: [] })}>
+                  {editing.pages.length ? "Remove PDF" : "Remove picture"}
                 </button>
               )}
             </div>
             <input
               ref={pictureInput}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
-              aria-label="Handout picture"
+              accept="image/jpeg,image/png,image/webp,application/pdf,.pdf"
+              aria-label="Handout picture or PDF"
               hidden
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (!file) return;
-                setPicture({ busy: true, error: null });
+                const added: string[] = [];
                 try {
-                  const id = newId();
-                  await saveImage(id, await scaleHandoutImage(file));
-                  unsaved.current.add(id);
-                  setEditing((cur) => (cur ? { ...cur, imageId: id } : cur));
-                  setPicture({ busy: false, error: null });
+                  if (isPdfFile(file)) {
+                    // A PDF becomes pictures of its pages, here; the PDF itself is not kept or sent.
+                    setPicture({ busy: "Reading the PDF…", error: null });
+                    const pages = await pdfToPages(file, loadPdfReader, (done, total) => setPicture({ busy: `Turning the PDF into pages: ${done} of ${total}…`, error: null }));
+                    for (const data of pages) {
+                      const id = newId();
+                      await saveImage(id, data);
+                      added.push(id);
+                    }
+                    for (const id of added) unsaved.current.add(id);
+                    setEditing((cur) => (cur ? { ...cur, imageId: null, pages: added } : cur));
+                  } else {
+                    setPicture({ busy: "Adding the picture…", error: null });
+                    const id = newId();
+                    await saveImage(id, await scaleHandoutImage(file));
+                    unsaved.current.add(id);
+                    setEditing((cur) => (cur ? { ...cur, imageId: id, pages: [] } : cur));
+                  }
+                  setPicture({ busy: null, error: null });
                 } catch (err) {
-                  setPicture({ busy: false, error: (err as Error).message });
+                  for (const id of added) void deleteImage(id);
+                  setPicture({ busy: null, error: (err as Error).message });
                 }
               }}
             />
             {picture.error && <p className="error small">{picture.error}</p>}
           </div>
           <div className="row">
-            <button className="btn btn-primary" disabled={!editing.title.trim() || picture.busy}>
+            <button className="btn btn-primary" disabled={!editing.title.trim() || Boolean(picture.busy)}>
               Save handout
             </button>
             <button type="button" className="btn" onClick={cancel}>
@@ -1203,7 +1226,7 @@ function Handouts({
           <p className="muted small">Saving doesn't show it to anyone. Use Show to the party when you're ready.</p>
         </form>
       ) : (
-        <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditing({ id: newId(), title: "", body: "", imageId: null })}>
+        <button className="btn" style={{ marginTop: 10 }} onClick={() => setEditing({ id: newId(), title: "", body: "", imageId: null, pages: [] })}>
           Write a handout
         </button>
       )}

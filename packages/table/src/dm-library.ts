@@ -15,7 +15,7 @@ import { checkCreature, homebrewCreatureId, mergeCreatures, type HomebrewCreatur
 import type { ArtPiece } from "./art.js";
 import type { Encounter } from "./encounters.js";
 import { fnv1a64, readPrepared } from "./files.js";
-import { createCampaign, type Handout } from "./host.js";
+import { createCampaign, handoutImageIds, type Handout } from "./host.js";
 import { copyToCampaign, emptyPick, type LibraryCampaign, type LibraryCopy, type LibraryCount, type LibraryPick, type LibrarySound } from "./library.js";
 import type { MapScene } from "./map.js";
 import type { Adventure, Scene } from "./scenes.js";
@@ -95,6 +95,11 @@ export function pickEverything(lib: Library): LibraryPick {
   return { maps: ids(lib.maps), entries: ids(lib.world), handouts: ids(lib.handouts), encounters: ids(lib.encounters), adventures: ids(lib.adventures), scenes: ids(lib.scenes), art: ids(lib.art), sounds: ids(lib.sounds), creatures: ids(lib.creatures) };
 }
 
+/** Every picture the library's things use: handout pictures and PDF pages, world entry pictures and table art. */
+export function libraryImageIds(lib: Pick<Library, "handouts" | "world" | "art">): string[] {
+  return [...new Set([...lib.handouts.flatMap(handoutImageIds), ...lib.world.flatMap((e) => (e.image ? [e.image.id] : [])), ...lib.art.map((a) => a.imageId)])];
+}
+
 /**
  * Takes the picked things out of the library. Links to them are dropped (an encounter on a removed map runs on
  * whatever map is up; a scene forgets a removed handout), and so are the scenes of a removed adventure. Returns
@@ -131,8 +136,8 @@ export function removeFromLibrary<S extends LibrarySound>(lib: Library<S>, pick:
   // A creature an encounter still fights with stays, so that encounter's stat blocks keep working.
   const used = new Set(encounters.flatMap((e) => e.groups.map((g) => homebrewCreatureId(g.monsterId))));
   const creatures = lib.creatures.filter((c) => !pick.creatures.includes(c.id) || used.has(c.id));
-  const stillUsed = new Set([...handouts.flatMap((h) => (h.imageId ? [h.imageId] : [])), ...world.flatMap((e) => (e.image ? [e.image.id] : [])), ...art.map((a) => a.imageId)]);
-  const goneImages = [...lib.handouts.filter((h) => !keepHandout(h)).flatMap((h) => (h.imageId ? [h.imageId] : [])), ...lib.world.filter((e) => !keepEntry(e)).flatMap((e) => (e.image ? [e.image.id] : [])), ...lib.art.filter((a) => !art.includes(a)).map((a) => a.imageId)].filter((id) => !stillUsed.has(id));
+  const stillUsed = new Set(libraryImageIds({ handouts, world, art }));
+  const goneImages = [...lib.handouts.filter((h) => !keepHandout(h)).flatMap(handoutImageIds), ...lib.world.filter((e) => !keepEntry(e)).flatMap((e) => (e.image ? [e.image.id] : [])), ...lib.art.filter((a) => !art.includes(a)).map((a) => a.imageId)].filter((id) => !stillUsed.has(id));
   const library = { maps, world, handouts, encounters, adventures, scenes, art, sounds, creatures, updatedAt: new Date().toISOString() };
   return {
     library,

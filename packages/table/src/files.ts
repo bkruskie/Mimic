@@ -9,7 +9,7 @@ import { readSessions } from "./session.js";
 import { readAdventures, readScenes } from "./scenes.js";
 import { readArt } from "./art.js";
 import { GRID_KINDS, type GridKind } from "./grid.js";
-import { HANDOUT_MAX_LENGTH, isImageData, type Handout, type HostCampaign, type Member } from "./host.js";
+import { cleanPages, HANDOUT_MAX_LENGTH, isImageData, type Handout, type HostCampaign, type Member } from "./host.js";
 import { LIGHT_MAX, PIN_LAYERS, PIN_TEXT_MAX, isFigure, type Light, type MapScene, type Pin, type Token } from "./map.js";
 import { QUEST_STATUSES, WORLD_KINDS, WORLD_TEXT_MAX, type WorldEntry } from "./world.js";
 import type { SharedRoll } from "./protocol.js";
@@ -193,6 +193,7 @@ export function readPrepared(c: Record<string, unknown>, raw: Record<string, unk
       revealedAt: h.revealed === true && typeof h.revealedAt === "string" ? h.revealedAt : null,
       createdAt: typeof h.createdAt === "string" ? h.createdAt : new Date().toISOString(),
       imageId: typeof h.imageId === "string" && h.imageId.length <= 64 ? h.imageId : null,
+      pages: cleanPages(h.pages),
     }));
   // Pictures come along only if a handout or world entry uses them and they are real images; an entry whose
   // picture is missing keeps its text.
@@ -204,7 +205,13 @@ export function readPrepared(c: Record<string, unknown>, raw: Record<string, unk
     images[id] = data;
     return true;
   };
-  for (const h of handouts) if (h.imageId && !keepImage(h.imageId)) h.imageId = null;
+  for (const h of handouts) {
+    if (h.imageId && !keepImage(h.imageId)) h.imageId = null;
+    // A PDF's pages: those whose pictures are in the file, in order. A handout with none keeps no page list.
+    const pages = h.pages!.filter(keepImage);
+    if (pages.length) h.pages = pages;
+    else delete h.pages;
+  }
   const maps = (Array.isArray(c.maps) ? c.maps : []).map(readMap).filter((m): m is MapScene => m !== null);
   const tiles: Record<string, Record<string, string>> = {};
   if (isRecord(raw.tiles)) {

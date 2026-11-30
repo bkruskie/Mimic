@@ -235,14 +235,16 @@ export function copyToCampaign<C extends LibraryCampaign>(source: C, target: C, 
       updatedAt: now,
     }));
 
-  // Handouts: hidden, with their pictures.
+  // Handouts: hidden, with their pictures and their PDFs' pages.
   const handoutIds = new Map<string, string>();
   const handouts: Handout[] = (source.handouts ?? [])
     .filter((h) => pick.handouts.includes(h.id))
     .map((h) => {
       const id = newId();
       handoutIds.set(h.id, id);
-      return { id, title: h.title, body: h.body, revealed: false, revealedAt: null, createdAt: now, imageId: h.imageId ? picture(h.imageId) : null };
+      const copy: Handout = { id, title: h.title, body: h.body, revealed: false, revealedAt: null, createdAt: now, imageId: h.imageId ? picture(h.imageId) : null };
+      if (h.pages?.length) copy.pages = h.pages.map(picture);
+      return copy;
     });
 
   // Encounters: on the copy of their map, or on whatever map is up if their map stayed behind.

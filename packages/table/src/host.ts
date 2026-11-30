@@ -46,12 +46,21 @@ export interface Handout {
   createdAt: string;
   /** A picture kept on the DM's device by this id, sent to players only once the handout is shown. */
   imageId?: string | null;
+  /**
+   * The pages of a PDF the DM attached, in order: pictures rendered on the DM's computer and kept by id like
+   * `imageId`. Players get the pictures once the handout is shown, never the PDF. Missing when there is no PDF.
+   */
+  pages?: string[];
 }
 
 /** Longest handout text accepted, in characters. */
 export const HANDOUT_MAX_LENGTH = 20000;
 /** Handout pictures are scaled so their longest edge is at most this many pixels. */
 export const HANDOUT_IMAGE_EDGE = 1600;
+/** Most pages a handout's PDF may have: each page becomes a picture players receive. */
+export const HANDOUT_PAGES_MAX = 20;
+/** Largest PDF the studio reads, in bytes (20 MB). */
+export const HANDOUT_PDF_MAX_BYTES = 20 * 1024 * 1024;
 /** Largest handout picture accepted, as a data URL, in characters (about 3 MB of image). */
 export const IMAGE_MAX_CHARS = 4_000_000;
 /** A handout picture as a data URL: JPEG, PNG or WebP, within the size limit. */
@@ -210,12 +219,26 @@ export function addDmRoll(campaign: HostCampaign, roll: Omit<SharedRoll, "id" | 
   return touch({ ...campaign, rolls: [...campaign.rolls, { ...roll, id: newId(), at: now() }].slice(-ROLL_LOG_LIMIT) });
 }
 
-/** Adds or updates a handout. New handouts start hidden. */
-export function saveHandout(campaign: HostCampaign, h: Pick<Handout, "id" | "title" | "body" | "imageId">): HostCampaign {
+/** A handout's pictures: its picture, then its PDF's pages in order. */
+export function handoutImageIds(h: Pick<Handout, "imageId" | "pages">): string[] {
+  return [...(h.imageId ? [h.imageId] : []), ...(h.pages ?? [])];
+}
+
+/** Page ids as kept: strings of at most 64 characters, each once, at most HANDOUT_PAGES_MAX. */
+export function cleanPages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((p): p is string => typeof p === "string" && p.length > 0 && p.length <= 64))].slice(0, HANDOUT_PAGES_MAX);
+}
+
+/** Adds or updates a handout. New handouts start hidden. Leaving `pages` out keeps the pages it has. */
+export function saveHandout(campaign: HostCampaign, h: Pick<Handout, "id" | "title" | "body" | "imageId"> & { pages?: string[] }): HostCampaign {
   const list = campaign.handouts ?? [];
   const existing = list.find((x) => x.id === h.id);
+  const pages = cleanPages(h.pages ?? existing?.pages);
   const content = { title: h.title.slice(0, 120), body: h.body.slice(0, HANDOUT_MAX_LENGTH), imageId: h.imageId ?? null };
   const next: Handout = existing ? { ...existing, ...content } : { id: h.id, ...content, revealed: false, revealedAt: null, createdAt: now() };
+  if (pages.length) next.pages = pages;
+  else delete next.pages;
   return touch({ ...campaign, handouts: existing ? list.map((x) => (x.id === h.id ? next : x)) : [...list, next] });
 }
 
@@ -233,7 +256,7 @@ export function revealedHandouts(campaign: HostCampaign): PublicHandout[] {
   return (campaign.handouts ?? [])
     .filter((h) => h.revealed && h.revealedAt)
     .sort((a, b) => a.revealedAt!.localeCompare(b.revealedAt!))
-    .map((h) => ({ id: h.id, title: h.title, body: h.body, imageId: h.imageId ?? null, revealedAt: h.revealedAt! }));
+    .map((h) => ({ id: h.id, title: h.title, body: h.body, imageId: h.imageId ?? null, ...(h.pages?.length ? { pages: [...h.pages] } : {}), revealedAt: h.revealedAt! }));
 }
 
 /** Removes a player from the campaign. Their invite key still works until the DM replaces the link. */
@@ -327,14 +350,17 @@ function remember(c: HostCampaign, from: string, commandId: string): HostCampaig
   return { ...c, seen: { ...c.seen, [from]: [...(c.seen[from] ?? []), commandId].slice(-SEEN_COMMANDS_LIMIT) } };
 }
 
-/** Every picture players may have: those of shown handouts and of shown world entries. Nothing else is ever sent. */
+/**
+ * Every picture players may have: those of shown handouts (with their PDFs' pages) and of shown world entries.
+ * Nothing else is ever sent.
+ */
 export function sharedImageIds(campaign: HostCampaign): string[] {
-  const ids = [...revealedHandouts(campaign).map((h) => h.imageId), ...publicWorld(campaign).map((e) => e.imageId)];
+  const ids = [...revealedHandouts(campaign).flatMap(handoutImageIds), ...publicWorld(campaign).map((e) => e.imageId)];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }
 
 /** Every picture the campaign uses, for backups. */
 export function campaignImageIds(campaign: HostCampaign): string[] {
-  const ids = [...(campaign.handouts ?? []).map((h) => h.imageId), ...(campaign.world ?? []).map((e) => e.image?.id), ...(campaign.art ?? []).map((a) => a.imageId)];
+  const ids = [...(campaign.handouts ?? []).flatMap(handoutImageIds), ...(campaign.world ?? []).map((e) => e.image?.id), ...(campaign.art ?? []).map((a) => a.imageId)];
   return [...new Set(ids.filter((x): x is string => !!x))];
 }

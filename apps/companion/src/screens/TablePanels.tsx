@@ -6,6 +6,7 @@ import { formatModifier } from "@mimicbox/dice";
 import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
+import { HandoutPages } from "../components/HandoutPages";
 import { characterConditions, conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
@@ -113,6 +114,11 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
                 ) : (
                   <p className="muted small">The picture is on its way.</p>
                 ))}
+              <HandoutPages
+                title={h.title}
+                pages={h.pages ?? []}
+                picture={(id, alt) => (table.pictures[id] ? <img className="handout-image" src={table.pictures[id]} alt={alt} /> : <p className="muted small">This page is on its way.</p>)}
+              />
               <Markdown text={h.body} />
             </details>
           ))}

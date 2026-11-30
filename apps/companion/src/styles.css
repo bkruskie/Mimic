@@ -1986,6 +1986,18 @@ html:has(.tabbar.rail) {
   max-height: 45vh;
   margin: 12px auto;
 }
+/* A PDF handout's pages, in order, each with its number under it. */
+.handout-pages {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.handout-pages li { display: grid; justify-items: start; }
+.handout-pages .handout-image { margin-bottom: 4px; }
+.display-handout .handout-pages li { justify-items: center; }
+.display-handout .handout-pages .muted { color: var(--ink); }
 /* In the DM's editors, a picture is a preview, not the main thing. */
 .handout-card .handout-image {
   max-height: 220px;

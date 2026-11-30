@@ -7,6 +7,7 @@
  * every layout shows the party.
  */
 import { characterConditions, conditionList, displayChannelName, isPublicTemplate, tokenConditions, type DisplayView } from "@mimicbox/table";
+import { HandoutPages } from "../components/HandoutPages";
 import { MapView } from "../components/MapView";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "../lib/markdown";
@@ -145,6 +146,7 @@ export function DisplayApp() {
     <article className="display-handout" aria-label={view.spotlight.title}>
       <h2>{view.spotlight.title}</h2>
       {view.spotlight.imageId && images[view.spotlight.imageId] && <img className="handout-image" src={images[view.spotlight.imageId]} alt="" />}
+      <HandoutPages title={view.spotlight.title} pages={view.spotlight.pages ?? []} limit={1} picture={(id) => (images[id] ? <img className="handout-image" src={images[id]} alt="" /> : null)} />
       <Markdown text={view.spotlight.body} />
     </article>
   );

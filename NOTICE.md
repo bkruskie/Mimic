@@ -14,6 +14,12 @@ The token figures (`apps/companion/src/components/figures.ts`), one for each kin
 
 The sample characters (`packages/ruleset-dnd5e/src/samples.ts`) are built from SRD 5.2.1 classes, species, backgrounds, spells and equipment (CC-BY-4.0, attribution above). Their names and notes are original.
 
+## PDF.js
+
+The studio turns PDF handouts into page pictures with PDF.js (`pdfjs-dist`), Copyright Mozilla Foundation, licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). It is loaded only in the DM's studio and never sent to players. Its image decoders and colour profile are served beside the app in `pdfjs/`, each with its licence file: JBIG2 (PDFium, BSD-3-Clause), OpenJPEG (BSD-2-Clause), qcms (MIT) and the CGATS001Compat colour profile (CC0 1.0).
+
+The browser tests' PDF, `tests/e2e/fixtures/letter.pdf`, is original: `tests/e2e/fixtures/make-pdf.mjs` writes it.
+
 ## Fonts and icons
 
 Any bundled fonts and icons are listed here with their licences as they are added.
