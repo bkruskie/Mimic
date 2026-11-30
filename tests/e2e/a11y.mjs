@@ -744,6 +744,11 @@ try {
   await sceneForm.getByLabel("Fight").selectOption({ label: "Docks ambush" });
   await sceneForm.getByRole("group", { name: "Handouts to give" }).getByLabel("The ferryman's letter").check();
   await audit(dm, "prepare-scene-edit");
+  // An event being planned, a secret with its check.
+  await dm.getByRole("button", { name: "Add an event" }).click();
+  await dm.getByRole("checkbox", { name: "A secret: it happens only if the party finds it" }).check();
+  await audit(dm, "prepare-scene-event");
+  await dm.getByRole("group", { name: "New event" }).getByRole("button", { name: "Cancel" }).click();
   await sceneForm.getByRole("button", { name: "Save scene" }).click();
   await audit(dm, "prepare-scenes");
 

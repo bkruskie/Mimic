@@ -224,6 +224,39 @@ try {
   await shot(ana.page, "player-cistern");
   await shot(dm.page, "dm-cistern-fight");
 
+  // ----- Scene events: narration as the scene begins, then a secret the party must find -----
+  await dmTo(dm.page, "scenes");
+  await dm.page.getByRole("button", { name: "Edit Light on the water" }).click();
+  const sceneForm = dm.page.getByRole("region", { name: "Scene" });
+  await sceneForm.getByRole("button", { name: "Add an event" }).click();
+  let ev = sceneForm.getByRole("group", { name: "New event" });
+  await ev.getByLabel("Event name").fill("The lens flares");
+  await ev.getByLabel("Words to read, in the chat as narration").fill("Out on the rock, the old beacon flares green.");
+  await ev.getByLabel("When").selectOption("start");
+  await ev.getByRole("button", { name: "Add event" }).click();
+  await sceneForm.getByRole("button", { name: "Add an event" }).click();
+  ev = sceneForm.getByRole("group", { name: "New event" });
+  await ev.getByLabel("Event name").fill("The keeper's log");
+  await ev.getByLabel("What happens").selectOption("handout");
+  await ev.getByRole("combobox", { name: /^Handout/ }).selectOption({ label: "The lighthouse keeper's log" });
+  await ev.getByLabel("When").selectOption("after");
+  await ev.getByRole("checkbox", { name: "A secret: it happens only if the party finds it" }).check();
+  await ev.getByLabel("Check to ask for").fill("Intelligence (Investigation)");
+  await ev.getByRole("button", { name: "Add event" }).click();
+  check(/The lens flares[\s\S]*When the scene begins[\s\S]*The keeper's log[\s\S]*Right after The lens flares/.test(await sceneForm.getByRole("list", { name: "Events" }).innerText()), "the DM plans two events in the last scene");
+  await shot(dm.page, "dm-scene-events");
+  await sceneForm.getByRole("button", { name: "Save scene" }).click();
+  await dmTo(dm.page, "play", "Session");
+  await sceneBox.getByRole("button", { name: "Next scene: Light on the water" }).click();
+  const anaChat = ana.page.getByRole("region", { name: "Chat", exact: true });
+  await eventually(async () => /old beacon flares green/.test(await anaChat.innerText()), "as the scene begins, its narration reaches Ana's chat");
+  const ask = sceneBox.getByRole("group", { name: "Check for The keeper's log" });
+  await eventually(async () => /ask for Intelligence \(Investigation\), DC 13/.test(await ask.innerText()), "and the secret asks the DM for the party's check");
+  check(!/keeper's log/.test(await ana.page.locator("body").innerText()), "Ana doesn't have the log yet");
+  await shot(dm.page, "dm-event-check");
+  await ask.getByRole("button", { name: "They found it" }).click();
+  await eventually(async () => (await ana.page.getByText("New handout: The lighthouse keeper's log").count()) > 0, "they find it, and the log reaches Ana");
+
   // ----- The map maker: a room with a door, a table and a barrel, made square by square -----
   await dmTo(dm.page, "maps");
   await dm.page.getByRole("button", { name: "Make a map" }).click();

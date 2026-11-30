@@ -63,6 +63,7 @@ import { MapEditor, MapsPanel } from "./MapsPanel";
 import { SessionPlay, SessionsPanel } from "./Sessions";
 import { ThemePicker } from "../components/ThemePicker";
 import { ScenePlay, ScenesPanel } from "./Scenes";
+import { useSceneEvents } from "./SceneEvents";
 import { TableArt } from "./TableArt";
 import { SoundPanel, stopAllSound } from "./Sounds";
 import { EncountersPanel, RunEncounters } from "./Encounters";
@@ -346,6 +347,8 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
     wasFighting.current = fighting;
   }, [fighting, setPanel]);
   const activeMap = (campaign.maps ?? []).find((m) => m.id === campaign.activeMapId) ?? null;
+  // Scene events go off by the DM's tap, as a scene begins, after each other and as the party explores.
+  const fireSceneEvent = useSceneEvents(campaign, update);
   const [openSession, setOpenSession] = useState<string | null>(null);
   const sessionPlay = (
     <SessionPlay
@@ -685,15 +688,25 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
               >
                 <div className="row table-panel-tabs play-tabs" role="tablist" aria-label="Play panel">
                   {PLAY_TABS.map((t) => (
-                    <button key={t} role="tab" id={`play-tab-${t}`} aria-controls={`play-pane-${t}`} className="chip" aria-selected={playTab === t} onClick={() => setPlayTab(t)}>
-                      {t === "fight" && campaign.combat ? `Fight, round ${campaign.combat.round}` : PLAY_NAMES[t]}
+                    <button
+                      key={t}
+                      role="tab"
+                      id={`play-tab-${t}`}
+                      aria-controls={`play-pane-${t}`}
+                      className="chip"
+                      aria-selected={playTab === t}
+                      // In a fight the tab shows the round, short enough that the tabs stay on one line.
+                      aria-label={t === "fight" && campaign.combat ? `Fight, round ${campaign.combat.round}` : undefined}
+                      onClick={() => setPlayTab(t)}
+                    >
+                      {t === "fight" && campaign.combat ? `Round ${campaign.combat.round}` : PLAY_NAMES[t]}
                     </button>
                   ))}
                 </div>
                 {/* Every tab stays mounted, so a half-typed form or a playing sound survives switching tabs. */}
                 <div role="tabpanel" id="play-pane-session" aria-labelledby="play-tab-session" hidden={playTab !== "session"}>
                   {sessionPlay}
-                  <ScenePlay campaign={campaign} update={update} />
+                  <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
                   <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                   <TableArt campaign={campaign} update={update} />
                 </div>
@@ -717,7 +730,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
             ) : (
               <aside className="play-below" aria-label="Play panel">
                 {sessionPlay}
-                <ScenePlay campaign={campaign} update={update} />
+                <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
                 {combatPanel}
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />

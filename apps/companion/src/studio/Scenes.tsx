@@ -32,6 +32,7 @@ import {
 import { useState } from "react";
 import { Markdown } from "../lib/markdown";
 import { runWithDice } from "./Encounters";
+import { EventsEditor, EventsPlay } from "./SceneEvents";
 import type { StudioCampaign } from "./store";
 
 type Update = (fn: (c: StudioCampaign) => StudioCampaign) => void;
@@ -148,6 +149,7 @@ export function ScenesPanel({ campaign, update }: { campaign: StudioCampaign; up
           </div>
           <Picks legend="Handouts to give" options={(campaign.handouts ?? []).map((h) => ({ id: h.id, label: h.title }))} chosen={draft.handoutIds} onChange={(handoutIds) => setDraft({ ...draft, handoutIds })} />
           <Picks legend="World pages to reveal" options={(campaign.world ?? []).map((e) => ({ id: e.id, label: e.title }))} chosen={draft.entryIds} onChange={(entryIds) => setDraft({ ...draft, entryIds })} />
+          <EventsEditor campaign={campaign} events={draft.events ?? []} onChange={(events) => setDraft({ ...draft, events })} />
           <div className="row">
             <button className="btn btn-primary">Save scene</button>
             <button
@@ -186,8 +188,8 @@ export function ScenesPanel({ campaign, update }: { campaign: StudioCampaign; up
 
   // A new scene joins the adventure being played, or else the last one planned.
   const newScene = () =>
-    setDraft({ id: newId(), title: "", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [], adventureId: currentAdventure(campaign)?.id ?? adventures.at(-1)?.id ?? null });
-  const edit = (s: Scene) => setDraft({ id: s.id, title: s.title, notes: s.notes, mapId: s.mapId, encounterId: s.encounterId, handoutIds: s.handoutIds, entryIds: s.entryIds, adventureId: s.adventureId ?? null });
+    setDraft({ id: newId(), title: "", notes: "", mapId: null, encounterId: null, handoutIds: [], entryIds: [], events: [], adventureId: currentAdventure(campaign)?.id ?? adventures.at(-1)?.id ?? null });
+  const edit = (s: Scene) => setDraft({ id: s.id, title: s.title, notes: s.notes, mapId: s.mapId, encounterId: s.encounterId, handoutIds: s.handoutIds, entryIds: s.entryIds, events: s.events ?? [], adventureId: s.adventureId ?? null });
   const loose = adventureScenes(campaign, null);
 
   return (
@@ -342,7 +344,7 @@ function AdventureForm({ campaign, update, draft, onDraft }: { campaign: StudioC
 }
 
 /** Play: the scene being played and what it gathers, then the next one. Nothing when no scenes are planned. */
-export function ScenePlay({ campaign, update }: { campaign: StudioCampaign; update: Update }) {
+export function ScenePlay({ campaign, update, onFire }: { campaign: StudioCampaign; update: Update; onFire: (sceneId: string, eventId: string, found?: boolean) => void }) {
   const scene = currentScene(campaign);
   const next = nextScene(campaign);
   if (!(campaign.scenes ?? []).length) return null;
@@ -403,6 +405,7 @@ export function ScenePlay({ campaign, update }: { campaign: StudioCampaign; upda
       </div>
       {!next && adventure && <p className="muted small">The last scene of {adventure.title}.</p>}
       {scene.notes && <Markdown text={scene.notes} className="prose scene-notes" />}
+      <EventsPlay campaign={campaign} scene={scene} update={update} onFire={onFire} />
       {(fight || handouts.length > 0 || pages.length > 0) && (
         <ul className="rows" aria-label="In this scene">
           {fight && (
