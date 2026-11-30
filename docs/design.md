@@ -2,14 +2,14 @@
 
 Mimic Box should feel like Roll20 at the table and World Anvil in the world: simple and direct during play, deep and explorable when preparing. These rules apply to every screen. A change that breaks one needs a reason written in its pull request.
 
-The first sketches of this direction are on the design canvas "Mimic Box: interface direction" (DM Play mode, a world entry in Prepare mode, a player's journal on a phone).
+The first sketches of this direction are on the design canvas "Mimic Box: interface direction" (DM Play mode, a world entry in Prepare mode, a player's journal on a phone). The DM workspace that brings prep, play and the creation tools into one frame is on the canvas "Mimic Box: DM workspace" (ADR 0010).
 
 ## Space
 
 1. **No dead space.** Every area of the screen has a job. Empty margins, decorative panels and blank columns are removed, not filled.
 2. **The map is the table.** In play, the map takes the largest area on every device. Everything else sits beside it, over it or one tap away, never in front of it for long.
 3. **Finished things fold away.** A panel whose work is done shrinks to a line or a pill. For example, the invite becomes "4 of 4 players" once the party is in.
-4. **Prepare and play are separate.** Prep tools (world, maps, handouts, backups) never crowd the play screen. Play shows only what a session needs, with prepared items pinned and revealed in one tap.
+4. **Prepare and play are separate.** They are two modes of one workspace (ADR 0010): the same frame, with the thing being worked on in the middle, its tools in a rail on the left and the campaign's lists in a panel on the right. Prep tools (making maps, writing the world, handouts, backups) never show in Play. Play shows only what a session needs, with prepared items pinned and revealed in one tap.
 
 ## Screens and orientation
 
