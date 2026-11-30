@@ -60,6 +60,13 @@ export interface PublicCombat {
   order: { id: string; name: string; initiative: number | null; memberId: string | null; conditions?: string[]; tokenId?: string }[];
 }
 
+/** Creatures' hit points by their token, for the DM's map: those in the fight with a token and hit points. */
+export function tokenHealth(combat: Combat | null): Map<string, { hp: number; max: number }> {
+  const out = new Map<string, { hp: number; max: number }>();
+  for (const c of combat?.combatants ?? []) if (c.tokenId && c.hp && c.hp.max > 0) out.set(c.tokenId, { hp: c.hp.current, max: c.hp.max });
+  return out;
+}
+
 /** Highest initiative first; ties keep the order they were added; unrolled combatants wait at the end. */
 export function initiativeOrder(combatants: Combatant[]): Combatant[] {
   return combatants

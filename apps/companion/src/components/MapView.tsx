@@ -74,6 +74,8 @@ interface Props {
   onDraw?: (d: DrawingShape) => void;
   /** With the note tool, a tap where a note goes. */
   onNote?: (p: Point) => void;
+  /** The DM's view: creatures' hit points by token id, drawn as a bar and named on each token's button. */
+  health?: ReadonlyMap<string, { hp: number; max: number }>;
   /** Pings on the map: each plays once on this device, as it arrives. */
   pings?: PublicPing[];
   /** With the ping tool, a tap. */
@@ -81,7 +83,7 @@ interface Props {
   label: string;
 }
 
-export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, drawings, drawStyle, onDraw, onNote, pings, onPing, label }: Props) {
+export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, drawings, drawStyle, onDraw, onNote, pings, onPing, health, label }: Props) {
   const [ruler, setRuler] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -452,7 +454,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     // Only the focused token's button depends on the zoom: its focus ring keeps its size on screen.
     const ring = t.id === focusedTokenId ? 1 / scale : null;
     const marks = conditions?.get(t.id);
-    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} conditions={marks?.length ? marks.join(", ").toLowerCase() : ""} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
+    const hp = health?.get(t.id);
+    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} conditions={[...(marks ?? []).map((m) => m.toLowerCase()), ...(hp ? [`${hp.hp} of ${hp.max} hit points`] : [])].join(", ")} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
   });
   // Draws the tokens. Skipped while the region is from an earlier zoom: a new one is on its way in this frame.
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -466,8 +469,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     if (c.height !== h) c.height = h;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, conditions, sprite: figureSprite });
-  }, [placed, region, scale, size, activeTokenId, conditions, look]);
+    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, conditions, health, sprite: figureSprite });
+  }, [placed, region, scale, size, activeTokenId, conditions, health, look]);
 
   return (
     <div className="map-view">

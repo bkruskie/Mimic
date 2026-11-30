@@ -24,6 +24,7 @@ import {
   partyVision,
   liveTemplates,
   liveDrawings,
+  tokenHealth,
   dmChat,
   livePings,
   tokensInTemplate,
@@ -654,6 +655,7 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         lights={map.dark ? map.lights ?? [] : undefined}
         activeTokenId={actingTokenId(game)}
         conditions={conditions}
+        health={tokenHealth(game.combat ?? null)}
         onMove={(t, x, y) => send({ c: "move", mapId: map.id, tokenId: t.id, x, y })}
         onPaint={(cells, paintTool) => (paintTool === "reveal" || paintTool === "hide") && send({ c: "reveal", mapId: map.id, cells, revealed: paintTool === "reveal" })}
         onDoor={(x, y) => send({ c: "door", mapId: map.id, x, y })}
