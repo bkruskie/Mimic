@@ -2,8 +2,10 @@
  * Encounters: fights the DM prepares (Prepare → Encounters) and runs in one tap (Play). See packages/table/src/encounters.ts.
  */
 import { newId } from "@mimicbox/ruleset-dnd5e";
+import { encounterBudget, encounterDifficulty, type Difficulty as DifficultyName } from "@mimicbox/ruleset-dnd5e";
 import { encounterXp, figureForType, keepCreature, removeEncounter, runEncounter, saveEncounter, type Encounter, type EncounterGroup } from "@mimicbox/table";
 import { useState } from "react";
+import { Field } from "../components/homebrew";
 import { MonsterSearch, rollHp, rollInitiative } from "./Bestiary";
 import type { StudioCampaign } from "./store";
 
@@ -27,6 +29,11 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
   const [count, setCount] = useState("1");
   const [own, setOwn] = useState({ name: "", bonus: "0", hp: "", ac: "" });
   const n = Math.max(1, Math.min(20, Number.parseInt(count, 10) || 1));
+  // Difficulty is measured against the party that has joined, or, until anyone has, a party the DM plans for.
+  const joined = Object.values(campaign.members).flatMap((m) => (m.character ? [m.character.build.classes.reduce((t, e) => t + e.level, 0)] : []));
+  const [plan, setPlan] = useState({ size: "4", level: "1" });
+  const levels = joined.length > 0 ? joined : Array.from({ length: Math.max(1, Math.min(10, Number.parseInt(plan.size, 10) || 1)) }, () => Math.max(1, Math.min(20, Number.parseInt(plan.level, 10) || 1)));
+  const difficultyFor = (e: Pick<Encounter, "groups">) => encounterDifficulty(encounterXp(e), encounterBudget(levels));
 
   const patchGroup = (id: string, p: Partial<EncounterGroup>) => setDraft((d) => d && { ...d, groups: d.groups.map((g) => (g.id === id ? { ...g, ...p } : g)) });
   const addGroup = (g: Omit<EncounterGroup, "id">) =>
@@ -99,7 +106,7 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
               </li>
             ))}
           </ul>
-          {draft.groups.length > 0 && <p className="muted small">Total {encounterXp(draft).toLocaleString()} XP.</p>}
+          {draft.groups.length > 0 && <Difficulty draft={draft} levels={levels} planned={joined.length === 0} plan={plan} setPlan={setPlan} />}
 
           <details className="bestiary-add" open={searching} onToggle={(e) => setSearching(e.currentTarget.open)}>
             <summary className="btn">Add from the bestiary</summary>
@@ -203,7 +210,7 @@ export function EncountersPanel({ campaign, update }: { campaign: StudioCampaign
               {e.name}
               <br />
               <span className="muted small">
-                {describeGroups(e)}. {encounterXp(e).toLocaleString()} XP
+                {describeGroups(e)}. {encounterXp(e).toLocaleString()} XP{encounterXp(e) > 0 ? `, ${DIFFICULTY_WORDS[difficultyFor(e)]}` : ""}
                 {e.mapId ? `, on ${maps.find((m) => m.id === e.mapId)?.name ?? "a map"}` : ""}
               </span>
             </span>
@@ -245,5 +252,58 @@ export function RunEncounters({ campaign, update }: { campaign: StudioCampaign; 
         ))}
       </ul>
     </section>
+  );
+}
+
+const DIFFICULTY_WORDS: Record<DifficultyName | "over", string> = { low: "low difficulty", moderate: "moderate difficulty", high: "high difficulty", over: "past high difficulty" };
+
+/**
+ * The encounter's XP against the party's budgets (SRD 5.2.1, Combat Encounters), with how they're worked out. Before
+ * any player has joined, the DM says what party to plan for; that isn't saved.
+ */
+function Difficulty({
+  draft,
+  levels,
+  planned,
+  plan,
+  setPlan,
+}: {
+  draft: Pick<Encounter, "groups">;
+  levels: number[];
+  planned: boolean;
+  plan: { size: string; level: string };
+  setPlan: (p: { size: string; level: string }) => void;
+}) {
+  const xp = encounterXp(draft);
+  const budget = encounterBudget(levels);
+  const lo = Math.min(...levels);
+  const hi = Math.max(...levels);
+  const party = `${levels.length} character${levels.length === 1 ? "" : "s"} at level ${lo === hi ? lo : `${lo} to ${hi}`}`;
+  const noXp = draft.groups.filter((g) => g.xp === 0).map((g) => g.name);
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {planned && (
+        <div className="row" style={{ alignItems: "end" }}>
+          <Field label="Plan for this many characters">
+            <input className="input" inputMode="numeric" value={plan.size} onChange={(e) => setPlan({ ...plan, size: e.target.value })} style={{ width: 70 }} />
+          </Field>
+          <Field label="At level">
+            <input className="input" inputMode="numeric" value={plan.level} onChange={(e) => setPlan({ ...plan, level: e.target.value })} style={{ width: 70 }} />
+          </Field>
+        </div>
+      )}
+      <p className="muted small">
+        Total {xp.toLocaleString()} XP: {DIFFICULTY_WORDS[encounterDifficulty(xp, budget)]} for {planned ? "a party of " : "the party, "}
+        {party}. Budgets are {budget.low.toLocaleString()} XP for low, {budget.moderate.toLocaleString()} for moderate and {budget.high.toLocaleString()} for high.
+        {noXp.length > 0 && ` ${noXp.join(", ")} ${noXp.length === 1 ? "has" : "have"} no XP, so ${noXp.length === 1 ? "it doesn't" : "they don't"} count.`}
+      </p>
+      <details className="explain">
+        <summary className="small">How this is worked out</summary>
+        <p className="muted small">
+          From the SRD&apos;s XP Budget per Character table: each character adds the numbers for their level, and an encounter is the first difficulty whose budget its XP fits within without going over.
+          {planned ? " Once players join, their characters' levels are used instead." : ""}
+        </p>
+      </details>
+    </div>
   );
 }

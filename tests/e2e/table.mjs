@@ -817,6 +817,11 @@ try {
   const bossRow = encounterForm.getByRole("list", { name: "Creatures in this encounter" }).getByRole("listitem").filter({ hasText: "Goblin Boss" });
   await bossRow.getByRole("button", { name: "Seen" }).click();
   check(/Total 300 XP/.test(await encounterForm.innerText()), "the DM prepares an encounter from the bestiary: two Goblin Warriors and a hidden Goblin Boss, 300 XP");
+  {
+    const text = await encounterForm.innerText();
+    const m = /Total 300 XP: (low difficulty|moderate difficulty|high difficulty|past high difficulty) for the party, (\d+) characters? at level (\d+)/.exec(text);
+    check(m !== null && /Budgets are [\d,]+ XP for low, [\d,]+ for moderate and [\d,]+ for high/.test(text), `the encounter shows its difficulty against the party who joined, with the budgets (${m ? m.slice(1).join(", ") : text.slice(0, 200)})`);
+  }
   await shot(dm.page, "dm-encounter");
   await encounterForm.getByRole("button", { name: "Save encounter" }).click();
   check(/2 Goblin Warrior, 1 Goblin Boss \(hidden\)/.test(await dm.page.getByRole("region", { name: "Encounters" }).innerText()), "and saves it for later");

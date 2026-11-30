@@ -40,7 +40,7 @@ export const BONUS_TARGETS: { id: BonusTarget; name: string }[] = [
 ];
 export const targetName = (t: BonusTarget) => BONUS_TARGETS.find((x) => x.id === t)?.name ?? t;
 
-function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="field">
       <span>{label}</span>

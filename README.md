@@ -32,7 +32,7 @@ Not yet: multiclassing, homebrew forms, Pathfinder 2e, Neon Odyssey, and anythin
 
 In a fight, the DM adds monsters from the SRD's bestiary (330 stat blocks): several at once, numbered, with initiative and hit points rolled. Each creature's stat block opens from its name, and every attack bonus, damage roll, check and save in it rolls in secret with one tap.
 
-Encounters can be prepared ahead ("Docks ambush: 4 goblins and a hidden boss, on the docks map") and run in one tap: the map goes up, the fight starts and every creature is placed.
+Encounters can be prepared ahead ("Docks ambush: 4 goblins and a hidden boss, on the docks map") and run in one tap: the map goes up, the fight starts and every creature is placed. Each shows its difficulty against the party, low, moderate or high, from the SRD's XP budgets, or against a party the DM plans for before anyone has joined.
 
 Maps can be dark: the party sees only what light reaches, from lights the DM places and torches or lanterns their tokens carry, plus what a character's darkvision shows (taken from their sheet). What they saw before stays on their map, dimmed, and creatures standing in the dark are never sent to them.
 

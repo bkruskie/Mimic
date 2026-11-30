@@ -522,3 +522,57 @@ export const CREATURE_SIZES = ["Tiny", "Small", "Medium", "Large", "Huge", "Garg
 
 /** Dice a creature's hit points and damage may use. */
 export const CREATURE_DICE = [4, 6, 8, 10, 12, 20] as const;
+
+/**
+ * XP Budget per Character, by level: Low, Moderate and High difficulty (SRD 5.2.1, Gameplay Toolbox, "Combat
+ * Encounters", Step 2). A party's budget is the number for its level times the number of characters.
+ */
+export const XP_BUDGET_PER_CHARACTER: Readonly<Record<number, readonly [low: number, moderate: number, high: number]>> = {
+  1: [50, 75, 100],
+  2: [100, 150, 200],
+  3: [150, 225, 400],
+  4: [250, 375, 500],
+  5: [500, 750, 1100],
+  6: [600, 1000, 1400],
+  7: [750, 1300, 1700],
+  8: [1000, 1700, 2100],
+  9: [1300, 2000, 2600],
+  10: [1600, 2300, 3100],
+  11: [1900, 2900, 4100],
+  12: [2200, 3700, 4700],
+  13: [2600, 4200, 5400],
+  14: [2900, 4900, 6200],
+  15: [3300, 5400, 7800],
+  16: [3800, 6100, 9800],
+  17: [4500, 7200, 11700],
+  18: [5000, 8700, 14200],
+  19: [5500, 10700, 17200],
+  20: [6400, 13200, 22000],
+};
+
+export const DIFFICULTIES = ["low", "moderate", "high"] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+/**
+ * A party's XP budget for each difficulty. The SRD gives one level for the party; for a party of mixed levels each
+ * character adds their own level's number, which is the same for a party all of one level. Levels outside 1 to 20
+ * are taken as the nearest.
+ */
+export function encounterBudget(levels: readonly number[]): Record<Difficulty, number> {
+  const budget = { low: 0, moderate: 0, high: 0 };
+  for (const level of levels) {
+    const row = XP_BUDGET_PER_CHARACTER[Math.min(20, Math.max(1, Math.round(level)))]!;
+    budget.low += row[0];
+    budget.moderate += row[1];
+    budget.high += row[2];
+  }
+  return budget;
+}
+
+/**
+ * The difficulty an encounter's XP spends: the first budget it fits within, since the SRD spends a budget "as much
+ * as you can without going over" (Step 3). "over" when it's past the High budget.
+ */
+export function encounterDifficulty(xp: number, budget: Record<Difficulty, number>): Difficulty | "over" {
+  return xp <= budget.low ? "low" : xp <= budget.moderate ? "moderate" : xp <= budget.high ? "high" : "over";
+}
