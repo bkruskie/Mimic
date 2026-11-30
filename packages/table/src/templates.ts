@@ -345,7 +345,7 @@ export const liveTemplates = (c: HostCampaign): AreaTemplate[] => {
   return m ? (c.templates ?? []).filter((t) => t.mapId === m.id) : [];
 };
 
-function placerName(c: HostCampaign, by: TemplatePlacer): string | null {
+export function placerName(c: HostCampaign, by: TemplatePlacer): string | null {
   if (by.kind === "dm") return c.dmName?.trim() || "DM";
   if (by.kind === "codm") return c.coDmInvite ? c.coDms?.[by.id]?.name ?? null : null;
   const m = c.members[by.id];

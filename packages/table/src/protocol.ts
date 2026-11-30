@@ -10,6 +10,7 @@ import { parseEffect, type Effect } from "./effects.js";
 import type { PublicMap } from "./map.js";
 import type { PublicWorldEntry } from "./world.js";
 import { parseTemplatePlacement, type TemplatePlacement } from "./templates.js";
+import { parseDrawing, parsePingPoint, type DrawingShape } from "./drawings.js";
 
 /** Largest message accepted from a player: a character file with a small portrait fits comfortably. */
 export const MAX_MESSAGE_BYTES = 256 * 1024;
@@ -81,7 +82,13 @@ export type PlayerMessage =
   /** An area template on the map in play; the host gives it its id and checks it against the map. */
   | { t: "template"; v: number; commandId: string; template: TemplatePlacement }
   /** Takes one of the player's own templates off the map. */
-  | { t: "template-remove"; v: number; commandId: string; id: string };
+  | { t: "template-remove"; v: number; commandId: string; id: string }
+  /** A line or note on the map in play (drawings.ts). */
+  | { t: "draw"; v: number; commandId: string; drawing: DrawingShape }
+  /** Takes one of the player's own drawings off, or with id null, all of them. */
+  | { t: "draw-remove"; v: number; commandId: string; id: string | null }
+  /** "Look here": a ping on the map in play. */
+  | { t: "ping"; v: number; commandId: string; x: number; y: number };
 
 export type HostMessage =
   /**
@@ -171,6 +178,16 @@ export function parsePlayerMessage(raw: unknown): PlayerMessage | null {
     }
     case "template-remove":
       return id(raw.commandId) && id(raw.id) ? { t: "template-remove", v: raw.v, commandId: raw.commandId, id: raw.id } : null;
+    case "draw": {
+      const drawing = parseDrawing(raw.drawing);
+      return id(raw.commandId) && drawing ? { t: "draw", v: raw.v, commandId: raw.commandId, drawing } : null;
+    }
+    case "draw-remove":
+      return id(raw.commandId) && (raw.id === null || id(raw.id)) ? { t: "draw-remove", v: raw.v, commandId: raw.commandId, id: raw.id as string | null } : null;
+    case "ping": {
+      const p = parsePingPoint(raw);
+      return id(raw.commandId) && p ? { t: "ping", v: raw.v, commandId: raw.commandId, x: p.x, y: p.y } : null;
+    }
     case "initiative":
       return id(raw.commandId) && typeof raw.total === "number" && Number.isInteger(raw.total) && Math.abs(raw.total) <= 100
         ? { t: "initiative", v: raw.v, commandId: raw.commandId, total: raw.total }

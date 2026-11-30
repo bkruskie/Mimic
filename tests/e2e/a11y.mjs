@@ -809,6 +809,9 @@ try {
   await audit(dm, "play");
   // On a wide screen Play's side panel shows one tab at a time: each is audited in turn.
   for (const tab of ["Session", "Party", "Map", "Sound", "Rolls"]) await audit(dm, `play-${tab.toLowerCase()}`, { shapes: { desktop: DESKTOP }, prepare: () => playTab(dm, tab) });
+  // The Draw tool's colours, widths and buttons, above the map.
+  await audit(dm, "play-draw", { shapes: { desktop: DESKTOP }, prepare: () => dm.getByRole("button", { name: "Draw", exact: true }).click() });
+  await dm.getByRole("button", { name: "Move tokens" }).click();
   await playTab(dm, "Sound");
   // The play screen's first view stops above the Sound section: a picture of it at each width and theme.
   for (const [shape, size] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {

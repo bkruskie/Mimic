@@ -28,7 +28,11 @@ import {
   type SharedRoll,
   type TableLink,
   type TemplatePlacement,
+  type DrawingShape,
+  type Point,
   isPublicTemplate,
+  isPublicDrawing,
+  isPublicPing,
 } from "@mimicbox/table";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newId } from "@mimicbox/ruleset-dnd5e";
@@ -87,6 +91,12 @@ interface TableState {
   placeTemplate: (t: TemplatePlacement) => void;
   /** Takes one of this player's own templates off the map. */
   removeTemplate: (id: string) => void;
+  /** Draws a line or puts a note on the map in play, for everyone to see. */
+  draw: (d: DrawingShape) => void;
+  /** Takes one of this player's own drawings off, or with null, all of them. */
+  removeDrawing: (id: string | null) => void;
+  /** Points everyone at a spot on the map for a moment. */
+  pingMap: (p: Point) => void;
   join: (seat: Seat) => Promise<void>;
   /** Joins on the DM's network from the DM's code; returns the reply code to show the DM. */
   joinOnNetwork: (dmCode: string, characterId: string, playerName: string) => Promise<string>;
@@ -308,7 +318,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         }
         else if (m.t === "map") {
           // Templates are drawn from their numbers: any that aren't well formed are left out.
-          setMap(m.map && { ...m.map, templates: (m.map.templates ?? []).filter(isPublicTemplate) });
+          setMap(m.map && { ...m.map, templates: (m.map.templates ?? []).filter(isPublicTemplate), drawings: (m.map.drawings ?? []).filter(isPublicDrawing), pings: (m.map.pings ?? []).filter(isPublicPing) });
           // Keep only tiles of the current versions; older ones show squares that have changed.
           const keep = new Set((m.map?.tiles ?? []).map((t) => `${m.map!.id}:${t.tx}:${t.ty}:${t.version}`));
           setTileStore((prev) => new Map([...prev].filter(([k]) => keep.has(k))));
@@ -461,6 +471,16 @@ export function TableProvider({ children }: { children: ReactNode }) {
     [enqueue],
   );
 
+  const draw = useCallback((drawing: DrawingShape) => enqueue({ t: "draw", v: PROTOCOL_VERSION, commandId: newId(), drawing }), [enqueue]);
+  const removeDrawing = useCallback(
+    (id: string | null) => {
+      setMap((m) => (m ? { ...m, drawings: (m.drawings ?? []).filter((d) => (id === null ? !d.mine : d.id !== id)) } : m));
+      enqueue({ t: "draw-remove", v: PROTOCOL_VERSION, commandId: newId(), id });
+    },
+    [enqueue],
+  );
+  const pingMap = useCallback((p: Point) => enqueue({ t: "ping", v: PROTOCOL_VERSION, commandId: newId(), x: p.x, y: p.y }), [enqueue]);
+
   // Follow the DM's stream as its track comes and goes (the DM stops all sound, or turns sending off).
   useEffect(() => {
     const follow = () => setTrackLive(hasAudio(dmStream));
@@ -541,8 +561,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
   );
   return (
     <TableContext.Provider value={value}>

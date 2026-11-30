@@ -20,3 +20,4 @@ export * from "./codm.js";
 export * from "./patch.js";
 export * from "./dm-library.js";
 export * from "./templates.js";
+export * from "./drawings.js";

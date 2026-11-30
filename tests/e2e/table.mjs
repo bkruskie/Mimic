@@ -545,6 +545,44 @@ try {
     await dm.page.mouse.up();
   };
 
+  // ----- Drawing, notes and pings on the map in play -----
+  await dm.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await drag([200, 200], [500, 300]);
+  await openTable(alice.page);
+  await eventually(async () => (await aliceMap.locator(".map-overlay .drawing").count()) === 1, "the DM draws a line and Alice sees it");
+  await eventually(async () => (await display.locator(".display-map .drawing").count()) === 1, "so does the table display");
+  await dm.page.getByRole("button", { name: "Notes", exact: true }).click();
+  await dm.page.getByRole("button", { name: "Only you" }).click();
+  await dm.page.getByRole("textbox", { name: "Note" }).fill("Smugglers' stash");
+  await dm.page.mouse.click(...(await at(400, 400)));
+  const dmDrawMap = dm.page.getByRole("group", { name: "docks, as you see it" });
+  await eventually(async () => (await dmDrawMap.getByLabel(/^Note by .*: Smugglers' stash \(only you\)$/).count()) === 1, "the DM puts a note on the map only they see");
+  await alice.page.waitForTimeout(1200);
+  check(!/Smugglers/.test(await alice.page.locator("body").innerText()), "and it never reaches Alice");
+  await alice.page.getByRole("button", { name: "Draw", exact: true }).click();
+  {
+    const b = await aliceMap.locator(".map-surface").boundingBox();
+    const k = b.width / 1100;
+    await alice.page.mouse.move(b.x + 100 * k, b.y + 100 * k);
+    await alice.page.mouse.down();
+    await alice.page.mouse.move(b.x + 300 * k, b.y + 150 * k, { steps: 10 });
+    await alice.page.mouse.up();
+    await eventually(async () => (await dmDrawMap.locator(".map-overlay .drawing").count()) === 2, "Alice draws a line and the DM sees it");
+    await alice.page.getByRole("button", { name: "Ping", exact: true }).click();
+    await alice.page.mouse.click(b.x + 600 * k, b.y + 300 * k);
+  }
+  await eventually(async () => /Wren Ashdown/.test(await dmDrawMap.locator(".map-ping").innerText()), "Alice pings the map and the DM sees where, with her character's name");
+  await alice.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await alice.page.getByRole("button", { name: "Clear mine" }).click();
+  await eventually(async () => (await dmDrawMap.locator(".map-overlay .drawing").count()) === 1, "Clear mine takes off only Alice's line");
+  await shot(dm.page, "dm-drawing");
+  await dm.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await dm.page.getByRole("button", { name: "Clear all drawings" }).click();
+  await eventually(async () => (await aliceMap.locator(".map-overlay .drawing").count()) === 0 && (await dmDrawMap.locator(".map-note").count()) === 0, "and the DM clears everything");
+  await alice.page.getByRole("button", { name: "Move my token" }).click();
+  await openSheet(alice.page);
+  await dm.page.getByRole("button", { name: "Move tokens" }).click();
+
   // Pins on two layers: the DM's own, and the players' (shown on revealed squares only).
   await dm.page.getByRole("button", { name: "Pins", exact: true }).click();
   await dm.page.getByLabel("Pin text").fill("Trap: poison needle");
@@ -669,7 +707,7 @@ try {
 
   // Turns light up the acting token.
   await openSheet(alice.page);
-  await dmTo(dm.page, "play", "Fight");
+  await dmTo(dm.page, "play", "Map");
   await dm.page.getByRole("button", { name: "Reveal all" }).click();
   await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Start combat" }).click();

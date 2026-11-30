@@ -7,6 +7,7 @@
 import { cellBounds, cellCentre, cellDistance, cellIndexLocator, cellLocator, cellPolygon, columns, GRID_KINDS, isGridless, rows, tokenCell, type Grid, type GridKind, type Point, type Rect } from "./grid.js";
 import type { HostCampaign } from "./host.js";
 import type { PublicTemplate } from "./templates.js";
+import type { PublicDrawing, PublicPing } from "./drawings.js";
 
 export { cellRect, columns, rows } from "./grid.js";
 
@@ -146,6 +147,9 @@ export interface PublicMap {
   seen: number[] | null;
   /** Area templates on the map, those only the DM sees left out (templates.ts). Missing from older hosts. */
   templates?: PublicTemplate[];
+  /** Lines and notes on the map, and its latest pings, those only the DM sees left out (drawings.ts). Missing from older hosts. */
+  drawings?: PublicDrawing[];
+  pings?: PublicPing[];
 }
 
 export const tileColumns = (m: Pick<MapScene, "width">) => Math.ceil(m.width / TILE_SIZE);
@@ -291,12 +295,12 @@ export function addMap(c: HostCampaign, m: MapScene): HostCampaign {
 
 export function removeMap(c: HostCampaign, id: string): HostCampaign {
   const shown = c.activeMapId === id;
-  return touch({ ...c, maps: (c.maps ?? []).filter((m) => m.id !== id), activeMapId: shown ? null : c.activeMapId ?? null, ...(shown ? { templates: [] } : {}) });
+  return touch({ ...c, maps: (c.maps ?? []).filter((m) => m.id !== id), activeMapId: shown ? null : c.activeMapId ?? null, ...(shown ? { templates: [], drawings: [], pings: [] } : {}) });
 }
 
 /** Which map players and the display see; null shows none. Area templates come off when the map stops being shown. */
 export function setActiveMap(c: HostCampaign, id: string | null): HostCampaign {
-  return touch({ ...c, activeMapId: id, ...(id !== (c.activeMapId ?? null) ? { templates: [] } : {}) });
+  return touch({ ...c, activeMapId: id, ...(id !== (c.activeMapId ?? null) ? { templates: [], drawings: [], pings: [] } : {}) });
 }
 
 export function setGrid(c: HostCampaign, id: string, grid: Grid): HostCampaign {

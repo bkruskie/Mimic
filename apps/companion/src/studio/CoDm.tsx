@@ -23,6 +23,8 @@ import {
   parseCoDmHostMessage,
   partyVision,
   liveTemplates,
+  liveDrawings,
+  livePings,
   tokensInTemplate,
   type TemplateSpec,
   type CoDmCommand,
@@ -36,7 +38,8 @@ import {
   type TableLink,
 } from "@mimicbox/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapView, type MapTool, type ShownTemplate } from "../components/MapView";
+import { MapView, type MapTool, type ShownDrawing, type ShownTemplate } from "../components/MapView";
+import { DEFAULT_DRAW_STYLE, DrawTools, type DrawStyle } from "../components/DrawTools";
 import { TemplateTools } from "../components/TemplateTools";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 import { BackIcon } from "../lib/icons";
@@ -485,7 +488,16 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
     ["door", "Doors"],
     ["measure", "Measure"],
     ["template", "Templates"],
+    ["draw", "Draw"],
+    ["note", "Notes"],
+    ["ping", "Ping"],
   ];
+  const [drawStyle, setDrawStyle] = useState<DrawStyle>(DEFAULT_DRAW_STYLE);
+  const [noteText, setNoteText] = useState("");
+  const [noteHint, setNoteHint] = useState(false);
+  const [drawSecret, setDrawSecret] = useState(false);
+  const drawings = useMemo((): ShownDrawing[] => liveDrawings(game).map((d) => ({ ...d, label: d.byName, dmOnly: d.dmOnly })), [game]);
+  const pings = useMemo(() => livePings(game).map((x) => ({ id: x.id, x: x.x, y: x.y, label: x.byName })), [game]);
   const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
   const [templateSecret, setTemplateSecret] = useState(false);
   const templates = useMemo(() => liveTemplates(game), [game]);
@@ -536,9 +548,33 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
             door: "Tap a door to open or close it. The DM places doors when preparing the map.",
             measure: "Drag between two points to measure.",
             template: "",
+            draw: "Draw on the map. Everyone at the table sees it until the map stops being shown.",
+            note: "Type a note, then tap where it goes on the map.",
+            ping: "Tap the map to point everyone there for a moment.",
           }[tool as "move"]
         }
       </p>
+      {(tool === "draw" || tool === "note") && (
+        <DrawTools
+          note={tool === "note"}
+          style={drawStyle}
+          onStyle={setDrawStyle}
+          text={noteText}
+          onText={(t) => {
+            setNoteText(t);
+            setNoteHint(false);
+          }}
+          onClear={drawings.length ? () => send({ c: "draw-remove", mapId: map.id, id: null }) : undefined}
+          clearLabel="Clear all drawings"
+          secret={{ on: drawSecret, set: setDrawSecret, label: "Only you and the DM" }}
+        />
+      )}
+      {noteHint && tool === "note" && <p className="notice small">Type the note first, then tap where it goes.</p>}
+      {tool === "ping" && (
+        <button type="button" className="chip" aria-pressed={drawSecret} onClick={() => setDrawSecret(!drawSecret)}>
+          Only you and the DM
+        </button>
+      )}
       {tool === "template" && (
         <TemplateTools
           spec={templateSpec}
@@ -570,6 +606,16 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         templates={shownTemplates}
         templateSpec={templateSpec}
         onTemplate={tool === "template" ? (template) => send({ c: "template", mapId: map.id, template, dmOnly: templateSecret }) : undefined}
+        drawings={drawings}
+        drawStyle={drawStyle}
+        onDraw={(drawing) => send({ c: "draw", mapId: map.id, drawing, dmOnly: drawSecret })}
+        onNote={(at) => {
+          if (!noteText.trim()) return setNoteHint(true);
+          send({ c: "draw", mapId: map.id, drawing: { kind: "text", points: [at], colour: drawStyle.colour, width: drawStyle.width, text: noteText }, dmOnly: drawSecret });
+          setNoteText("");
+        }}
+        pings={pings}
+        onPing={(at) => send({ c: "ping", mapId: map.id, x: at.x, y: at.y, dmOnly: drawSecret })}
       />
     </div>
   );

@@ -12,6 +12,7 @@ import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
+import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
   PROTOCOL_VERSION,
   parsePlayerMessage,
@@ -92,6 +93,9 @@ export interface HostCampaign {
    * backups. Those marked dmOnly reach the DM and co-DMs only.
    */
   templates?: AreaTemplate[];
+  /** Lines and notes on the map in play, and its latest pings (drawings.ts): play state like templates. */
+  drawings?: MapDrawing[];
+  pings?: MapPing[];
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */
@@ -201,6 +205,12 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
 
+  if (m.t === "draw" || m.t === "draw-remove" || m.t === "ping") {
+    const by = { kind: "member" as const, id: from };
+    const next = m.t === "draw" ? placeDrawing(campaign, by, m.drawing, newId) : m.t === "ping" ? ping(campaign, by, m, newId) : m.id === null ? clearDrawings(campaign, by) : removeDrawing(campaign, by, m.id);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
   if (m.t === "initiative") {
     const next = setMemberInitiative(campaign, from, m.total);
     const acked = { to: from, msg: msg({ t: "ack", commandId: m.commandId }) };
@@ -270,7 +280,9 @@ export function removeMember(campaign: HostCampaign, userId: string): HostCampai
   const maps = campaign.maps?.map((m) => (m.tokens.some((t) => t.controller === userId) ? { ...m, tokens: m.tokens.map(({ controller, ...t }) => (controller === userId ? t : { ...t, ...(controller ? { controller } : {}) })) } : m));
   // So do their templates.
   const templates = campaign.templates?.filter((t) => !(t.by.kind === "member" && t.by.id === userId));
-  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}), ...(templates ? { templates } : {}) });
+  // And their drawings.
+  const drawings = campaign.drawings?.filter((d) => !(d.by.kind === "member" && d.by.id === userId));
+  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}), ...(templates ? { templates } : {}), ...(drawings ? { drawings } : {}) });
 }
 
 /** A new room and key: every earlier invite link stops working, and members need the new link. */
@@ -311,7 +323,7 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "rolls", rolls: campaign.rolls.filter((r) => r.visibility === "public").slice(-30) }),
     msg({ t: "handouts", handouts: revealedHandouts(campaign) }),
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
-    msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer) } : null }),
+    msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer), drawings: publicDrawings(campaign, viewer), pings: publicPings(campaign) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
   ];
 }
@@ -332,7 +344,7 @@ export function displayView(campaign: HostCampaign, connected: ReadonlySet<strin
       return a ? { imageId: a.imageId, caption: a.caption } : null;
     })(),
     combat: publicCombat(campaign, tokenIds(map)),
-    map: map ? { ...map, templates: publicTemplates(campaign, null) } : null,
+    map: map ? { ...map, templates: publicTemplates(campaign, null), drawings: publicDrawings(campaign, null), pings: publicPings(campaign) } : null,
   };
 }
 
