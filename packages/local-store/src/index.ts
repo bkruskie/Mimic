@@ -34,7 +34,12 @@ export interface RollEntry {
   breakdown: string;
   /** "crit" or "fumble" for a natural 20 or 1 on a single d20. */
   flag?: "crit" | "fumble";
+  /** Rolls made in a game: who it went to. Missing outside a game. */
+  sentTo?: RollSentTo;
 }
+
+/** Where a roll made in a game went: everyone at the table, the DM only, or nowhere (just the player). */
+export type RollSentTo = "everyone" | "dm" | "self";
 
 const DB_NAME = "mimicbox";
 const DB_VERSION = 1;

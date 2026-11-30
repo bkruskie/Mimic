@@ -14,7 +14,7 @@ import { SheetColumns, useSheetShape } from "./sheet/SheetColumns";
 import { SpellsTab } from "./sheet/SpellsTab";
 import { Portrait } from "./VaultScreen";
 import { Drawer } from "../components/Drawer";
-import { CombatBanner, JournalDrawer, PartyDrawer, tableStatusText } from "./TablePanels";
+import { CombatBanner, JournalDrawer, PartyDrawer, RollsGoTo, SENT_TO_TEXT, tableStatusText } from "./TablePanels";
 import { TableView, useWideTable } from "./TableView";
 
 export { Drawer };
@@ -98,9 +98,11 @@ export function SheetScreen({ id }: { id: string }) {
     void rollAndShare(label, expression);
   };
   async function rollAndShare(label: string, expression: string) {
-    const shown = await roller.roll({ label, expression });
-    if (atTable && character) {
-      table.shareRoll({ characterName: character.name, label, expression, total: shown.result.total, breakdown: shown.breakdown, ...(shown.flag ? { flag: shown.flag } : {}) });
+    // In a game the roll goes where the player chose, and the history keeps where that was.
+    const sentTo = atTable ? table.rollGoesTo() : undefined;
+    const shown = await roller.roll({ label, expression, ...(sentTo ? { sentTo } : {}) });
+    if (sentTo && character) {
+      table.shareRoll({ characterName: character.name, label, expression, total: shown.result.total, breakdown: shown.breakdown, ...(shown.flag ? { flag: shown.flag } : {}) }, sentTo);
     }
   }
   const props: SheetProps = { character, sheet, update, ask: (r) => ask(r) };
@@ -324,6 +326,7 @@ export function SheetScreen({ id }: { id: string }) {
       {drawer === "conditions" && <ConditionsDrawer {...props} onClose={() => setDrawer(null)} />}
       {drawer === "dice" && (
         <DiceDrawer
+          atTable={atTable}
           onClose={() => setDrawer(null)}
           onRoll={(expression, label) => {
             setDrawer(null);
@@ -333,8 +336,9 @@ export function SheetScreen({ id }: { id: string }) {
       )}
       {drawer === "history" && (
         <Drawer title="Roll history" onClose={() => setDrawer(null)}>
+          {atTable && <RollsGoTo />}
           {roller.history.length === 0 && <p className="muted">No rolls yet. Tap any number on the sheet to roll it.</p>}
-          <ul className="history">
+          <ul className="history" aria-label="Your rolls">
             {roller.history.map((h) => (
               <li key={h.id}>
                 <span className={`t ${h.flag ?? ""}`}>{h.total}</span>
@@ -342,6 +346,7 @@ export function SheetScreen({ id }: { id: string }) {
                   {h.label}
                   <br />
                   <span className="breakdown small">{h.breakdown}</span>
+                  {h.sentTo && <span className={h.sentTo === "everyone" ? "sent-to small" : "sent-to small private"}>{SENT_TO_TEXT[h.sentTo]}</span>}
                 </span>
                 <span className="muted small">{new Date(h.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
               </li>
@@ -379,6 +384,7 @@ function RollDrawer({
         <p className="breakdown">
           {shown.result.expression}: {shown.breakdown}
         </p>
+        {shown.sentTo && <p className={shown.sentTo === "everyone" ? "sent-to small" : "sent-to small private"}>{SENT_TO_TEXT[shown.sentTo]}</p>}
       </div>
       <div className="row" style={{ justifyContent: "center" }}>
         {ask?.damage && (
@@ -510,12 +516,13 @@ function ConditionsDrawer({ character, update, onClose }: SheetProps & { onClose
   );
 }
 
-function DiceDrawer({ onClose, onRoll }: { onClose: () => void; onRoll: (expression: string, label: string) => void }) {
+function DiceDrawer({ atTable, onClose, onRoll }: { atTable: boolean; onClose: () => void; onRoll: (expression: string, label: string) => void }) {
   const [count, setCount] = useState(1);
   const [custom, setCustom] = useState("");
   const [error, setError] = useState<string | null>(null);
   return (
     <Drawer title="Roll dice" onClose={onClose}>
+      {atTable && <RollsGoTo />}
       <div className="row" style={{ marginBottom: 10 }}>
         <span className="muted small">How many</span>
         <span className="stepper">

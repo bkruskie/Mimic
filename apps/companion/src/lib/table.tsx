@@ -32,9 +32,24 @@ import {
 } from "@mimicbox/table";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newId } from "@mimicbox/ruleset-dnd5e";
+import type { RollSentTo } from "@mimicbox/local-store";
 import { content, summaryFor, useApp } from "./state";
 
 export type TableStatus = "idle" | "connecting" | "waiting" | "connected" | "denied" | "error";
+
+/** Who a player's rolls go to in a game: everyone at the table, the DM only, or nobody (kept on this device). */
+export type RollAudience = RollSentTo;
+export const ROLL_AUDIENCES: readonly RollAudience[] = ["everyone", "dm", "self"];
+const ROLL_AUDIENCE_SETTING = "mimicbox:roll-audience";
+
+const readStoredAudience = (): RollAudience => {
+  try {
+    const v = localStorage.getItem(ROLL_AUDIENCE_SETTING);
+    return ROLL_AUDIENCES.includes(v as RollAudience) ? (v as RollAudience) : "everyone";
+  } catch {
+    return "everyone";
+  }
+};
 
 export interface Seat {
   code: string;
@@ -77,7 +92,15 @@ interface TableState {
   joinOnNetwork: (dmCode: string, characterId: string, playerName: string) => Promise<string>;
   leave: () => Promise<void>;
   shareCharacter: (c: Character) => void;
-  shareRoll: (roll: Extract<PlayerMessage, { t: "roll" }>["roll"]) => void;
+  /** Who this player's rolls go to; kept on this device until they change it. */
+  rollAudience: RollAudience;
+  setRollAudience: (a: RollAudience) => void;
+  /** Whether the DM's app keeps DM-only rolls: null until it says, false for an app from before them. */
+  privateRolls: boolean | null;
+  /** Where a roll made now goes: "dm" becomes "self" when the DM's app can't keep it private. */
+  rollGoesTo: () => RollAudience;
+  /** Sends a roll to the table or the DM, as `to` says; a roll for "self" is never sent. */
+  shareRoll: (roll: Omit<Extract<PlayerMessage, { t: "roll" }>["roll"], "visibility">, to: RollAudience) => void;
   /** The open sheet takes the DM's effects itself, so they land in its own state. */
   setEffectHandler: (handler: ((e: Effect) => void) | null) => void;
   /** The DM's ambient sound, when the DM sends it to remote players. */
@@ -144,6 +167,18 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [party, setParty] = useState<PartyMember[]>([]);
   const [rolls, setRolls] = useState<SharedRoll[]>([]);
+  const [rollAudience, setAudienceState] = useState<RollAudience>(readStoredAudience);
+  const setRollAudience = useCallback((a: RollAudience) => {
+    setAudienceState(a);
+    try {
+      localStorage.setItem(ROLL_AUDIENCE_SETTING, a);
+    } catch {
+      /* Private browsing can refuse storage; the choice lasts until the page closes. */
+    }
+  }, []);
+  // What the DM's app said in its welcome about DM-only rolls; a ref too, for the outbox.
+  const [privateRolls, setPrivateRolls] = useState<boolean | null>(null);
+  const privateRollsRef = useRef<boolean | null>(null);
   // The DM's sound: the stream as it arrives, and this player's choice about it.
   const [dmStream, setDmStream] = useState<MediaStream | null>(null);
   const [trackLive, setTrackLive] = useState(false);
@@ -195,6 +230,9 @@ export function TableProvider({ children }: { children: ReactNode }) {
     if (!seat || !invite || !vault) return;
     let cancelled = false;
     welcomed.current = false;
+    // A new seat may be another DM's app: ask again whether it keeps DM-only rolls.
+    privateRollsRef.current = null;
+    setPrivateRolls(null);
     knownHandouts.current = null;
     knownWorld.current = null;
     setStatus("connecting");
@@ -243,6 +281,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
         if (!m) return;
         if (m.t === "welcome") {
           welcomed.current = true;
+          privateRollsRef.current = m.privateRolls === true;
+          setPrivateRolls(m.privateRolls === true);
+          // An older DM's app would show a DM-only roll to everyone: those waiting to go stay on this device.
+          if (!m.privateRolls) outbox.current = outbox.current.filter((c) => !(c.t === "roll" && c.roll.visibility === "dm"));
           setMemberId(m.memberId);
           setStatus("connected");
           setProblem(null);
@@ -375,9 +417,13 @@ export function TableProvider({ children }: { children: ReactNode }) {
     [seat, enqueue],
   );
 
+  const rollGoesTo = useCallback((): RollAudience => (rollAudience === "dm" && privateRolls === false ? "self" : rollAudience), [rollAudience, privateRolls]);
+
   const shareRoll = useCallback(
-    (roll: Extract<PlayerMessage, { t: "roll" }>["roll"]) => {
-      enqueue({ t: "roll", v: PROTOCOL_VERSION, commandId: newId(), roll });
+    (roll: Omit<Extract<PlayerMessage, { t: "roll" }>["roll"], "visibility">, to: RollAudience) => {
+      // Just me: nothing leaves this device, not even the initiative it would set.
+      if (to === "self" || (to === "dm" && privateRollsRef.current === false)) return;
+      enqueue({ t: "roll", v: PROTOCOL_VERSION, commandId: newId(), roll: { ...roll, visibility: to === "dm" ? "dm" : "public" } });
       // An initiative roll during a fight also takes this character's place in the order.
       const mine = combat?.order.find((c) => c.memberId === memberId);
       if (/^Initiative\b/.test(roll.label) && mine && mine.initiative === null) enqueue({ t: "initiative", v: PROTOCOL_VERSION, commandId: newId(), total: roll.total });
@@ -494,8 +540,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, shareRoll, setEffectHandler, dmSound],
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
   );
   return (
     <TableContext.Provider value={value}>

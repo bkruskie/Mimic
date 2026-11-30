@@ -7,10 +7,10 @@ import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
 import { characterConditions, conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
-import { useTable } from "../lib/table";
+import { useTable, ROLL_AUDIENCES, type RollAudience } from "../lib/table";
 
 export function tableStatusText(status: ReturnType<typeof useTable>["status"], campaign: string): string {
   switch (status) {
@@ -29,6 +29,43 @@ export function tableStatusText(status: ReturnType<typeof useTable>["status"], c
   }
 }
 
+const AUDIENCE_LABELS: Record<RollAudience, string> = { everyone: "Everyone", dm: "The DM", self: "Just me" };
+
+/** Where a roll went, as the player's own history and the roll's result say it. */
+export const SENT_TO_TEXT: Record<RollAudience, string> = { everyone: "Sent to everyone", dm: "Sent to the DM only", self: "Just you: not sent" };
+
+/**
+ * "Rolls go to": everyone at the table, the DM only (for a secret check the DM asked for), or just this player.
+ * Shown only in a game; the choice stays until it is changed.
+ */
+export function RollsGoTo() {
+  const table = useTable();
+  const labelId = useId();
+  if (!table.seat) return null;
+  const goesTo = table.rollGoesTo();
+  return (
+    <div className="rolls-go-to">
+      <div className="row" role="group" aria-labelledby={labelId} style={{ gap: 6 }}>
+        <span id={labelId} className="muted small">
+          Rolls go to
+        </span>
+        {ROLL_AUDIENCES.map((a) => (
+          <button key={a} type="button" className="chip" aria-pressed={table.rollAudience === a} onClick={() => table.setRollAudience(a)}>
+            {AUDIENCE_LABELS[a]}
+          </button>
+        ))}
+      </div>
+      {table.rollAudience === "dm" && goesTo === "self" ? (
+        <p className="notice small">The DM's app is older and can't keep rolls private, so your rolls stay with you. Ask the DM to update Mimic Box.</p>
+      ) : table.rollAudience === "dm" ? (
+        <p className="muted small">Only your DM sees your rolls until you change this. Other players and the table display don't.</p>
+      ) : table.rollAudience === "self" ? (
+        <p className="muted small">Your rolls stay on this device until you change this. Nobody else sees them.</p>
+      ) : null}
+    </div>
+  );
+}
+
 /** The game as the player sees it: connection, turn order, party, handouts and table rolls. */
 export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
   const table = useTable();
@@ -39,7 +76,9 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
       ) : (
         <p className="muted small" style={{ marginTop: 0 }}>
           {table.status === "connected"
-            ? "Connected to your DM. Your sheet and rolls are shared with the table as you play."
+            ? table.rollAudience === "everyone"
+              ? "Connected to your DM. Your sheet and rolls are shared with the table as you play."
+              : "Connected to your DM. Your sheet is shared with the DM as you play; your rolls go where you choose below."
             : table.status === "waiting"
               ? table.seat?.lan
                 ? "The connection to the DM's computer dropped. Ask the DM for a new code and scan it to reconnect; nothing you do meanwhile is lost."
@@ -119,6 +158,7 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
         </>
       )}
       <h3 style={{ marginTop: 16 }}>Table rolls</h3>
+      <RollsGoTo />
       {table.rolls.length === 0 && <p className="muted">No rolls shared yet.</p>}
       <ul className="history" aria-label="Table rolls">
         {[...table.rolls].reverse().map((r) => (

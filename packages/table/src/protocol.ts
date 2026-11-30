@@ -25,9 +25,17 @@ export interface SharedRoll {
   breakdown: string;
   flag?: "crit" | "fumble";
   at: string;
-  /** "dm" rolls are seen by the DM only: they never reach players or displays. */
+  /** "dm" rolls are seen by the DM (and co-DMs) only: they never reach players or displays. */
   visibility: "public" | "dm";
+  /** A player's roll they sent to the DM only, so the DM's log can say it came privately. Set by the host. */
+  sentPrivately?: true;
 }
+
+/**
+ * Who a player's roll goes to: everyone at the table, or the DM only. A roll the player keeps to themselves ("just
+ * me") is never sent, so it has no value here. Players from before this choice send none, which counts as public.
+ */
+export type PlayerRollVisibility = SharedRoll["visibility"];
 
 /** What players and displays may see of a character: no notes, inventory or private details. */
 export interface CharacterSummary {
@@ -64,7 +72,7 @@ export interface PartyMember {
 export type PlayerMessage =
   | { t: "hello"; v: number; invite: string; playerName: string }
   | { t: "character"; v: number; commandId: string; character: unknown }
-  | { t: "roll"; v: number; commandId: string; roll: Pick<SharedRoll, "characterName" | "label" | "expression" | "total" | "breakdown" | "flag"> }
+  | { t: "roll"; v: number; commandId: string; roll: Pick<SharedRoll, "characterName" | "label" | "expression" | "total" | "breakdown" | "flag"> & { visibility?: PlayerRollVisibility } }
   | { t: "initiative"; v: number; commandId: string; total: number }
   | { t: "move"; v: number; commandId: string; tokenId: string; x: number; y: number }
   | { t: "door"; v: number; commandId: string; x: number; y: number }
@@ -74,7 +82,11 @@ export type PlayerMessage =
   | { t: "template-remove"; v: number; commandId: string; id: string };
 
 export type HostMessage =
-  | { t: "welcome"; v: number; campaign: string; memberId: string }
+  /**
+   * `privateRolls`: this host keeps a roll marked for the DM only. A host from before that drops the mark and would
+   * show the roll to everyone, so players send a DM-only roll only to a host that says this.
+   */
+  | { t: "welcome"; v: number; campaign: string; memberId: string; privateRolls?: boolean }
   | { t: "denied"; v: number; reason: string }
   | { t: "party"; v: number; members: PartyMember[] }
   | { t: "rolls"; v: number; rolls: SharedRoll[] }
@@ -133,12 +145,15 @@ export function parsePlayerMessage(raw: unknown): PlayerMessage | null {
       const r = raw.roll;
       if (!id(raw.commandId) || !isRecord(r)) return null;
       if (!str(r.characterName, 80) || !str(r.label, 120) || !str(r.expression, 80) || !str(r.breakdown, 400) || typeof r.total !== "number" || !Number.isFinite(r.total)) return null;
+      // Missing means an older player: public, as every roll was then. Anything else but the two allowed is refused.
+      if (r.visibility !== undefined && r.visibility !== "public" && r.visibility !== "dm") return null;
+      const visibility: PlayerRollVisibility = r.visibility ?? "public";
       const flag = r.flag === "crit" || r.flag === "fumble" ? r.flag : undefined;
       return {
         t: "roll",
         v: raw.v,
         commandId: raw.commandId,
-        roll: { characterName: r.characterName, label: r.label, expression: r.expression, total: r.total, breakdown: r.breakdown, ...(flag ? { flag } : {}) },
+        roll: { characterName: r.characterName, label: r.label, expression: r.expression, total: r.total, breakdown: r.breakdown, visibility, ...(flag ? { flag } : {}) },
       };
     }
     case "move":
@@ -168,7 +183,7 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
   if (!isRecord(raw) || typeof raw.v !== "number") return null;
   switch (raw.t) {
     case "welcome":
-      return str(raw.campaign) && str(raw.memberId) ? (raw as HostMessage) : null;
+      return str(raw.campaign) && str(raw.memberId) ? { t: "welcome", v: raw.v, campaign: raw.campaign, memberId: raw.memberId, ...(raw.privateRolls === true ? { privateRolls: true } : {}) } : null;
     case "denied":
       return str(raw.reason, 300) ? (raw as HostMessage) : null;
     case "party":

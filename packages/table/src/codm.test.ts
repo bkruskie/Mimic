@@ -4,6 +4,7 @@ import {
   addMap,
   coDmAudience,
   coDmView,
+  coDmUpdate,
   createCampaign,
   exportCampaign,
   handleCoDmMessage,
@@ -87,6 +88,17 @@ describe("joining as a co-DM", () => {
     expect(text).not.toContain("codm-key");
     expect(text).not.toContain("codm-room");
     expect(coDmView(withSam(), "alice", new Set())).toBeNull();
+  });
+
+  it("includes a player's roll sent to the DM only, marked as sent privately", () => {
+    const c = handlePlayerMessage(withSam(), "alice", { t: "roll", v, commandId: "insight", roll: { characterName: "Wren", label: "Insight", expression: "1d20+3", total: 15, breakdown: "12 + 3", visibility: "dm" } }, content, newId).campaign;
+    const view = coDmView(c, "sam", new Set(["alice"]))!;
+    expect(view.game.rolls.at(-1)).toMatchObject({ by: "Alice", characterName: "Wren", label: "Insight", visibility: "dm", sentPrivately: true });
+    // And it travels in the changes sent after the whole view, as the DM's own secret rolls do.
+    const first = coDmUpdate(null, coDmView(withSam(), "sam", new Set(["alice"]))!, true);
+    const next = coDmUpdate(first.sent, view, true);
+    expect(next.msg?.t).toBe("codm-patch");
+    expect(JSON.stringify(next.msg)).toContain("Insight");
   });
 
   it("is never in a backup", () => {

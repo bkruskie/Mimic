@@ -1007,6 +1007,21 @@ try {
   };
   await openDice();
   await audit(player, "dialog-dice", { prepare: openDice });
+  // Rolls go to the DM only: the choice, its note, a roll's result saying where it went, and the history marking each.
+  await player.getByRole("group", { name: "Rolls go to" }).getByRole("button", { name: "The DM" }).click();
+  await audit(player, "dialog-dice-to-dm", { prepare: openDice });
+  await player.keyboard.press("Escape");
+  await openRoll();
+  await audit(player, "dialog-roll-to-dm", { prepare: openRoll });
+  const openHistory = async () => {
+    if ((await player.getByRole("list", { name: "Your rolls" }).count()) > 0) return;
+    await openRoll();
+    await player.getByRole("dialog").getByRole("button", { name: "History" }).click();
+    await player.getByRole("list", { name: "Your rolls" }).waitFor();
+  };
+  await openHistory();
+  await audit(player, "drawer-roll-history", { prepare: openHistory });
+  await player.getByRole("group", { name: "Rolls go to" }).getByRole("button", { name: "Everyone" }).click();
   await player.keyboard.press("Escape");
 
   console.log("Table display");
