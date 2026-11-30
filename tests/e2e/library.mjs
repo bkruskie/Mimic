@@ -248,7 +248,7 @@ try {
   check(dmg >= 5 && dmg <= 15, `and its damage rolls 2d6+3 (${dmg})`);
   await shot(dm.page, "fight-stat-block");
   await dm.page.keyboard.press("Escape");
-  await playTab(dm.page, "Rolls");
+  await playTab(dm.page, "Chat");
   await eventually(async () => /Claws attack/.test(await dm.page.locator("body").innerText()), "the DM's roll log keeps the secret rolls");
   await alice.page.waitForTimeout(1000);
   check(!/Claws|Bog hag/.test(await alice.page.locator("body").innerText()), "Alice never sees the creature's rolls or name");

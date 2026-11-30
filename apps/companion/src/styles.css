@@ -3610,3 +3610,31 @@ body,
 .draw-swatch[aria-pressed="true"] {
   border-color: var(--brass-bright);
 }
+
+/* The table chat (chat.ts): the feed scrolls on its own, newest at the foot, with the box to type in below it. */
+.chat-feed {
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  scroll-padding: 8px;
+  margin-top: 8px;
+}
+.chat-line.whisper {
+  border-left: 2px dashed var(--veil);
+  padding-left: 8px;
+}
+.chat-line.desc .grow {
+  text-align: center;
+}
+.chat-to {
+  color: var(--veil-text);
+  font-size: var(--t-xs);
+}
+.chat-tag {
+  margin-left: 6px;
+  padding: 0 8px;
+}
+.chat-compose {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
