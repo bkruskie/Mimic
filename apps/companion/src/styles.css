@@ -161,7 +161,8 @@ html:has(.builder-footer) {
   scroll-padding-bottom: calc(var(--target) + 20px + var(--safe-bottom) + 12px);
 }
 html:has(.studio-bar) {
-  scroll-padding-top: calc(2 * var(--target) + 24px);
+  /* --studio-bar is the bar's measured height: it wraps onto more lines on a phone. */
+  scroll-padding-top: calc(var(--studio-bar, calc(2 * var(--target) + 12px)) + 12px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2358,10 +2359,70 @@ html:has(.tabbar.rail) {
   gap: 6px;
   padding: 6px 0 4px;
 }
-.prep-tabs .chip[aria-current="page"] {
+.prep-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 14px;
+  border: 1px solid var(--seam);
+  border-radius: 999px;
+  background: none;
+  color: var(--bone);
+  font: inherit;
+  cursor: pointer;
+}
+.prep-tab:hover {
+  background: var(--seam);
+}
+.prep-tab[aria-current="page"] {
   background: var(--brass);
   color: var(--hollow);
   border-color: var(--brass);
+}
+.prep-tab .grow {
+  flex: 1;
+}
+.prep-count {
+  font-size: var(--t-xs);
+  color: var(--bone);
+  font-variant-numeric: tabular-nums;
+}
+.prep-tab[aria-current="page"] .prep-count {
+  color: inherit;
+}
+/* A laptop or tablet: Prepare's list runs down the left, and the thing being prepared fills the rest (ADR 0010). */
+@media (min-width: 720px) {
+  .studio-prepare {
+    max-width: none;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    align-items: start;
+    gap: 0 20px;
+    padding-left: 0;
+  }
+  .prep-tabs {
+    position: sticky;
+    top: var(--studio-bar, 58px);
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 10px 8px;
+    max-height: calc(100dvh - var(--studio-bar, 58px));
+    overflow-y: auto;
+    box-sizing: border-box;
+    border-right: 1px solid var(--seam);
+  }
+  .prep-tab {
+    border-color: transparent;
+    border-radius: var(--r-md);
+    padding: 0 10px;
+    text-align: left;
+  }
+  .prep-body {
+    max-width: 1120px;
+    min-width: 0;
+  }
 }
 .studio-play {
   flex: 1;

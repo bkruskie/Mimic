@@ -48,8 +48,8 @@ import {
 import { Markdown } from "../lib/markdown";
 import { downloadJson, fileSafe } from "../lib/download";
 import { QrCode, QrScanner } from "../components/qr";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BackIcon } from "../lib/icons";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
+import { BackIcon, BookIcon, CalendarIcon, GearIcon, GlobeIcon, MapIcon, PeopleIcon, SceneIcon, ScrollIcon, SwordIcon } from "../lib/icons";
 import { scaleHandoutImage } from "../lib/mapImages";
 import { StoredImage } from "./pictures";
 import { HandoutPages } from "../components/HandoutPages";
@@ -294,6 +294,30 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const [mode, setMode] = useStoredChoice<Mode>(`studio-mode:${initial.id}`, MODES, "prepare");
   const [prep, setPrep] = useStoredChoice<PrepTab>(`studio-prep:${initial.id}`, PREP_TABS, members.length ? "world" : "players");
   const wide = useWideTable();
+  // The bar's height, for anything that must sit or scroll clear of it (it wraps onto more lines on a phone).
+  const barRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const set = () => document.documentElement.style.setProperty("--studio-bar", `${bar.offsetHeight}px`);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      document.documentElement.style.removeProperty("--studio-bar");
+    };
+  }, []);
+  // How many of each thing Prepare holds, beside each name in its list.
+  const prepCounts: Partial<Record<PrepTab, number>> = {
+    world: campaign.world?.length ?? 0,
+    maps: campaign.maps?.length ?? 0,
+    encounters: campaign.encounters?.length ?? 0,
+    handouts: campaign.handouts?.length ?? 0,
+    scenes: campaign.scenes?.length ?? 0,
+    sessions: campaign.sessions?.length ?? 0,
+    players: members.length,
+  };
   const [panel, setPanel] = usePanelLayout(`mimicbox:play-layout:${initial.id}`, PLAY_TABS, { open: true, width: 440, tab: "session" });
   const playTab = panel.tab;
   const setPlayTab = (tab: PlayTab) => setPanel((l) => ({ ...l, tab }));
@@ -445,7 +469,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 
   return (
     <div className={`studio ${mode}${mode === "play" && wide ? " fill" : ""}`}>
-      <header className="studio-bar">
+      <header className="studio-bar" ref={barRef}>
         <a className="btn btn-quiet table-bar-btn" href="#/" aria-label="Back to your campaigns">
           <BackIcon width={22} height={22} />
         </a>
@@ -499,11 +523,21 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       {mode === "prepare" ? (
         <div className="studio-prepare">
           <nav className="prep-tabs" aria-label="Prepare">
-            {PREP_TABS.map((t) => (
-              <button key={t} className="chip" aria-current={prep === t ? "page" : undefined} aria-pressed={prep === t} onClick={() => setPrep(t)}>
-                {PREP_NAMES[t]}
-              </button>
-            ))}
+            {PREP_TABS.map((t) => {
+              const Icon = PREP_ICONS[t];
+              const n = prepCounts[t];
+              return (
+                <button key={t} className="prep-tab" aria-current={prep === t ? "page" : undefined} aria-pressed={prep === t} onClick={() => setPrep(t)}>
+                  <Icon width={18} height={18} />
+                  <span className="grow">{PREP_NAMES[t]}</span>
+                  {n !== undefined && (
+                    <span className="prep-count" aria-hidden="true">
+                      {n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
           <main className="prep-body">
             {prep === "world" && <WorldPanel campaign={campaign} update={update} />}
@@ -677,6 +711,17 @@ const PLAY_NAMES: Record<PlayTab, string> = { session: "Session", fight: "Fight"
 type Mode = (typeof MODES)[number];
 const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
+const PREP_ICONS: Record<PrepTab, ComponentType<SVGProps<SVGSVGElement>>> = {
+  world: GlobeIcon,
+  maps: MapIcon,
+  encounters: SwordIcon,
+  handouts: ScrollIcon,
+  scenes: SceneIcon,
+  sessions: CalendarIcon,
+  library: BookIcon,
+  players: PeopleIcon,
+  campaign: GearIcon,
+};
 const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
 
 /** A choice remembered on this device, such as the studio's mode. */
