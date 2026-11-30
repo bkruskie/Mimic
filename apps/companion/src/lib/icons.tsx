@@ -91,3 +91,51 @@ export const SpeakerOffIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="m16 9.5 5 5M21 9.5l-5 5" />
   </svg>
 );
+/* The DM's map tools in Play's rail (ADR 0010). */
+export const HandIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0v6M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6.5 6.5 0 0 1-6.5 6.5c-2.3 0-3.6-.9-5-2.6L3.6 14.4a1.5 1.5 0 0 1 2.3-1.9L8 15" />
+  </svg>
+);
+export const WallIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <rect x="3" y="5" width="18" height="14" rx="1" />
+    <path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19" />
+  </svg>
+);
+export const DoorIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5V21M3 21h18" />
+    <path d="M15 12.5v.5" />
+  </svg>
+);
+export const EraserIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="m14 4 6 6-9.5 9.5H6L3.5 17a2 2 0 0 1 0-2.8z" />
+    <path d="m9 9 6 6M10.5 19.5H21" />
+  </svg>
+);
+export const PinIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z" />
+    <circle cx="12" cy="10" r="2.3" />
+  </svg>
+);
+export const LampIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M12 3c2.5 3 4 5 4 7.5a4 4 0 0 1-8 0C8 8 9.5 6 12 3z" />
+    <path d="M9.5 18h5M10.5 21h3" />
+  </svg>
+);
+export const RulerIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="m3.5 15.5 12-12 5 5-12 12z" />
+    <path d="m7 12 2 2M10 9l1.5 1.5M13 6l2 2" />
+  </svg>
+);
+export const ShapesIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <circle cx="8" cy="15" r="5" />
+    <path d="M13 3.5 21 9l-8 5.5z" />
+  </svg>
+);

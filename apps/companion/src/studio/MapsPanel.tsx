@@ -42,7 +42,9 @@ import {
   type MapScene,
   type Token,
 } from "@mimicbox/table";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
+import { createPortal } from "react-dom";
+import { DoorIcon, EraserIcon, EyeIcon, EyeOffIcon, HandIcon, LampIcon, PinIcon, RulerIcon, ShapesIcon, WallIcon } from "../lib/icons";
 import { useWideTable } from "../components/SidePanel";
 import { MapView, type MapTool, type ShownTemplate } from "../components/MapView";
 import { TemplateTools } from "../components/TemplateTools";
@@ -152,6 +154,22 @@ export function MapsPanel({ campaign, update, onTilesChanged }: { campaign: Stud
   );
 }
 
+const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
+  move: HandIcon,
+  reveal: EyeIcon,
+  hide: EyeOffIcon,
+  wall: WallIcon,
+  door: DoorIcon,
+  erase: EraserIcon,
+  pin: PinIcon,
+  light: LampIcon,
+  measure: RulerIcon,
+  template: ShapesIcon,
+  view: EyeIcon,
+};
+/** The rail's short labels: each is a word of the tool's full name, which the button keeps as its name. */
+const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", view: "View" };
+
 /**
  * One map's tools and view. In Play mode (`play`) it keeps what a session needs (tools, pins, exploring, tokens)
  * and leaves grid setup and deleting the map to Prepare.
@@ -162,12 +180,15 @@ export function MapEditor({
   update,
   onDeleted,
   play = false,
+  side = null,
 }: {
   campaign: StudioCampaign;
   map: MapScene;
   update: (fn: (c: StudioCampaign) => StudioCampaign) => void;
   onDeleted: () => void;
   play?: boolean;
+  /** In Play on a wide screen: where the map's settings and tokens go (the side panel's Map tab). */
+  side?: HTMLElement | null;
 }) {
   const [tiles, setTiles] = useState<{ tx: number; ty: number; url: string }[]>([]);
   const [tool, setTool] = useState<MapTool>("move");
@@ -182,6 +203,8 @@ export function MapEditor({
   const cellWord = kind === "square" ? "squares" : kind === "none" ? "areas" : "hexes";
   const cellOne = kind === "square" ? "square" : kind === "none" ? "area" : "hex";
   const narrow = !useWideTable();
+  // Play on a wide screen: tools in a rail beside the map, settings and tokens in the side panel (ADR 0010).
+  const rail = play && !narrow;
   const tools: [MapTool, string][] = [
     ["move", "Move tokens"],
     ["reveal", `Reveal ${cellWord}`],
@@ -234,8 +257,17 @@ export function MapEditor({
   // A party token placed on a map revealed as the party explores shows what it can see at once.
   const addToken = (t: Omit<Token, "id">) => update((c) => ({ ...c, ...explore(saveToken(c, map.id, { ...t, id: newId() }), map.id) }));
 
-  return (
-    <div className="stack" style={{ marginTop: 12 }}>
+  // The party's missing tokens: in Play this sits above the map, where a scene that just began needs it.
+  const addParty = missingParty.length > 0 && (
+    <button
+      className="btn"
+      onClick={() => missingParty.forEach((m, i) => addToken(partyToken(m, center.x + i, center.y, PARTY_COLORS[(map.tokens.length + i) % PARTY_COLORS.length]!)))}
+    >
+      Add party tokens ({missingParty.map((m) => m.character!.name).join(", ")})
+    </button>
+  );
+  const showRow = (
+    <>
       <div className="row">
         <button className={live ? "btn" : "btn btn-primary"} onClick={() => update((c) => ({ ...c, ...setActiveMap(c, live ? null : map.id) }))}>
           {live ? "Stop showing this map" : "Show this map to players"}
@@ -244,46 +276,9 @@ export function MapEditor({
           {map.revealed.length} of {columns(map) * rows(map)} {cellWord} revealed
         </span>
       </div>
-      {narrow ? (
-        // A phone: one picker and one menu instead of three rows of buttons above the map (docs/design.md).
-        <div className="row" style={{ alignItems: "end", flexWrap: "nowrap" }}>
-          <label className="field" style={{ flex: 1, minWidth: 0 }}>
-            <span>Tool</span>
-            <select className="input" aria-label="Map tool" value={tool} onChange={(e) => setTool(e.target.value as MapTool)}>
-              {tools.map(([t, name]) => (
-                <option key={t} value={t}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <details className="menu">
-            <summary className="btn">More</summary>
-            <div className="menu-list">
-              <button className="btn btn-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
-                Reveal all
-              </button>
-              <button className="btn btn-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
-                Hide all
-              </button>
-            </div>
-          </details>
-        </div>
-      ) : (
-        <div className="row" role="group" aria-label="Map tool">
-          {tools.map(([t, name]) => (
-            <button key={t} className="chip" aria-pressed={tool === t} onClick={() => setTool(t)}>
-              {name}
-            </button>
-          ))}
-          <button className="chip chip-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
-            Reveal all
-          </button>
-          <button className="chip chip-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
-            Hide all
-          </button>
-        </div>
-      )}
+    </>);
+  const hint = (
+    <>
       <p className="muted small" style={{ margin: 0 }}>
         {
           {
@@ -301,6 +296,9 @@ export function MapEditor({
           }[tool]
         }
       </p>
+    </>);
+  const toolOptions = (
+    <>
       {tool === "pin" && (
         <div className="row" style={{ alignItems: "end" }}>
           <label className="field" style={{ flex: 1, minWidth: 180 }}>
@@ -340,7 +338,11 @@ export function MapEditor({
           </select>
         </label>
       )}
+    </>);
+  const mapView = (
+    <>
       <MapView
+        fit={rail ? "contain" : "width"}
         label={`${map.name}, as you see it`}
         map={map}
         tiles={tiles}
@@ -380,6 +382,9 @@ export function MapEditor({
         templateSpec={templateSpec}
         onTemplate={tool === "template" ? (t) => update((c) => ({ ...c, ...(placeTemplate(c, { kind: "dm" }, t, newId, { dmOnly: templateSecret }) ?? c) })) : undefined}
       />
+    </>);
+  const mapSettings = (
+    <>
       <div className="row" role="group" aria-label="Show on your map" style={{ gap: 6, alignItems: "center" }}>
         <span className="muted small">On your map:</span>
         <button type="button" className="chip" aria-pressed={show.shading} onClick={() => setShow({ ...show, shading: !show.shading })}>
@@ -424,48 +429,9 @@ export function MapEditor({
           ? `The party sees only what light reaches, and what's within a character's darkvision. Place lights with the Lights tool, and give tokens a torch below. What they saw before stays on their map, dimmed, and creatures there are hidden.`
           : `A dark map hides what the party has no light to see.`}
       </p>
-      {!play && (
-      <details>
-        <summary style={{ cursor: "pointer" }}>Grid</summary>
-        <form
-          className="row"
-          style={{ alignItems: "end", marginTop: 8 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            update((c) => ({ ...c, ...setGrid(c, map.id, { size: Number(grid.size) || map.grid.size, offsetX: Number(grid.offsetX) || 0, offsetY: Number(grid.offsetY) || 0, kind: grid.kind }) }));
-          }}
-        >
-          <label className="field" style={{ width: 190 }}>
-            <span>Grid shape</span>
-            <select className="input" value={grid.kind} onChange={(e) => setGridDraft({ ...grid, kind: e.target.value as GridKind })}>
-              <option value="square">Squares</option>
-              <option value="hex-rows">Hexes in rows (pointed tops)</option>
-              <option value="hex-columns">Hexes in columns (flat tops)</option>
-              <option value="none">No grid</option>
-            </select>
-          </label>
-          <label className="field" style={{ width: 110 }}>
-            <span>{grid.kind === "square" ? "Square size (px)" : grid.kind === "hex-rows" ? "Hex width (px)" : grid.kind === "hex-columns" ? "Hex height (px)" : "Pixels per 5 feet"}</span>
-            <input className="input" inputMode="numeric" value={grid.size} onChange={(e) => setGridDraft({ ...grid, size: e.target.value })} />
-          </label>
-          <label className="field" style={{ width: 90 }}>
-            <span>Shift right</span>
-            <input className="input" inputMode="numeric" value={grid.offsetX} onChange={(e) => setGridDraft({ ...grid, offsetX: e.target.value })} />
-          </label>
-          <label className="field" style={{ width: 90 }}>
-            <span>Shift down</span>
-            <input className="input" inputMode="numeric" value={grid.offsetY} onChange={(e) => setGridDraft({ ...grid, offsetY: e.target.value })} />
-          </label>
-          <button className="btn">Apply grid</button>
-        </form>
-        <p className="muted small">
-          {grid.kind === "none"
-            ? "Tokens move freely and distances are straight lines. Pixels per 5 feet sets the scale, and the size of the areas you reveal and wall off."
-            : `Match the grid drawn on your map.${grid.kind === "square" ? "" : ` For hexes, the size is the distance between the centres of two neighbouring hexes in a ${grid.kind === "hex-columns" ? "column" : "row"}.`}`}{" "}
-          Changing the grid hides everything again and clears walls and doors.
-        </p>
-      </details>
-      )}
+    </>);
+  const tokenList = (
+    <>
       <h3>Tokens</h3>
       <ul className="rows" aria-label="Tokens">
         {map.tokens.map((t) => (
@@ -518,16 +484,7 @@ export function MapEditor({
           </li>
         ))}
       </ul>
-      {missingParty.length > 0 && (
-        <button
-          className="btn"
-          onClick={() =>
-            missingParty.forEach((m, i) => addToken(partyToken(m, center.x + i, center.y, PARTY_COLORS[(map.tokens.length + i) % PARTY_COLORS.length]!)))
-          }
-        >
-          Add party tokens ({missingParty.map((m) => m.character!.name).join(", ")})
-        </button>
-      )}
+      {!rail && addParty}
       <form
         className="row"
         style={{ alignItems: "end" }}
@@ -550,6 +507,142 @@ export function MapEditor({
           Add token
         </button>
       </form>
+    </>);
+  if (rail)
+    return (
+      <div className="map-work">
+        <nav className="map-rail" aria-label="Map tools">
+          <div role="group" aria-label="Map tool" className="map-rail-tools">
+            {tools.map(([t, name]) => {
+              const Icon = TOOL_ICONS[t];
+              return (
+                <button key={t} className="rail-btn" aria-pressed={tool === t} aria-label={name} title={name} onClick={() => setTool(t)}>
+                  <Icon width={20} height={20} />
+                  <span>{TOOL_SHORT[t]}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="map-rail-gap" />
+          <button className="rail-btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
+            <EyeIcon width={20} height={20} />
+            <span>Reveal all</span>
+          </button>
+          <button className="rail-btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
+            <EyeOffIcon width={20} height={20} />
+            <span>Hide all</span>
+          </button>
+        </nav>
+        <div className="map-middle">
+          <div className="map-options">
+            {hint}
+            {toolOptions}
+            {addParty}
+          </div>
+          {mapView}
+        </div>
+        {side &&
+          createPortal(
+            <div className="stack">
+              {showRow}
+              {mapSettings}
+              {tokenList}
+            </div>,
+            side,
+          )}
+      </div>
+    );
+
+  return (
+    <div className="stack" style={{ marginTop: 12 }}>
+      {showRow}
+      {narrow ? (
+        // A phone: one picker and one menu instead of three rows of buttons above the map (docs/design.md).
+        <div className="row" style={{ alignItems: "end", flexWrap: "nowrap" }}>
+          <label className="field" style={{ flex: 1, minWidth: 0 }}>
+            <span>Tool</span>
+            <select className="input" aria-label="Map tool" value={tool} onChange={(e) => setTool(e.target.value as MapTool)}>
+              {tools.map(([t, name]) => (
+                <option key={t} value={t}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <details className="menu">
+            <summary className="btn">More</summary>
+            <div className="menu-list">
+              <button className="btn btn-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
+                Reveal all
+              </button>
+              <button className="btn btn-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
+                Hide all
+              </button>
+            </div>
+          </details>
+        </div>
+      ) : (
+        <div className="row" role="group" aria-label="Map tool">
+          {tools.map(([t, name]) => (
+            <button key={t} className="chip" aria-pressed={tool === t} onClick={() => setTool(t)}>
+              {name}
+            </button>
+          ))}
+          <button className="chip chip-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
+            Reveal all
+          </button>
+          <button className="chip chip-quiet" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
+            Hide all
+          </button>
+        </div>
+      )}
+      {hint}
+      {toolOptions}
+      {mapView}
+      {mapSettings}
+      {!play && (
+      <details>
+        <summary style={{ cursor: "pointer" }}>Grid</summary>
+        <form
+          className="row"
+          style={{ alignItems: "end", marginTop: 8 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            update((c) => ({ ...c, ...setGrid(c, map.id, { size: Number(grid.size) || map.grid.size, offsetX: Number(grid.offsetX) || 0, offsetY: Number(grid.offsetY) || 0, kind: grid.kind }) }));
+          }}
+        >
+          <label className="field" style={{ width: 190 }}>
+            <span>Grid shape</span>
+            <select className="input" value={grid.kind} onChange={(e) => setGridDraft({ ...grid, kind: e.target.value as GridKind })}>
+              <option value="square">Squares</option>
+              <option value="hex-rows">Hexes in rows (pointed tops)</option>
+              <option value="hex-columns">Hexes in columns (flat tops)</option>
+              <option value="none">No grid</option>
+            </select>
+          </label>
+          <label className="field" style={{ width: 110 }}>
+            <span>{grid.kind === "square" ? "Square size (px)" : grid.kind === "hex-rows" ? "Hex width (px)" : grid.kind === "hex-columns" ? "Hex height (px)" : "Pixels per 5 feet"}</span>
+            <input className="input" inputMode="numeric" value={grid.size} onChange={(e) => setGridDraft({ ...grid, size: e.target.value })} />
+          </label>
+          <label className="field" style={{ width: 90 }}>
+            <span>Shift right</span>
+            <input className="input" inputMode="numeric" value={grid.offsetX} onChange={(e) => setGridDraft({ ...grid, offsetX: e.target.value })} />
+          </label>
+          <label className="field" style={{ width: 90 }}>
+            <span>Shift down</span>
+            <input className="input" inputMode="numeric" value={grid.offsetY} onChange={(e) => setGridDraft({ ...grid, offsetY: e.target.value })} />
+          </label>
+          <button className="btn">Apply grid</button>
+        </form>
+        <p className="muted small">
+          {grid.kind === "none"
+            ? "Tokens move freely and distances are straight lines. Pixels per 5 feet sets the scale, and the size of the areas you reveal and wall off."
+            : `Match the grid drawn on your map.${grid.kind === "square" ? "" : ` For hexes, the size is the distance between the centres of two neighbouring hexes in a ${grid.kind === "hex-columns" ? "column" : "row"}.`}`}{" "}
+          Changing the grid hides everything again and clears walls and doors.
+        </p>
+      </details>
+      )}
+      {tokenList}
       {!play && (
       <div>
         {confirmDelete ? (

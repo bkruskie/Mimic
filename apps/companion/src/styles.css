@@ -2371,7 +2371,12 @@ html:has(.tabbar.rail) {
 }
 .studio-play.wide {
   flex-direction: row;
-  height: calc(100dvh - 58px);
+  min-height: 0;
+}
+/* Play on a wide screen fills the window exactly: the bar and any notices on top, the map and panel below. */
+.studio.fill {
+  height: 100dvh;
+  min-height: 0;
 }
 .play-map {
   flex: 1;
@@ -3288,4 +3293,153 @@ body,
 .creature-action > .field + .field,
 .creature-action > .btn {
   margin-top: 8px;
+}
+
+/* Play on a wide screen (ADR 0010): the map's tools in a rail on the left, the map filling the middle, and a slim
+ * strip above the map for the chosen tool's hint and options. Nothing sits over the map: a token could be under it. */
+.studio-play.wide .play-map.with-rail {
+  overflow: hidden;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.map-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.map-rail {
+  flex: none;
+  width: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--seam);
+}
+.map-rail-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-rail-gap {
+  flex: 1;
+  min-height: 8px;
+}
+.rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--target);
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--bone-dim);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+}
+.rail-btn:hover {
+  color: var(--bone);
+  background: var(--seam);
+}
+.rail-btn[aria-pressed="true"] {
+  color: var(--hollow);
+  background: var(--brass);
+  border-color: var(--brass);
+}
+.map-middle {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+.map-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.map-options > p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+.map-middle .map-view {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: 1fr auto;
+}
+.map-middle .map-box {
+  max-height: none;
+  height: 100%;
+}
+.map-middle .map-surface {
+  margin: 0 auto;
+}
+.play-tabs {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  margin: -12px -14px 8px;
+  padding: 12px 14px 8px;
+  background: var(--grain) var(--lid);
+}
+/* A tablet in portrait: the panel never takes more than about two fifths of the width, so the map stays the table. */
+.studio-play .table-panel {
+  max-width: 42vw;
+}
+/* A panel with a foot: the content scrolls above it, and the foot never covers a control. */
+.table-panel.has-foot {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.table-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding: 12px;
+  padding: 12px 14px 24px;
+}
+.latest-roll-box:empty {
+  display: none;
+}
+.latest-roll:focus-visible {
+  outline-offset: -4px;
+}
+.latest-roll {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--target);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--seam);
+  background: var(--grain) var(--lid);
+  color: var(--bone);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.latest-roll .t {
+  font-family: var(--font-display);
+  font-size: var(--t-lg);
+  color: var(--brass-bright);
+  min-width: 3ch;
+  text-align: right;
+}
+.latest-roll .grow {
+  flex: 1;
+  min-width: 0;
 }

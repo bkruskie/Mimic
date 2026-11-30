@@ -294,7 +294,29 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const [mode, setMode] = useStoredChoice<Mode>(`studio-mode:${initial.id}`, MODES, "prepare");
   const [prep, setPrep] = useStoredChoice<PrepTab>(`studio-prep:${initial.id}`, PREP_TABS, members.length ? "world" : "players");
   const wide = useWideTable();
-  const [panel, setPanel] = usePanelLayout(`mimicbox:play-layout:${initial.id}`, ["play"] as const, { open: true, width: 440, tab: "play" });
+  const [panel, setPanel] = usePanelLayout(`mimicbox:play-layout:${initial.id}`, PLAY_TABS, { open: true, width: 440, tab: "session" });
+  const playTab = panel.tab;
+  const setPlayTab = (tab: PlayTab) => setPanel((l) => ({ ...l, tab }));
+  // The Map tab's body: the map in play puts its settings and token list there.
+  const [mapSide, setMapSide] = useState<HTMLElement | null>(null);
+  // A fight starting brings its tab forward; when it ends, the tab the DM was on comes back.
+  const fighting = Boolean(campaign.combat);
+  const wasFighting = useRef(fighting);
+  const beforeFight = useRef<PlayTab | null>(null);
+  useEffect(() => {
+    if (fighting && !wasFighting.current)
+      setPanel((l) => {
+        beforeFight.current = l.tab === "fight" ? null : l.tab;
+        return { ...l, tab: "fight" };
+      });
+    if (!fighting && wasFighting.current)
+      setPanel((l) => {
+        const back = beforeFight.current;
+        beforeFight.current = null;
+        return back && l.tab === "fight" ? { ...l, tab: back } : l;
+      });
+    wasFighting.current = fighting;
+  }, [fighting, setPanel]);
   const activeMap = (campaign.maps ?? []).find((m) => m.id === campaign.activeMapId) ?? null;
   const [openSession, setOpenSession] = useState<string | null>(null);
   const sessionPlay = (
@@ -422,7 +444,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   );
 
   return (
-    <div className={`studio ${mode}`}>
+    <div className={`studio ${mode}${mode === "play" && wide ? " fill" : ""}`}>
       <header className="studio-bar">
         <a className="btn btn-quiet table-bar-btn" href="#/" aria-label="Back to your campaigns">
           <BackIcon width={22} height={22} />
@@ -573,10 +595,10 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
         </div>
       ) : (
         <div className={`studio-play ${wide ? "wide" : ""}`}>
-          <main className="play-map">
+          <main className={`play-map${wide && activeMap ? " with-rail" : ""}`}>
             {activeMap && <h2 className="visually-hidden">{activeMap.name}</h2>}
             {activeMap ? (
-              <MapEditor key={activeMap.id} campaign={campaign} map={activeMap} update={update} onDeleted={() => undefined} play />
+              <MapEditor key={activeMap.id} campaign={campaign} map={activeMap} update={update} onDeleted={() => undefined} play side={wide ? mapSide : null} />
             ) : (
               <NoMapInPlay campaign={campaign} onShow={(id) => update((c) => ({ ...c, ...setActiveMap(c, id) }))} onPrepare={() => {
                 setMode("prepare");
@@ -586,16 +608,47 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           </main>
           {(wide ? panel.open : true) &&
             (wide ? (
-              <SidePanel width={panel.width} onWidth={(width) => setPanel((l) => ({ ...l, width }))} label="Play panel">
-                {sessionPlay}
-                <ScenePlay campaign={campaign} update={update} />
-                {combatPanel}
-                <RunEncounters campaign={campaign} update={update} />
-                <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
-                <TableArt campaign={campaign} update={update} />
-                <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
-                {partySection}
-                {dice}
+              <SidePanel
+                width={panel.width}
+                onWidth={(width) => setPanel((l) => ({ ...l, width }))}
+                label="Play panel"
+                // The newest roll stays in sight on every other tab: a stat block's attack rolled in Fight shows here.
+                footer={
+                  <div role="status" className="latest-roll-box">
+                    {playTab !== "rolls" && campaign.rolls.length > 0 && <LatestRoll roll={campaign.rolls[campaign.rolls.length - 1]!} onOpen={() => setPlayTab("rolls")} />}
+                  </div>
+                }
+              >
+                <div className="row table-panel-tabs play-tabs" role="tablist" aria-label="Play panel">
+                  {PLAY_TABS.map((t) => (
+                    <button key={t} role="tab" id={`play-tab-${t}`} aria-controls={`play-pane-${t}`} className="chip" aria-selected={playTab === t} onClick={() => setPlayTab(t)}>
+                      {t === "fight" && campaign.combat ? `Fight, round ${campaign.combat.round}` : PLAY_NAMES[t]}
+                    </button>
+                  ))}
+                </div>
+                {/* Every tab stays mounted, so a half-typed form or a playing sound survives switching tabs. */}
+                <div role="tabpanel" id="play-pane-session" aria-labelledby="play-tab-session" hidden={playTab !== "session"}>
+                  {sessionPlay}
+                  <ScenePlay campaign={campaign} update={update} />
+                  <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
+                  <TableArt campaign={campaign} update={update} />
+                </div>
+                <div role="tabpanel" id="play-pane-fight" aria-labelledby="play-tab-fight" hidden={playTab !== "fight"}>
+                  {combatPanel}
+                  <RunEncounters campaign={campaign} update={update} />
+                </div>
+                <div role="tabpanel" id="play-pane-party" aria-labelledby="play-tab-party" hidden={playTab !== "party"}>
+                  {partySection}
+                </div>
+                <div role="tabpanel" id="play-pane-map" aria-labelledby="play-tab-map" hidden={playTab !== "map"} ref={setMapSide}>
+                  {!activeMap && <p className="muted">No map is in play. Choose one in the middle.</p>}
+                </div>
+                <div role="tabpanel" id="play-pane-sound" aria-labelledby="play-tab-sound" hidden={playTab !== "sound"}>
+                  <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
+                </div>
+                <div role="tabpanel" id="play-pane-rolls" aria-labelledby="play-tab-rolls" hidden={playTab !== "rolls"}>
+                  {dice}
+                </div>
               </SidePanel>
             ) : (
               <aside className="play-below" aria-label="Play panel">
@@ -617,6 +670,10 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 }
 
 const MODES = ["prepare", "play"] as const;
+/** Play's side panel, one tab at a time (ADR 0010). */
+const PLAY_TABS = ["session", "fight", "party", "map", "sound", "rolls"] as const;
+type PlayTab = (typeof PLAY_TABS)[number];
+const PLAY_NAMES: Record<PlayTab, string> = { session: "Session", fight: "Fight", party: "Party", map: "Map", sound: "Sound", rolls: "Rolls" };
 type Mode = (typeof MODES)[number];
 const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
@@ -1045,6 +1102,21 @@ export function DmDice({
       </div>
       <p className="muted small">{secretNote}</p>
     </section>
+  );
+}
+
+/** The newest roll, one line, at the foot of Play's side panel; tapping it opens the Rolls tab. */
+function LatestRoll({ roll, onOpen }: { roll: SharedRoll; onOpen: () => void }) {
+  return (
+    <button className="latest-roll" onClick={onOpen}>
+      <span className={`t ${roll.flag ?? ""}`}>{roll.total}</span>
+      <span className="grow">
+        {roll.characterName === "DM" ? "DM" : roll.characterName}: {roll.label}
+        {roll.visibility === "dm" ? " (only you)" : ""}
+        <span className="breakdown small"> {roll.breakdown}</span>
+      </span>
+      <span className="muted small">All rolls</span>
+    </button>
   );
 }
 

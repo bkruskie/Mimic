@@ -49,7 +49,7 @@ export function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () =>
 }
 
 /** The resize handle and the panel itself. Render it only while the panel is open. */
-export function SidePanel({ width, onWidth, label, children }: { width: number; onWidth: (w: number) => void; label: string; children: ReactNode }) {
+export function SidePanel({ width, onWidth, label, children, footer }: { width: number; onWidth: (w: number) => void; label: string; children: ReactNode; footer?: ReactNode }) {
   const resizing = useRef<{ x: number; width: number } | null>(null);
   const set = (w: number) => onWidth(Math.max(MIN, Math.min(MAX, Math.round(w))));
   return (
@@ -75,9 +75,16 @@ export function SidePanel({ width, onWidth, label, children }: { width: number; 
           if (e.key === "ArrowRight") set(width - 20);
         }}
       />
-      <aside className="table-panel" style={{ width }} aria-label={label}>
-        {children}
-      </aside>
+      {footer ? (
+        <aside className="table-panel has-foot" style={{ width }} aria-label={label}>
+          <div className="table-panel-scroll">{children}</div>
+          {footer}
+        </aside>
+      ) : (
+        <aside className="table-panel" style={{ width }} aria-label={label}>
+          {children}
+        </aside>
+      )}
     </>
   );
 }

@@ -552,11 +552,16 @@ async function eventually(fn, message, timeout = 20000) {
 }
 
 /** The DM's studio: Play mode, or a Prepare tab. */
-async function dmTo(page, place) {
+/** Play's side panel shows one tab at a time on a wide screen (ADR 0010); a phone shows everything below the map. */
+async function playTab(page, name) {
+  const tab = page.getByRole("tablist", { name: "Play panel" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function dmTo(page, place, panelTab) {
   const mode = place === "play" ? "Play" : "Prepare";
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
-  if (place === "play") return;
+  if (place === "play") return panelTab && playTab(page, panelTab);
   const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
@@ -760,14 +765,16 @@ try {
   await audit(dm, "prepare-library");
 
   console.log("Play");
-  await dmTo(dm, "play");
+  await dmTo(dm, "play", "Session");
   await dm.getByRole("button", { name: "Start session 1" }).click();
   await dm.getByRole("button", { name: "End session" }).waitFor();
+  await playTab(dm, "Rolls");
   await dm.getByLabel("For", { exact: true }).fill("Ambush");
   await dm.getByRole("button", { name: "Roll in secret" }).click();
   await dm.getByLabel("For", { exact: true }).fill("Ogre club");
   await dm.getByLabel("Dice").fill("2d8+4");
   await dm.getByRole("button", { name: "Roll for the table" }).click();
+  await playTab(dm, "Fight");
   await dm.getByRole("button", { name: "Run Docks ambush" }).click();
   await eventually(async () => /Goblin Boss/.test(await dm.getByRole("list", { name: "Initiative order" }).innerText()), "the encounter starts");
   await dm.getByLabel("Creature", { exact: true }).fill("Ogre");
@@ -792,12 +799,17 @@ try {
     buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
     for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round((Math.random() - 0.5) * 2000), 44 + i * 2);
     writeFileSync(wav, buf);
+    await playTab(dm, "Sound");
     const soundBox = dm.getByRole("region", { name: "Sound", exact: true });
     await soundBox.getByLabel("Sound files").setInputFiles(wav);
     await soundBox.getByRole("button", { name: "Play rain" }).click();
     await soundBox.getByRole("checkbox", { name: "Play for remote players too" }).check();
   }
+  await playTab(dm, "Fight");
   await audit(dm, "play");
+  // On a wide screen Play's side panel shows one tab at a time: each is audited in turn.
+  for (const tab of ["Session", "Party", "Map", "Sound", "Rolls"]) await audit(dm, `play-${tab.toLowerCase()}`, { shapes: { desktop: DESKTOP }, prepare: () => playTab(dm, tab) });
+  await playTab(dm, "Sound");
   // The play screen's first view stops above the Sound section: a picture of it at each width and theme.
   for (const [shape, size] of Object.entries({ phone: PHONE, desktop: DESKTOP })) {
     await dm.setViewportSize(size);
@@ -810,6 +822,7 @@ try {
   }
   await setTheme(dm, "dark");
   await dm.setViewportSize(DESKTOP);
+  await playTab(dm, "Fight");
   await dm.getByRole("button", { name: "Stat block for Goblin Boss" }).first().click();
   await dm.getByRole("article", { name: "Goblin Boss stat block" }).waitFor();
   await audit(dm, "play-stat-block", {
@@ -859,7 +872,7 @@ try {
     await coDmBox.getByRole("button", { name: "End co-DM access now" }).click();
     await coDm.getByRole("heading", { name: /no longer co-DM/ }).waitFor();
     await coDm.context().close();
-    await dmTo(dm, "play");
+    await dmTo(dm, "play", "Session");
   }
   // Copying a picture for the table and a sound: the picker shows each kind once the campaign has them.
   await dm.getByRole("region", { name: "Table display" }).getByLabel("Picture for the table display").setInputFiles(join(FIXTURES, "docks.png"));
@@ -887,7 +900,7 @@ try {
   await dm.setViewportSize(DESKTOP);
   await dmTo(dm, "sessions");
   await audit(dm, "prepare-sessions");
-  await dmTo(dm, "play");
+  await dmTo(dm, "play", "Fight");
 
   console.log("Player at the table");
   await eventually(async () => (await player.locator(".combat-banner").count()) > 0, "the fight reaches the player");

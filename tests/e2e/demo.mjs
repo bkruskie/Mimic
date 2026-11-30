@@ -64,11 +64,16 @@ async function eventually(fn, message, timeout = 20000) {
     await new Promise((r) => setTimeout(r, 250));
   }
 }
-async function dmTo(page, place) {
+/** Play's side panel shows one tab at a time on a wide screen (ADR 0010); a phone shows everything below the map. */
+async function playTab(page, name) {
+  const tab = page.getByRole("tablist", { name: "Play panel" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function dmTo(page, place, panelTab) {
   const mode = place === "play" ? "Play" : "Prepare";
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
-  if (place === "play") return;
+  if (place === "play") return panelTab && playTab(page, panelTab);
   const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", players: "Players" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
@@ -152,7 +157,7 @@ try {
   await eventually(async () => /Ilsa Fenwick[\s\S]*Played by Ana/.test(await dm.page.locator("main").innerText()), "the DM sees Ilsa join");
 
   // ----- The DM begins the first scene: its map goes up and the party's token shows the street -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   const sceneBox = dm.page.getByRole("region", { name: "Scene", exact: true });
   await sceneBox.getByRole("button", { name: "Begin A dark harbour" }).click();
   await eventually(async () => /The Dark Lamp, scene 1 of 4/.test(await sceneBox.innerText()), "Play begins the first scene with the DM's notes");
@@ -160,7 +165,8 @@ try {
   await ana.page.getByRole("button", { name: "Map", exact: true }).click();
   const anaMap = ana.page.getByRole("group", { name: "Netmender's Row, the parts you can see" });
   await eventually(async () => anaMap.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "the scene's map shows for the player, as tiles");
-  const revealed = Number(/(\d+) of 504 squares revealed/.exec(await dm.page.locator("main").innerText())?.[1]);
+  await playTab(dm.page, "Map");
+  const revealed = Number(/(\d+) of 504 squares revealed/.exec(await dm.page.locator(".studio-play").innerText())?.[1]);
   check(revealed > 100 && revealed < 504, `her token reveals what it can see from the street (${revealed} of 504 squares), not the rooms behind closed doors`);
   // The harbour office's floor (square 3,3, inside the first tile) reaches her painted over.
   const office = await anaMap.locator(".map-surface > img").first().evaluate((img) => {
@@ -175,6 +181,7 @@ try {
   check(/Harbour office/.test(await anaMap.innerText()) && !/Ambush|Trapdoor/.test(await anaMap.innerText()), "she sees the street's pins, not the DM's");
   await shot(ana.page, "player-docks");
   await shot(dm.page, "dm-play-scene-1");
+  await playTab(dm.page, "Session");
   const art = dm.page.getByRole("list", { name: "Pictures for the table" });
   await eventually(async () => art.locator("img").evaluateAll((imgs) => imgs.length === 2 && imgs.every((i) => i.naturalWidth > 0)), "Play has the demo's two pictures for the table display");
 
@@ -194,7 +201,7 @@ try {
   await ana.page.keyboard.press("Escape");
 
   // ----- The ambush, then down into the dark cistern -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   await sceneBox.getByRole("button", { name: "Next scene: Trouble on Netmender's Row" }).click();
   await sceneBox.getByRole("button", { name: "Run Ambush on Netmender's Row" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
@@ -207,8 +214,10 @@ try {
   await eventually(async () => (await anaCistern.count()) === 1, "the next scene puts the dark cistern up for the player");
   await dm.page.getByRole("button", { name: "Add party tokens (Ilsa Fenwick)" }).click();
   await eventually(async () => anaCistern.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "in the dark she sees only what light and her darkvision reach");
-  const lit = Number(/(\d+) of 432 squares revealed/.exec(await dm.page.locator("main").innerText())?.[1]);
+  await playTab(dm.page, "Map");
+  const lit = Number(/(\d+) of 432 squares revealed/.exec(await dm.page.locator(".studio-play").innerText())?.[1]);
   check(lit > 10 && lit < 150, `a small part of the cistern (${lit} of 432 squares)`);
+  await playTab(dm.page, "Session");
   await sceneBox.getByRole("button", { name: "Run Venn in the cistern" }).click();
   await eventually(async () => /Teodric Venn/.test(await order.innerText()) && /Giant Crab 1/.test(await order.innerText()), "Venn and the hidden crabs join the fight on the DM's side");
   await eventually(async () => /Teodric Venn/.test(await ana.page.locator("body").innerText()), "Ana sees Venn in the turn order");
