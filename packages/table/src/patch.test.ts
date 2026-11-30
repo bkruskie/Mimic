@@ -2,7 +2,7 @@
  * Changes between JSON values (patch.ts), and co-DMs sent only what changed (ADR 0009). The co-DM's view after
  * applying changes must always equal the whole view the host would send now: random campaigns check it.
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { srdContent as content } from "@mimicbox/ruleset-dnd5e";
 import {
   PROTOCOL_VERSION,
@@ -53,6 +53,14 @@ import {
   type Json,
   type MapScene,
 } from "./index.js";
+
+// Campaigns built a millisecond apart differ in updatedAt, which made comparisons flaky: hold the clock still.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-29T12:00:00Z") });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 const v = PROTOCOL_VERSION;
 
