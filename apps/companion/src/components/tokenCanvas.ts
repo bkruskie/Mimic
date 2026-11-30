@@ -66,6 +66,8 @@ export interface TokenLook {
   font: string;
   /** The turn colour, from the theme. */
   brass: string;
+  /** Condition names by token id (tokenConditions): a token with any gets a marker with their number. */
+  conditions?: ReadonlyMap<string, readonly string[]> | null;
   /** A creature's figure drawn at a size in canvas pixels (figures.ts), or null to draw its initials instead. */
   sprite: (figure: Figure, pixels: number) => CanvasImageSource | null;
 }
@@ -154,6 +156,28 @@ export function drawTokens(ctx: CanvasRenderingContext2D, placed: PlacedToken[],
       ctx.fillStyle = "#241a26";
       ctx.font = `700 ${br * (n.length > 1 ? 1.05 : 1.3)}px ${look.font}`;
       ctx.fillText(n, bx, by + br * 0.06);
+    }
+    // How many conditions it has, on a dark diamond at the upper left: a different place, shape and look from the
+    // number badge, and the token's button names each condition, so the colour carries no meaning of its own.
+    const conditions = look.conditions?.get(t.id)?.length;
+    if (conditions) {
+      const d = Math.max(10 * px, r * 0.46);
+      const mx = cx - r * 0.68;
+      const my = cy - r * 0.68;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - d);
+      ctx.lineTo(mx + d, my);
+      ctx.lineTo(mx, my + d);
+      ctx.lineTo(mx - d, my);
+      ctx.closePath();
+      ctx.fillStyle = "#241a26";
+      ctx.fill();
+      ctx.lineWidth = 1.5 * px;
+      ctx.strokeStyle = "#efe4d2";
+      ctx.stroke();
+      ctx.fillStyle = "#efe4d2";
+      ctx.font = `700 ${d * (conditions > 9 ? 0.8 : 1)}px ${look.font}`;
+      ctx.fillText(String(conditions), mx, my + d * 0.05);
     }
   }
   ctx.globalAlpha = 1;

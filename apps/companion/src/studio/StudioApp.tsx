@@ -15,6 +15,7 @@ import {
   endCombat,
   conditionRoundsLeft,
   initiativeOrder,
+  memberConditions,
   nextTurn,
   removeCreatureCondition,
   setCreatureCondition,
@@ -324,6 +325,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       onPrevious={() => update((c) => ({ ...c, ...previousTurn(c) }))}
       canPlace={Boolean(campaign.activeMapId)}
       creatures={campaign.creatures ?? []}
+      partyConditions={(id) => memberConditions(campaign, id)}
       onAdd={(list, place, monster) =>
         update((c) => {
           // One of the DM's own creatures: the campaign keeps its stat block from now on.
@@ -1214,6 +1216,7 @@ export function CombatPanel({
   canStart,
   canPlace,
   creatures,
+  partyConditions,
   onStart,
   onEnd,
   onNext,
@@ -1229,6 +1232,8 @@ export function CombatPanel({
   canPlace: boolean;
   /** The DM's own creatures this campaign carries, for their stat blocks. */
   creatures: HomebrewCreature[];
+  /** A party member's conditions, from their character as last shared (memberConditions). */
+  partyConditions: (memberId: string) => string[] | null;
   onStart: () => void;
   onEnd: () => void;
   onNext: () => void;
@@ -1305,6 +1310,7 @@ export function CombatPanel({
               <br />
               <span className="muted small">
                 {c.memberId ? (c.initiative === null ? "Player, waiting for their roll" : "Player") : c.hidden ? "Hidden from players" : "Creature"}
+                {c.memberId && partyConditions(c.memberId)?.length ? `, ${partyConditions(c.memberId)!.join(", ").toLowerCase()}` : ""}
                 {c.ac ? `, AC ${c.ac}` : ""}
               </span>
             </span>

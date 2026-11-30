@@ -53,6 +53,8 @@ import {
   startCombat,
   startSession,
   toggleLight,
+  tokenConditions,
+  updateCombatant,
   type HostCampaign,
 } from "./index.js";
 import { blankCreature, srdContent as content } from "@mimicbox/ruleset-dnd5e";
@@ -125,6 +127,15 @@ function everySecret(): HostCampaign {
   c = setCreatureCondition(c, "SECRET-combatant", "Invisible", 5);
   c = addCombatant(c, { id: "gull", name: "Angry gull", initiative: 3, hidden: false, hp: null });
   c = setCreatureCondition(c, "gull", "Prone", 7);
+  // Map tokens of fighting creatures, with conditions: the hidden assassin's (Blinded is on no one else), a visible
+  // crab on a revealed square, and the lurker in the fog, whose token players never receive (Deafened, also unique).
+  c = { ...c, maps: c.maps!.map((m) => (m.id === "docks" ? { ...m, tokens: [...m.tokens, { id: "crab-token", name: "Crab", x: 4, y: 0, memberId: null, hidden: false, color: "#D9476B" }] } : m)) };
+  c = addCombatant(c, { id: "crab", name: "Crab", initiative: 2, hidden: false, hp: null, tokenId: "crab-token" });
+  c = setCreatureCondition(c, "crab", "Grappled", null);
+  c = addCombatant(c, { id: "lurker", name: "Lurker", initiative: 1, hidden: false, hp: null, tokenId: "SECRET-lurker" });
+  c = setCreatureCondition(c, "lurker", "Deafened", 2);
+  c = updateCombatant(c, "SECRET-combatant", { tokenId: "SECRET-assassin" });
+  c = setCreatureCondition(c, "SECRET-combatant", "Blinded", null);
   c = setDark(c, "docks", true);
   c = toggleLight(c, "docks", { id: "SECRET-light", x: 2, y: 2, radius: 3 });
   // Area templates: one only the DM sees, and Alice's fireball over the fog, where the lurker and the treasure pin are.
@@ -153,6 +164,18 @@ describe("a whole campaign's secrets", () => {
       expect(text).toContain('"conditions":["Prone"]');
       expect(text).not.toContain("Invisible");
       expect(text).not.toContain("endsRound");
+    }
+    // Map markers come from the turn order: a creature names its token only to those who receive the token.
+    for (const text of [alice, bob, display]) {
+      expect(text).toContain('"conditions":["Grappled"],"tokenId":"crab-token"');
+      expect(text).toContain('"conditions":["Deafened"]}'); // the lurker's line, without its token
+      expect(text).not.toContain("Blinded");
+      expect(text!.match(/"conditions":/g)).toHaveLength(3); // the turn order's three lines carry every condition sent
+    }
+    for (const view of [playerView(c, new Set(), content, "alice"), [displayView(c, new Set(), content)]].map((x) => JSON.parse(JSON.stringify(x)))) {
+      const combat = view.find((m: { t: string }) => m.t === "combat" || m.t === "display").combat;
+      const map = view.find((m: { t: string }) => m.t === "map" || m.t === "display").map;
+      expect(Object.fromEntries(tokenConditions(map.tokens, combat.order, () => null))).toEqual({ "crab-token": ["Grappled"] });
     }
     // Players' journals have Mara, but not her secret or the hidden place she belongs to.
     expect(alice).toContain("A ferrywoman.");

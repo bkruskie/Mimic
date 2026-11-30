@@ -6,7 +6,7 @@ import { formatModifier } from "@mimicbox/dice";
 import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
-import { conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
+import { characterConditions, conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
@@ -56,16 +56,21 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
         <>
           <h3>Combat, round {table.combat.round}</h3>
           <ol className="initiative" aria-label="Initiative order">
-            {table.combat.order.map((c) => (
+            {table.combat.order.map((c) => {
+              // A player character's conditions come from the party's summary of it, as in the party list below.
+              const pc = c.memberId ? table.party.find((m) => m.userId === c.memberId)?.character : null;
+              const conditions = pc ? characterConditions(pc) : (c.conditions ?? []);
+              return (
               <li key={c.id} aria-current={c.id === table.combat!.turnId ? "true" : undefined} className={c.memberId === table.memberId ? "you" : ""}>
                 <span className="init">{c.initiative ?? "–"}</span>
                 <span className="grow">
                   {c.name}
-                  {c.conditions?.length ? <span className="small turn-conditions">{conditionList(c.conditions)}</span> : null}
+                  {conditions.length ? <span className="small turn-conditions">{conditionList(conditions)}</span> : null}
                 </span>
                 {c.id === table.combat!.turnId && <span className="small">Acting</span>}
               </li>
-            ))}
+              );
+            })}
           </ol>
         </>
       )}

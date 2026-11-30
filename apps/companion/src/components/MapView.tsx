@@ -6,7 +6,8 @@
  * and scaled with one CSS transform, so zooming re-renders only the tiles and redraws the token canvas. Pins keep
  * their size on screen through the zoom, as the --k variable. Tokens are drawn on a canvas covering the screen and
  * a margin (tokenCanvas.ts), placed in screen pixels like the tiles; each token keeps an invisible button over it,
- * so pointers, keyboards, screen readers and tests find it as before. A focused token's button shows the focus ring,
+ * so pointers, keyboards, screen readers and tests find it as before, and names the token's conditions, which the canvas
+ * marks with their number. A focused token's button shows the focus ring,
  * inside the disc. Each layer is built once per change to what it shows, and a dragged token's button re-renders
  * alone. Fog and darkness are single paths of merged runs of cells.
  */
@@ -50,6 +51,11 @@ interface Props {
   zoomControls?: boolean;
   /** The token whose turn it is. */
   activeTokenId?: string | null;
+  /**
+   * Condition names by token id (tokenConditions), built by each view from what it may already see. A token with any
+   * gets a marker on the canvas, and its button names them.
+   */
+  conditions?: ReadonlyMap<string, readonly string[]>;
   /** Fit the whole map in the box instead of its width (the table display). */
   fit?: "width" | "contain";
   /** Area templates on the map, everyone's. */
@@ -61,7 +67,7 @@ interface Props {
   label: string;
 }
 
-export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, fit = "width", templates, templateSpec, onTemplate, label }: Props) {
+export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, label }: Props) {
   const [ruler, setRuler] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -364,7 +370,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     const movable = tool === "move" || tool === "view" ? canMove(t) : false;
     // Only the focused token's button depends on the zoom: its focus ring keeps its size on screen.
     const ring = t.id === focusedTokenId ? 1 / scale : null;
-    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
+    const marks = conditions?.get(t.id);
+    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} conditions={marks?.length ? marks.join(", ").toLowerCase() : ""} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
   });
   // Draws the tokens. Skipped while the region is from an earlier zoom: a new one is on its way in this frame.
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -378,8 +385,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     if (c.height !== h) c.height = h;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, sprite: figureSprite });
-  }, [placed, region, scale, size, activeTokenId, look]);
+    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, conditions, sprite: figureSprite });
+  }, [placed, region, scale, size, activeTokenId, conditions, look]);
 
   return (
     <div className="map-view">
@@ -454,12 +461,13 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
 }
 
 /** One token's button, laid out in image pixels over its drawing on the canvas. Re-renders only when it changes. */
-const TokenButton = memo(function TokenButton({ token: t, left, top, size, movable, acting, ring, onGrab, onFocusChange }: { token: Token; left: number; top: number; size: number; movable: boolean; acting: boolean; ring: number | null; onGrab: (t: Token, pointerId: number) => void; onFocusChange: (id: string | null) => void }) {
+/** `conditions` is the token's conditions as its name reads them ("prone, restrained"), or empty. */
+const TokenButton = memo(function TokenButton({ token: t, left, top, size, movable, acting, conditions, ring, onGrab, onFocusChange }: { token: Token; left: number; top: number; size: number; movable: boolean; acting: boolean; conditions: string; ring: number | null; onGrab: (t: Token, pointerId: number) => void; onFocusChange: (id: string | null) => void }) {
   return (
     <button
       type="button"
       className={`token ${t.hidden ? "hidden" : ""} ${movable ? "movable" : ""} ${acting ? "acting" : ""}`}
-      aria-label={`${t.name}${t.hidden ? " (hidden)" : ""}${acting ? ", acting now" : ""}`}
+      aria-label={`${t.name}${t.hidden ? " (hidden)" : ""}${conditions ? `, ${conditions}` : ""}${acting ? ", acting now" : ""}`}
       title={t.name}
       // With keyboard focus, `ring` is one screen pixel in image pixels: the outline is 3 of them, inside the disc.
       style={{ left, top, width: size * 0.84, height: size * 0.84, ...(ring ? { outlineWidth: 3 * ring, outlineOffset: -3 * ring } : {}) }}

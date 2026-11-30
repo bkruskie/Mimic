@@ -5,7 +5,7 @@
  * away, and the layout is remembered on this device. A phone on its side gives the map the whole screen under a
  * one-line bar; the same panel slides in over the map from the right and starts folded away.
  */
-import { PLAYER_TEMPLATE_LIMIT, controls, tokensInTemplate, type TemplateSpec } from "@mimicbox/table";
+import { PLAYER_TEMPLATE_LIMIT, characterConditions, controls, tokenConditions, tokensInTemplate, type TemplateSpec } from "@mimicbox/table";
 import type { Character, DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { useMemo, useState, type ReactNode } from "react";
 import { MapView } from "../components/MapView";
@@ -55,6 +55,13 @@ export function TableView({
   const tab = layout.tab === "journal" && hasJournal ? "journal" : "party";
   const campaign = table.invite?.campaign ?? "the game";
   const hp = sheet.hp;
+  // Condition markers: creatures' from the turn order, the party's from their summaries, and this player's own live.
+  const { conditions: own, exhaustion } = character.state;
+  const conditions = useMemo(() => {
+    const party = new Map(table.party.map((m) => [m.userId, m.character ? characterConditions(m.character) : null]));
+    const mine = characterConditions({ conditions: own, exhaustion });
+    return tokenConditions(table.map?.tokens ?? [], table.combat?.order, (id) => (id === table.memberId ? mine : party.get(id)));
+  }, [table.map?.tokens, table.combat, table.party, table.memberId, own, exhaustion]);
   const tools = table.map && (
     <div className="table-tools" role="group" aria-label="Map tool">
       <button className="chip" aria-pressed={tool === "view"} onClick={() => setTool("view")} title="Drag your token to move it. Tap a door next to it to open or close it.">
@@ -138,6 +145,7 @@ export function TableView({
                 pins={table.map.pins ?? []}
                 seen={table.map.seen ?? undefined}
                 activeTokenId={table.map.activeTokenId ?? null}
+                conditions={conditions}
                 onDoor={tool === "view" ? (x, y) => table.toggleDoor(x, y) : undefined}
                 canMove={(t) => table.memberId !== null && controls(t, table.memberId)}
                 onMove={(t, x, y) => table.moveToken(t.id, x, y)}

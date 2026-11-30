@@ -5,6 +5,7 @@
 import { derive, newId, srdContent, type Character } from "@mimicbox/ruleset-dnd5e";
 import {
   actingTokenId,
+  campaignTokenConditions,
   addMap,
   columns,
   cycleDoor,
@@ -170,6 +171,8 @@ export function MapEditor({
 }) {
   const [tiles, setTiles] = useState<{ tx: number; ty: number; url: string }[]>([]);
   const [tool, setTool] = useState<MapTool>("move");
+  // Condition markers: every creature's in the fight, hidden ones too, and the party's.
+  const conditions = useMemo(() => campaignTokenConditions(campaign, map.tokens), [campaign.combat, campaign.members, map.tokens]); // eslint-disable-line react-hooks/exhaustive-deps
   const live = campaign.activeMapId === map.id;
   const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
   const [templateSecret, setTemplateSecret] = useState(false);
@@ -363,6 +366,7 @@ export function MapEditor({
         lights={map.dark ? map.lights ?? [] : undefined}
         onLight={(x, y) => update((c) => ({ ...c, ...toggleLight(c, map.id, { id: newId(), x, y, radius: lightReach }) }))}
         activeTokenId={campaign.activeMapId === map.id ? actingTokenId(campaign) : null}
+        conditions={conditions}
         // In Prepare, a creature a fight left behind becomes part of the prepared map once the DM moves it.
         onMove={(t, x, y) => update((c) => ({ ...c, ...explore(saveToken(c, map.id, { ...(play ? t : placedByDm(t)), x, y }), map.id) }))}
         onPaint={(cells, paintTool) =>
