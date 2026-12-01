@@ -99,7 +99,8 @@ export interface MapScene {
   /** Squares that block sight, as row-major indexes. The DM's only: never sent. */
   walls?: number[];
   /** Doors block sight while closed. The DM's only: never sent. */
-  doors?: { index: number; open: boolean }[];
+  /** Doors on squares. A locked door can't be opened by players; the DM's side opens it, or unlocks it, at will. */
+  doors?: { index: number; open: boolean; locked?: true }[];
   /** Reveal squares as the party's tokens come to see them. radius 0 means no limit. */
   explore?: { on: boolean; radius: number };
   /** Labelled pins, each on a layer: the DM's own, or the players' (shown once its cell is revealed). */
@@ -660,10 +661,34 @@ export function cycleDoor(c: HostCampaign, mapId: string, x: number, y: number):
     return {
       ...m,
       walls: (m.walls ?? []).filter((w) => w !== i),
-      doors: door ? doors.map((d) => (d.index === i ? { ...d, open: !d.open } : d)) : [...doors, { index: i, open: false }],
+      // Opening a locked door unlocks it: the DM's side may.
+      doors: door ? doors.map((d) => (d.index === i ? (d.open ? { ...d, open: false } : { index: i, open: true }) : d)) : [...doors, { index: i, open: false }],
     };
   });
   return explore(next, mapId);
+}
+
+/** Locks or unlocks a door; a locked door is closed. */
+export function setDoorLock(c: HostCampaign, mapId: string, x: number, y: number, locked: boolean): HostCampaign {
+  const next = withMap(c, mapId, (m) => {
+    const i = y * columns(m) + x;
+    return { ...m, doors: (m.doors ?? []).map((d) => (d.index !== i ? d : locked ? { index: d.index, open: false, locked: true as const } : { index: d.index, open: d.open })) };
+  });
+  return explore(next, mapId);
+}
+
+/** Opens or closes a door by its square, whatever its lock: the DM's side, and events. Opening unlocks it. */
+export function setDoorOpen(c: HostCampaign, mapId: string, index: number, open: boolean): HostCampaign {
+  return explore(withMap(c, mapId, (m) => ({ ...m, doors: (m.doors ?? []).map((d) => (d.index !== index ? d : open ? { index, open: true } : { ...d, open: false })) })), mapId);
+}
+
+/** The door a player tried that is locked, if that's why it didn't open. */
+export function lockedDoorTried(c: HostCampaign, memberId: string, x: number, y: number): boolean {
+  const m = activeMap(c);
+  if (!m) return false;
+  const door = (m.doors ?? []).find((d) => d.index === y * columns(m) + x);
+  const own = m.tokens.find((t) => t.memberId === memberId);
+  return Boolean(door?.locked && own && isRevealed(m, x, y) && cellDistance(m, own, { x, y }) <= (isGridless(m) ? 1.5 : 1));
 }
 
 /**
@@ -677,7 +702,7 @@ export function togglePlayerDoor(c: HostCampaign, memberId: string, x: number, y
   const door = (m.doors ?? []).find((d) => d.index === i);
   const own = m.tokens.find((t) => t.memberId === memberId);
   // Next to the token: one step, or with no grid within a cell and a half (a diagonal neighbour).
-  if (!door || !own || !isRevealed(m, x, y) || cellDistance(m, own, { x, y }) > (isGridless(m) ? 1.5 : 1)) return null;
+  if (!door || door.locked || !own || !isRevealed(m, x, y) || cellDistance(m, own, { x, y }) > (isGridless(m) ? 1.5 : 1)) return null;
   return explore(withMap(c, m.id, (s) => ({ ...s, doors: (s.doors ?? []).map((d) => (d.index === i ? { ...d, open: !d.open } : d)) })), m.id);
 }
 

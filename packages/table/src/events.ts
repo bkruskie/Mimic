@@ -11,14 +11,14 @@
  * Events are the DM's plan: they never reach players or the display, only what they do does.
  */
 import type { HostCampaign } from "./host.js";
-import { activeMap, saveToken, setActiveMap } from "./map.js";
+import { activeMap, columns, saveToken, setActiveMap, setDoorLock, setDoorOpen } from "./map.js";
 import { tokenCell } from "./grid.js";
 import { setHandoutRevealed } from "./host.js";
 import { setEntryRevealed } from "./world.js";
 import { sayInChat } from "./chat.js";
 import type { Scene } from "./scenes.js";
 
-export const EVENT_KINDS = ["narrate", "handout", "entry", "map", "fight", "token", "sound"] as const;
+export const EVENT_KINDS = ["narrate", "handout", "entry", "map", "fight", "token", "door", "sound"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 export const EVENTS_PER_SCENE_MAX = 40;
 export const EVENT_TEXT_MAX = 1000;
@@ -36,6 +36,8 @@ export type EventDo =
   | { kind: "fight"; encounterId: string }
   /** A hidden token on a map comes out where the party can see it. */
   | { kind: "token"; mapId: string; tokenId: string }
+  /** A door on a map: opened (which unlocks it), closed, unlocked or locked. */
+  | { kind: "door"; mapId: string; index: number; to: "open" | "close" | "unlock" | "lock" }
   /** One of the campaign's sounds, played on the DM's computer. */
   | { kind: "sound"; soundId: string };
 
@@ -95,6 +97,11 @@ export function describeEvent(c: HostCampaign, e: SceneEvent): string {
       return `Run the fight ${(c.encounters ?? []).find((x) => x.id === d.encounterId)?.name ?? "(gone)"}`;
     case "token":
       return `Bring out ${(c.maps ?? []).find((m) => m.id === d.mapId)?.tokens.find((t) => t.id === d.tokenId)?.name ?? "(gone)"}`;
+    case "door": {
+      const m = (c.maps ?? []).find((x) => x.id === d.mapId);
+      const where = m ? `the door ${(d.index % columns(m)) + 1} across, ${Math.floor(d.index / columns(m)) + 1} down on ${m.name}` : "a door (gone)";
+      return `${{ open: "Open", close: "Close", unlock: "Unlock", lock: "Lock" }[d.to]} ${where}`;
+    }
     case "sound":
       return `Play a sound`;
   }
@@ -128,6 +135,14 @@ function apply(c: HostCampaign, d: EventDo, runFight: (c: HostCampaign, encounte
     case "token": {
       const t = (c.maps ?? []).find((m) => m.id === d.mapId)?.tokens.find((x) => x.id === d.tokenId);
       return t ? { ...c, ...saveToken(c, d.mapId, { ...t, hidden: false }) } : c;
+    }
+    case "door": {
+      const m = (c.maps ?? []).find((x) => x.id === d.mapId);
+      if (!m || !(m.doors ?? []).some((x) => x.index === d.index)) return c;
+      const x = d.index % columns(m);
+      const y = Math.floor(d.index / columns(m));
+      if (d.to === "open" || d.to === "close") return { ...c, ...setDoorOpen(c, d.mapId, d.index, d.to === "open") };
+      return { ...c, ...setDoorLock(c, d.mapId, x, y, d.to === "lock") };
     }
     case "sound":
       effects.sounds.push(d.soundId);
@@ -219,6 +234,7 @@ export function readEvents(raw: unknown): SceneEvent[] {
     else if (d.kind === "fight" && ref("encounterId")) what = { kind: "fight", encounterId: d.encounterId as string };
     else if (d.kind === "token" && ref("mapId") && ref("tokenId")) what = { kind: "token", mapId: d.mapId as string, tokenId: d.tokenId as string };
     else if (d.kind === "sound" && ref("soundId")) what = { kind: "sound", soundId: d.soundId as string };
+    else if (d.kind === "door" && ref("mapId") && int(d.index, 0, 1_000_000) && (d.to === "open" || d.to === "close" || d.to === "unlock" || d.to === "lock")) what = { kind: "door", mapId: d.mapId as string, index: d.index, to: d.to };
     const w = e.when;
     let when: EventWhen | null = null;
     if (w.kind === "tap") when = { kind: "tap" };

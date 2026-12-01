@@ -7,7 +7,7 @@ import type { Adventure, Scene } from "./scenes.js";
 import { shownArt, type ArtPiece } from "./art.js";
 import { CharacterImportError, derive, importCharacter, type Character, type Content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
-import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene } from "./map.js";
+import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, lockedDoorTried, type MapScene } from "./map.js";
 import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
@@ -200,6 +200,12 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
   }
 
   if (m.t === "door") {
+    // A locked door stays shut, and the table chat tells the player, and the DM's side, that it's locked.
+    if (lockedDoorTried(campaign, from, m.x, m.y)) {
+      const name = campaign.members[from]?.character?.name?.trim() || campaign.members[from]?.playerName || "Someone";
+      const told = sayInChat(campaign, { kind: "dm" }, { text: `${name} tries the door: it's locked.`, to: [from], desc: true }, newId) ?? campaign;
+      return { campaign: touch(remember(told, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: true };
+    }
     const next = togglePlayerDoor(campaign, from, m.x, m.y);
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }

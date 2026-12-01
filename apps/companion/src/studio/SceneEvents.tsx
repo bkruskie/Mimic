@@ -38,6 +38,7 @@ const KIND_NAMES: Record<EventKind, string> = {
   map: "Show a map",
   fight: "Run a fight",
   token: "Bring out a hidden token",
+  door: "Open, close, lock or unlock a door",
   sound: "Play a sound",
 };
 const REACH: [number, string][] = [
@@ -282,12 +283,16 @@ function EventForm({
       }
       case "sound":
         return { kind, soundId: campaign.sounds?.[0]?.id ?? "" };
+      case "door": {
+        const m = maps.find((x) => (x.doors ?? []).length) ?? maps[0];
+        return { kind, mapId: m?.id ?? "", index: m?.doors?.[0]?.index ?? -1, to: "open" };
+      }
     }
   };
   const d = draft.do;
   const w = draft.when;
   const whenMap = w.kind === "enter" ? maps.find((m) => m.id === w.mapId) : undefined;
-  const target = d.kind === "narrate" ? d.text.trim() : d.kind === "handout" ? d.handoutId : d.kind === "entry" ? d.entryId : d.kind === "map" ? d.mapId : d.kind === "fight" ? d.encounterId : d.kind === "token" ? d.tokenId : d.soundId;
+  const target = d.kind === "narrate" ? d.text.trim() : d.kind === "handout" ? d.handoutId : d.kind === "entry" ? d.entryId : d.kind === "map" ? d.mapId : d.kind === "fight" ? d.encounterId : d.kind === "token" ? d.tokenId : d.kind === "door" ? (d.index >= 0 ? "door" : "") : d.soundId;
   const ok = Boolean(draft.title.trim() && target && (w.kind !== "enter" || whenMap) && (w.kind !== "after" || others.some((o) => o.id === w.eventId)));
   const select = (label: string, value: string, options: { id: string; name: string }[], onPick: (id: string) => void, none: string) =>
     options.length ? (
@@ -340,6 +345,30 @@ function EventForm({
             (tokenId) => setDo({ ...d, tokenId }),
             "That map has no creature tokens yet.",
           )}
+        </>
+      )}
+      {d.kind === "door" && (
+        <>
+          {select("On the map", d.mapId, maps.map((m) => ({ id: m.id, name: m.name })), (mapId) => setDo({ ...d, mapId, index: maps.find((m) => m.id === mapId)?.doors?.[0]?.index ?? -1 }), "Add a map first, under Maps.")}
+          {(() => {
+            const m = maps.find((x) => x.id === d.mapId);
+            return select(
+              "Door",
+              String(d.index),
+              (m?.doors ?? []).map((x) => ({ id: String(x.index), name: `${(x.index % columns(m!)) + 1} across, ${Math.floor(x.index / columns(m!)) + 1} down${x.locked ? " (locked now)" : ""}` })),
+              (index) => setDo({ ...d, index: Number(index) }),
+              "That map has no doors yet: add them with the Doors tool.",
+            );
+          })()}
+          <label className="field">
+            <span>Do</span>
+            <select className="input" value={d.to} onChange={(e) => setDo({ ...d, to: e.target.value as "open" | "close" | "unlock" | "lock" })}>
+              <option value="open">Open it</option>
+              <option value="close">Close it</option>
+              <option value="unlock">Unlock it</option>
+              <option value="lock">Lock it</option>
+            </select>
+          </label>
         </>
       )}
       {d.kind === "sound" && select("Sound", d.soundId, (campaign.sounds ?? []).map((s) => ({ id: s.id, name: s.name })), (soundId) => setDo({ kind: "sound", soundId }), "Add a sound first, in Play's Sound tab.")}
