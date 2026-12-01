@@ -3,6 +3,7 @@
  * and their stat blocks with every attack bonus and damage roll one tap away. The SRD's are loaded only when the
  * DM opens it.
  */
+import { tumbleDice } from "../dice3d/tumble";
 import { describeRoll, roll as rollDice } from "@mimicbox/dice";
 import { crValue, loadMonsters, newId, rollSegments, type HomebrewCreature, type MonsterDef } from "@mimicbox/ruleset-dnd5e";
 import { figureForType, type Figure, type SharedRoll } from "@mimicbox/table";
@@ -201,6 +202,7 @@ export function StatBlock({ monster, who, hp, onRoll }: { monster: MonsterDef; w
     const result = rollDice(expression);
     const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
     onRoll({ by: "DM", characterName: who, label, expression, total: result.total, breakdown: describeRoll(result), visibility: "dm", ...(flag ? { flag } : {}) });
+    tumbleDice(result);
     setLast(`${label}: ${result.total}${flag === "crit" ? ", a natural 20" : flag === "fumble" ? ", a natural 1" : ""} (${describeRoll(result)})`);
   };
   const facts: [string, string | undefined][] = [

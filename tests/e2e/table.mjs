@@ -409,8 +409,15 @@ try {
   await dm.page.getByRole("button", { name: "Stat block for Goblin Warrior 1" }).click();
   const statBlock = dm.page.getByRole("article", { name: "Goblin Warrior stat block" });
   await statBlock.getByRole("button", { name: /^Roll Scimitar attack/ }).click();
+  await dm.page.locator(".dice-tumble canvas").waitFor({ state: "visible" });
+  check(true, "the stat block's attack tumbles as 3D dice too");
   await eventually(async () => /Scimitar attack/.test(await dm.page.locator(".latest-roll").innerText()), "the attack shows at the foot of the Fight tab");
   await shot(dm.page, "dm-stat-block");
+  // The roll tumbles as 3D dice; a tap clears them, then Escape closes the stat block.
+  if (await dm.page.locator(".dice-tumble").count()) {
+    await dm.page.locator(".dice-tumble").dispatchEvent("pointerdown");
+    await dm.page.locator(".dice-tumble").waitFor({ state: "detached" });
+  }
   await dm.page.keyboard.press("Escape");
   await playTab(dm.page, "Chat");
   await eventually(async () => /Scimitar attack/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "tapping the Scimitar's +4 rolls the attack into the DM's log");
