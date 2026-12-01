@@ -175,3 +175,22 @@ export const GearIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" />
   </svg>
 );
+/* Drawing, notes and pings on the map in play. */
+export const PenIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z" />
+    <path d="M13.5 7l3 3" />
+  </svg>
+);
+export const NoteIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" />
+  </svg>
+);
+export const PingIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="12" cy="12" r="5.5" />
+    <path d="M12 2.5a9.5 9.5 0 0 1 9.5 9.5M2.5 12A9.5 9.5 0 0 1 12 2.5" />
+  </svg>
+);

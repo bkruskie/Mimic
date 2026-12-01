@@ -32,6 +32,12 @@ import {
   placedByDm,
   removePin,
   clearTemplates,
+  clearDrawings,
+  liveDrawings,
+  livePings,
+  ping,
+  placeDrawing,
+  removeDrawing,
   liveTemplates,
   placeTemplate,
   removeTemplate,
@@ -44,9 +50,10 @@ import {
 } from "@mimicbox/table";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 import { createPortal } from "react-dom";
-import { DoorIcon, EraserIcon, EyeIcon, EyeOffIcon, HandIcon, LampIcon, PinIcon, RulerIcon, ShapesIcon, WallIcon } from "../lib/icons";
+import { DoorIcon, EraserIcon, EyeIcon, EyeOffIcon, HandIcon, LampIcon, NoteIcon, PenIcon, PingIcon, PinIcon, RulerIcon, ShapesIcon, WallIcon } from "../lib/icons";
+import { DEFAULT_DRAW_STYLE, DrawTools, type DrawStyle } from "../components/DrawTools";
 import { useWideTable } from "../components/SidePanel";
-import { MapView, type MapTool, type ShownTemplate } from "../components/MapView";
+import { MapView, type MapTool, type ShownDrawing, type ShownTemplate } from "../components/MapView";
 import { TemplateTools } from "../components/TemplateTools";
 import { cutMap } from "../lib/mapImages";
 import { deleteTiles, loadTiles, saveTiles, type StudioCampaign } from "./store";
@@ -165,10 +172,13 @@ const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>> = {
   light: LampIcon,
   measure: RulerIcon,
   template: ShapesIcon,
+  draw: PenIcon,
+  note: NoteIcon,
+  ping: PingIcon,
   view: EyeIcon,
 };
 /** The rail's short labels: each is a word of the tool's full name, which the button keeps as its name. */
-const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", view: "View" };
+const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", draw: "Draw", note: "Notes", ping: "Ping", view: "View" };
 
 /**
  * One map's tools and view. In Play mode (`play`) it keeps what a session needs (tools, pins, exploring, tokens)
@@ -197,6 +207,14 @@ export function MapEditor({
   const live = campaign.activeMapId === map.id;
   const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
   const [templateSecret, setTemplateSecret] = useState(false);
+  const [drawStyle, setDrawStyle] = useState<DrawStyle>(DEFAULT_DRAW_STYLE);
+  const [noteText, setNoteText] = useState("");
+  const [noteHint, setNoteHint] = useState<string | null>(null);
+  // Drawings and pings the DM keeps to their own side (and co-DMs'): never sent to players or the display.
+  const [drawSecret, setDrawSecret] = useState(false);
+  const drawings = useMemo((): ShownDrawing[] => (live ? liveDrawings(campaign).map((d) => ({ ...d, label: d.byName, dmOnly: d.dmOnly })) : []), [live, campaign.drawings, campaign.activeMapId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pings = useMemo(() => (live ? livePings(campaign).map((x) => ({ id: x.id, x: x.x, y: x.y, label: x.byName })) : []), [live, campaign.pings, campaign.activeMapId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myLastDrawing = [...drawings].reverse().find((d) => (campaign.drawings ?? []).find((x) => x.id === d.id)?.by.kind === "dm");
   const [grid, setGridDraft] = useState({ size: String(map.grid.size), offsetX: String(map.grid.offsetX), offsetY: String(map.grid.offsetY), kind: gridKind(map) });
   const kind = gridKind(map);
   // With no grid, fog, walls and doors still use invisible squares; the tools call them areas.
@@ -215,12 +233,19 @@ export function MapEditor({
     ["pin", "Pins"],
     ...(map.dark ? ([["light", "Lights"]] as [MapTool, string][]) : []),
     ["measure", "Measure"],
-    // Templates are play state of the map players see.
-    ...(live ? ([["template", "Templates"]] as [MapTool, string][]) : []),
+    // Templates, drawings and pings are play state of the map players see.
+    ...(live
+      ? ([
+          ["template", "Templates"],
+          ["draw", "Draw"],
+          ["note", "Notes"],
+          ["ping", "Ping"],
+        ] as [MapTool, string][])
+      : []),
   ];
   const [lightReach, setLightReach] = useState(8);
   useEffect(() => {
-    if ((!map.dark && tool === "light") || (!live && tool === "template")) setTool("move");
+    if ((!map.dark && tool === "light") || (!live && (tool === "template" || tool === "draw" || tool === "note" || tool === "ping"))) setTool("move");
   }, [map.dark, live, tool]);
   const [creature, setCreature] = useState("");
   const [hiddenCreature, setHiddenCreature] = useState(false);
@@ -291,6 +316,9 @@ export function MapEditor({
             light: `Tap a ${cellOne} to place a light there; tap it again to take it away. Players see what it lights, never the light's marker.`,
             pin: `Tap a ${cellOne} to place the pin there. Tap a pin's ${cellOne} again to remove it. Players see their pins once the ${cellOne} is revealed.`,
             template: "",
+            draw: "Draw on the map with your finger or mouse. Everyone at the table sees it until the map stops being shown.",
+            note: `Type a note, then tap where it goes on the map.`,
+            ping: "Tap the map to point everyone there for a moment.",
             measure: kind === "square" ? "Drag from one square to another to measure. Diagonal steps count 5 feet." : kind === "none" ? "Drag between any two points to measure in a straight line." : "Drag from one hex to another to measure. Each hex counts 5 feet.",
             view: "",
           }[tool]
@@ -325,6 +353,28 @@ export function MapEditor({
           onClear={() => update((c) => ({ ...c, ...clearTemplates(c) }))}
           secret={{ on: templateSecret, set: setTemplateSecret, label: "Only you" }}
         />
+      )}
+      {(tool === "draw" || tool === "note") && (
+        <DrawTools
+          note={tool === "note"}
+          style={drawStyle}
+          onStyle={setDrawStyle}
+          text={noteText}
+          onText={(t) => {
+            setNoteText(t);
+            setNoteHint(null);
+          }}
+          onUndo={myLastDrawing ? () => update((c) => ({ ...c, ...(removeDrawing(c, { kind: "dm" }, myLastDrawing.id) ?? c) })) : undefined}
+          onClear={drawings.length ? () => update((c) => ({ ...c, ...clearDrawings(c, { kind: "dm" }) })) : undefined}
+          clearLabel="Clear all drawings"
+          secret={{ on: drawSecret, set: setDrawSecret, label: "Only you" }}
+        />
+      )}
+      {noteHint && tool === "note" && <p className="notice small">{noteHint}</p>}
+      {tool === "ping" && (
+        <button type="button" className="chip" aria-pressed={drawSecret} onClick={() => setDrawSecret(!drawSecret)}>
+          Only you
+        </button>
       )}
       {tool === "light" && (
         <label className="field" style={{ maxWidth: 320 }}>
@@ -379,6 +429,16 @@ export function MapEditor({
         }
         onDoor={(x, y) => update((c) => ({ ...c, ...cycleDoor(c, map.id, x, y) }))}
         templates={shownTemplates}
+        drawings={drawings}
+        drawStyle={drawStyle}
+        onDraw={(d) => update((c) => ({ ...c, ...(placeDrawing(c, { kind: "dm" }, d, newId, { dmOnly: drawSecret }) ?? c) }))}
+        onNote={(at) => {
+          if (!noteText.trim()) return setNoteHint("Type the note first, then tap where it goes.");
+          update((c) => ({ ...c, ...(placeDrawing(c, { kind: "dm" }, { kind: "text", points: [at], colour: drawStyle.colour, width: drawStyle.width, text: noteText }, newId, { dmOnly: drawSecret }) ?? c) }));
+          setNoteText("");
+        }}
+        pings={pings}
+        onPing={(at) => update((c) => ({ ...c, ...(ping(c, { kind: "dm" }, at, newId, { dmOnly: drawSecret }) ?? c) }))}
         templateSpec={templateSpec}
         onTemplate={tool === "template" ? (t) => update((c) => ({ ...c, ...(placeTemplate(c, { kind: "dm" }, t, newId, { dmOnly: templateSecret }) ?? c) })) : undefined}
       />
@@ -523,15 +583,6 @@ export function MapEditor({
               );
             })}
           </div>
-          <span className="map-rail-gap" />
-          <button className="rail-btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
-            <EyeIcon width={20} height={20} />
-            <span>Reveal all</span>
-          </button>
-          <button className="rail-btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
-            <EyeOffIcon width={20} height={20} />
-            <span>Hide all</span>
-          </button>
         </nav>
         <div className="map-middle">
           <div className="map-options">
@@ -545,6 +596,14 @@ export function MapEditor({
           createPortal(
             <div className="stack">
               {showRow}
+              <div className="row">
+                <button className="btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, true) }))}>
+                  Reveal all
+                </button>
+                <button className="btn" onClick={() => update((c) => ({ ...c, ...revealAll(c, map.id, false) }))}>
+                  Hide all
+                </button>
+              </div>
               {mapSettings}
               {tokenList}
             </div>,

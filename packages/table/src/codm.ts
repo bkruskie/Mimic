@@ -23,6 +23,8 @@ import { parseEffect, type Effect } from "./effects.js";
 import { columns, isGridless, rows } from "./grid.js";
 import { activeMap, explore, isFigure, saveToken, setRevealed, type Figure, type MapScene } from "./map.js";
 import { clearTemplates, parseTemplatePlacement, placeTemplate, removeTemplate, type TemplatePlacement } from "./templates.js";
+import { CHAT_AS_MAX, CHAT_TEXT_MAX, sayInChat } from "./chat.js";
+import { clearDrawings, parseDrawing, parsePingPoint, ping, placeDrawing, removeDrawing, type DrawingShape } from "./drawings.js";
 import { PROTOCOL_VERSION, messageSize, type HostMessage, type SharedRoll } from "./protocol.js";
 import { ROLL_LOG_LIMIT, SEEN_COMMANDS_LIMIT, setHandoutRevealed, type HostCampaign, type HostResult } from "./host.js";
 import { applyChange, diffJson, parseChange, type Change, type Json } from "./patch.js";
@@ -74,7 +76,15 @@ export type CoDmCommand =
   /** Takes any template off the map in play. */
   | { c: "template-remove"; mapId: string; id: string }
   /** "Clear templates" on the map in play. */
-  | { c: "templates-clear"; mapId: string };
+  | { c: "templates-clear"; mapId: string }
+  /** A line or note on the map in play; with dmOnly, only the DM and co-DMs see it. */
+  | { c: "draw"; mapId: string; drawing: DrawingShape; dmOnly: boolean }
+  /** Takes any drawing off the map in play, or with id null, every drawing. */
+  | { c: "draw-remove"; mapId: string; id: string | null }
+  /** A ping on the map in play. */
+  | { c: "ping"; mapId: string; x: number; y: number; dmOnly: boolean }
+  /** A line in the table chat, perhaps as an NPC, as narration or whispered (chat.ts). */
+  | { c: "chat"; text: string; to: string[] | null; as: string | null; emote: boolean; desc: boolean };
 
 /** A creature joining a fight. The host gives it its own id. */
 export interface NewFighter {
@@ -158,6 +168,9 @@ export function coDmView(c: HostCampaign, coDmId: string, connected: ReadonlySet
     maps: c.maps ?? [],
     activeMapId: c.activeMapId ?? null,
     templates: c.templates ?? [],
+    drawings: c.drawings ?? [],
+    chat: c.chat ?? [],
+    pings: c.pings ?? [],
     sessions: c.sessions ?? [],
     scenes: c.scenes ?? [],
     currentSceneId: c.currentSceneId ?? null,
@@ -306,6 +319,25 @@ function parseCommand(x: unknown): CoDmCommand | null {
       return id(x.mapId) && id(x.id) ? { c: "template-remove", mapId: x.mapId, id: x.id } : null;
     case "templates-clear":
       return id(x.mapId) ? { c: "templates-clear", mapId: x.mapId } : null;
+    case "draw": {
+      const drawing = parseDrawing(x.drawing);
+      return id(x.mapId) && drawing && typeof x.dmOnly === "boolean" ? { c: "draw", mapId: x.mapId, drawing, dmOnly: x.dmOnly } : null;
+    }
+    case "draw-remove":
+      return id(x.mapId) && (x.id === null || id(x.id)) ? { c: "draw-remove", mapId: x.mapId, id: x.id as string | null } : null;
+    case "chat":
+      return typeof x.text === "string" &&
+        x.text.length <= CHAT_TEXT_MAX * 2 &&
+        (x.to === null || (Array.isArray(x.to) && x.to.length <= 20 && x.to.every((t) => id(t)))) &&
+        (x.as === null || (typeof x.as === "string" && x.as.length <= CHAT_AS_MAX * 2)) &&
+        typeof x.emote === "boolean" &&
+        typeof x.desc === "boolean"
+        ? { c: "chat", text: x.text, to: x.to as string[] | null, as: x.as as string | null, emote: x.emote, desc: x.desc }
+        : null;
+    case "ping": {
+      const p = parsePingPoint(x);
+      return id(x.mapId) && p && typeof x.dmOnly === "boolean" ? { c: "ping", mapId: x.mapId, x: p.x, y: p.y, dmOnly: x.dmOnly } : null;
+    }
     default:
       return null;
   }
@@ -509,6 +541,14 @@ function applyCoDmCommand(
       return inPlay(cmd.mapId) ? ok(removeTemplate(c, { kind: "codm", id: me.userId }, cmd.id) ?? c) : null;
     case "templates-clear":
       return inPlay(cmd.mapId) ? ok(clearTemplates(c)) : null;
+    case "draw":
+      return inPlay(cmd.mapId) ? ok(placeDrawing(c, { kind: "codm", id: me.userId }, cmd.drawing, ctx.newId, { dmOnly: cmd.dmOnly }) ?? c) : null;
+    case "draw-remove":
+      return inPlay(cmd.mapId) ? ok((cmd.id === null ? clearDrawings(c, { kind: "codm", id: me.userId }) : removeDrawing(c, { kind: "codm", id: me.userId }, cmd.id)) ?? c) : null;
+    case "chat":
+      return ok(sayInChat(c, { kind: "codm", id: me.userId }, cmd, ctx.newId) ?? c);
+    case "ping":
+      return inPlay(cmd.mapId) ? ok(ping(c, { kind: "codm", id: me.userId }, cmd, ctx.newId, { dmOnly: cmd.dmOnly }) ?? c) : null;
     case "effect":
       return c.members[cmd.userId] && ctx.connected.has(cmd.userId) ? { campaign: c, effect: { to: cmd.userId, effect: cmd.effect } } : null;
   }

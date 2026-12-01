@@ -2155,6 +2155,7 @@ html:has(.tabbar.rail) {
 /* Map tools sit in a slim row above the map, never over it: a token could be under them. */
 .table-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .table-empty {
@@ -3503,4 +3504,137 @@ body,
 .latest-roll .grow {
   flex: 1;
   min-width: 0;
+}
+
+/* Drawing on the map in play (drawings.ts): lines, notes and pings. */
+.map-overlay .drawing {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-overlay .drawing.dm {
+  stroke-dasharray: 8 6;
+}
+.map-note {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 700;
+  line-height: 1.1;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+  pointer-events: none;
+}
+.map-note.dm {
+  outline: 2px dashed var(--veil);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.map-ping {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transform: scale(calc(1 / var(--k)));
+}
+.map-ping::before,
+.map-ping::after {
+  content: "";
+  position: absolute;
+  left: -30px;
+  top: -30px;
+  width: 60px;
+  height: 60px;
+  border: 3px solid var(--brass-bright);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--brass-bright);
+  animation: ping-ripple 1.2s ease-out 2;
+}
+.map-ping::after {
+  animation-delay: 0.4s;
+}
+.map-ping-name {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--hollow);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@keyframes ping-ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-ping::before,
+  .map-ping::after {
+    animation: none;
+  }
+}
+.draw-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 10px;
+}
+.draw-swatches {
+  display: flex;
+  gap: 2px;
+}
+.draw-swatch {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.draw-swatch span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--edge);
+}
+.draw-swatch[aria-pressed="true"] {
+  border-color: var(--brass-bright);
+}
+
+/* The table chat (chat.ts): the feed scrolls on its own, newest at the foot, with the box to type in below it. */
+.chat-feed {
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  scroll-padding: 8px;
+  margin-top: 8px;
+}
+.chat-line.whisper {
+  border-left: 2px dashed var(--veil);
+  padding-left: 8px;
+}
+.chat-line.desc .grow {
+  text-align: center;
+}
+.chat-to {
+  color: var(--veil-text);
+  font-size: var(--t-xs);
+}
+.chat-tag {
+  margin-left: 6px;
+  padding: 0 8px;
+}
+.chat-compose {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
 }

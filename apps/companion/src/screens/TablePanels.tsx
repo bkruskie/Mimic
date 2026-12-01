@@ -2,7 +2,8 @@
  * The game from the player's side: party and connection, the combat banner, and the journal. Each is a panel that
  * shows in a drawer on phones and in the table view's side panel on wider screens.
  */
-import { formatModifier } from "@mimicbox/dice";
+import { DiceSyntaxError, describeRoll, formatModifier, roll } from "@mimicbox/dice";
+import { ChatBox } from "../components/ChatBox";
 import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
@@ -399,5 +400,31 @@ export function DmSoundControl({ compact = false }: { compact?: boolean }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** The table chat and the table's rolls, for a player. */
+export function ChatPanel() {
+  const table = useTable();
+  const me = table.party.find((m) => m.userId === table.memberId);
+  const people = table.party.filter((m) => m.userId !== table.memberId && m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }));
+  return (
+    <ChatBox
+      lines={table.chat}
+      rolls={table.rolls}
+      people={people}
+      dmSide={false}
+      onSay={(l) => table.say(l.text, l.to, l.emote ?? false)}
+      onRoll={(expression, label, secret) => {
+        try {
+          const result = roll(expression);
+          const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
+          table.shareRoll({ characterName: me?.character?.name ?? me?.playerName ?? "Player", label: label || expression, expression, total: result.total, breakdown: describeRoll(result), ...(flag ? { flag } : {}) }, secret ? "dm" : "everyone");
+          return null;
+        } catch (e) {
+          return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
+        }
+      }}
+    />
   );
 }
