@@ -179,6 +179,7 @@ export function coDmView(c: HostCampaign, coDmId: string, connected: ReadonlySet
     shownArtId: c.shownArtId ?? null,
     coDms: c.coDms ?? {},
     macros: c.macros ?? [],
+    randomTables: c.randomTables ?? [],
     dmName: c.dmName,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
