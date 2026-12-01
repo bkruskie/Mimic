@@ -10,6 +10,7 @@ describe("a made map's plan", () => {
     expect(parseMadePlan(made)).toEqual(made);
     expect(parseMadePlan({ ...made, plan: ["###", "##"] })).toBeNull();
     expect(parseMadePlan({ ...made, plan: ["#X#"] })).toBeNull();
+    expect(parseMadePlan({ ...made, plan: ["gsnl"] })?.plan).toEqual(["gsnl"]);
     expect(parseMadePlan({ ...made, look: "space" })).toBeNull();
     expect(parseMadePlan({ ...made, plan: Array.from({ length: 81 }, () => "#") })).toBeNull();
     expect(parseMadePlan({ ...made, decor: [{ kind: "table", x: 9, y: 0 }, { kind: "<script>", x: 0, y: 0 }, { kind: "crate", x: 1, y: 1 }] })!.decor).toEqual([{ kind: "crate", x: 1, y: 1 }]);

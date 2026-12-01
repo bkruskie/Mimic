@@ -297,6 +297,12 @@ try {
   await dm.page.mouse.click(...(await cellPoint(5, 5)));
   await maker.getByRole("button", { name: /^Barrel/ }).click();
   await dm.page.mouse.click(...(await cellPoint(8, 4)));
+  await maker.getByRole("button", { name: /^Brazier/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(4, 6)));
+  await maker.getByRole("button", { name: /^Grass/ }).click();
+  await maker.getByRole("button", { name: "Fill a box" }).click();
+  await dragCells([12, 2], [16, 6]);
+  await maker.getByRole("checkbox", { name: /A dark map/ }).check();
   await shot(dm.page, "dm-map-maker");
   await maker.getByRole("button", { name: "Save the map" }).click();
   const denMap = dm.page.getByRole("group", { name: "Smugglers' den, as you see it" });
@@ -304,6 +310,8 @@ try {
   // 9 by 7 squares of wall, less the 7 by 5 floor inside, less the door.
   check((await denMap.locator(".map-overlay .wall").count()) === 9 * 7 - 7 * 5 - 1, "its walls become the squares that block sight");
   check((await denMap.locator(".map-overlay .door").count()) === 1, "and its door a door");
+  check(await dm.page.getByRole("checkbox", { name: /This map is dark/ }).isChecked(), "a dark map stays dark");
+  check((await denMap.locator(".light").count()) === 1, "and its brazier becomes its light");
   await dm.page.getByRole("button", { name: "Change in the map maker" }).click();
   await maker.getByRole("button", { name: "Move or change" }).click();
   await dm.page.mouse.click(...(await cellPoint(5, 5)));
