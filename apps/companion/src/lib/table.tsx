@@ -83,6 +83,10 @@ interface TableState {
   memberId: string | null;
   /** World notes the DM has revealed. */
   world: PublicWorldEntry[];
+  /** The table's lines and veils, and whether the X-card is on. */
+  safety: { lines: string; veils: string; xcard: boolean } | null;
+  /** Taps the X-card: the DM's side is told someone did, never who. */
+  xcard: () => void;
   /** The table chat as this player may read it. */
   chat: PublicChatLine[];
   /** Says something in the table chat: to everyone (to null), or whispered (to the DM alone with []). */
@@ -162,6 +166,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [map, setMap] = useState<PublicMap | null>(null);
   const [world, setWorld] = useState<PublicWorldEntry[]>([]);
   const [chat, setChat] = useState<PublicChatLine[]>([]);
+  const [safety, setSafety] = useState<{ lines: string; veils: string; xcard: boolean } | null>(null);
   const knownWorld = useRef<Set<string> | null>(null);
   // A handout or picture the DM hides again takes the picture with it.
   useEffect(() => {
@@ -317,6 +322,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         else if (m.t === "rolls") setRolls(m.rolls);
         else if (m.t === "combat") setCombat(m.combat);
         else if (m.t === "chat") setChat(m.lines.filter(isPublicChatLine));
+        else if (m.t === "safety") setSafety({ lines: m.lines, veils: m.veils, xcard: m.xcard });
         else if (m.t === "sound") setSoundOffered(m.on);
         else if (m.t === "world") {
           const fresh = m.entries.filter((e) => knownWorld.current && !knownWorld.current.has(e.id));
@@ -489,6 +495,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
     },
     [enqueue],
   );
+  const xcard = useCallback(() => enqueue({ t: "xcard", v: PROTOCOL_VERSION, commandId: newId() }), [enqueue]);
   const say = useCallback((text: string, to: string[] | null, emote: boolean) => enqueue({ t: "chat", v: PROTOCOL_VERSION, commandId: newId(), text, to, emote }), [enqueue]);
   const pingMap = useCallback((p: Point) => enqueue({ t: "ping", v: PROTOCOL_VERSION, commandId: newId(), x: p.x, y: p.y }), [enqueue]);
 
@@ -572,7 +579,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, safety, xcard, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
     [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
   );
   return (

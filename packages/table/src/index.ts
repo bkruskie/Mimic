@@ -24,3 +24,4 @@ export * from "./drawings.js";
 export * from "./chat.js";
 export * from "./events.js";
 export * from "./uvtt.js";
+export * from "./safety.js";

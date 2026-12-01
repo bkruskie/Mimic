@@ -2,6 +2,7 @@
  * Campaign files: a DM's backup of a campaign, and the way to move it to another device. Everything in an
  * imported file is checked; characters go through the ruleset's own import checks.
  */
+import { readSafety } from "./safety.js";
 import { parseMadePlan } from "./map.js";
 import { MACROS_MAX, TABLES_MAX, parseMacro, parseRandomTable, type ChatMacro, type RandomTable } from "./chat.js";
 import { CharacterImportError, importCharacter, readCreatures, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
@@ -59,7 +60,7 @@ export class CampaignImportError extends Error {}
 export function exportCampaign(c: HostCampaign, tiles?: Record<string, Record<string, string>>, images?: Record<string, string>): CampaignFile {
   // Access to the game stays on this computer: a backup carries no invite keys and no co-DMs (ADR 0009). Area
   // templates are play state of the map in play, so they stay behind too; importing never reads them.
-  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, templates: _templates, drawings: _drawings, pings: _pings, chat: _chat, ...rest } = c;
+  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, templates: _templates, drawings: _drawings, pings: _pings, chat: _chat, xcardAt: _xcardAt, ...rest } = c;
   const file: CampaignFile = {
     format: CAMPAIGN_FORMAT,
     formatVersion: CAMPAIGN_FORMAT_VERSION,
@@ -176,6 +177,7 @@ export function importCampaign(
       ...(creatures.length ? { creatures } : {}),
       ...(Array.isArray(c.macros) && c.macros.length ? { macros: c.macros.map(parseMacro).filter((m): m is ChatMacro => m !== null).slice(0, MACROS_MAX) } : {}),
       ...(Array.isArray(c.randomTables) && c.randomTables.length ? { randomTables: c.randomTables.map(parseRandomTable).filter((t): t is RandomTable => t !== null).slice(0, TABLES_MAX) } : {}),
+      ...(readSafety(c.safety) ? { safety: readSafety(c.safety)! } : {}),
       seen: {},
       createdAt: typeof c.createdAt === "string" ? c.createdAt : now,
       updatedAt: now,

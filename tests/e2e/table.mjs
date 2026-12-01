@@ -262,6 +262,12 @@ try {
     await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).click();
     await eventually(async () => /Omens: A black cat[\s\S]*Omens: A falling star|Omens: A falling star[\s\S]*Omens: A black cat/.test(await aliceChat.innerText()), "and the next draw is the other card");
     check(await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).isDisabled(), "with the deck empty until it's shuffled");
+    // The X-card: the DM is told someone tapped it, never who.
+    await alice.page.getByRole("region", { name: "Safety" }).getByRole("button", { name: "Tap the X-card" }).click();
+    const alert = dm.page.getByRole("alert").filter({ hasText: "Someone tapped the X-card." });
+    await eventually(async () => (await alert.count()) === 1, "Alice taps the X-card and the DM is told someone did");
+    check(!/Wren|Alice/.test(await alert.innerText()), "never who");
+    await alert.getByRole("button", { name: "Done" }).click();
     await shot(dm.page, "dm-chat");
     await shot(alice.page, "alice-chat");
     await openSheet(alice.page);

@@ -76,6 +76,7 @@ import { CoDmNetworkJoin, CoDmScreen, endLanCoDm, type CoDmLanStart } from "./Co
 import { LibraryScreen, PrepareLibrary } from "./Library";
 import { ChatBox } from "../components/ChatBox";
 import { RandomTables } from "./RandomTables";
+import { SafetySettings, XCardAlert } from "./SafetyTools";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
@@ -533,6 +534,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           Open table display
         </button>
       </header>
+      <XCardAlert at={campaign.xcardAt} />
       {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet, and co-DMs with Add a co-DM without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
@@ -614,6 +616,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                   </p>
                   <ThemePicker />
                 </section>
+                <SafetySettings campaign={campaign} update={update} />
                 <section className="section">
                   <h2>Backup</h2>
                   <p className="muted small" style={{ marginTop: 4 }}>

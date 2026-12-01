@@ -12,6 +12,7 @@ import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
+import { safetyOf, tapXCard, type Safety } from "./safety.js";
 import { publicChat, sayInChat, type ChatLine, type ChatMacro, type RandomTable } from "./chat.js";
 import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
@@ -103,6 +104,10 @@ export interface HostCampaign {
   macros?: ChatMacro[];
   /** The DM's random tables and decks, rolled on from the chat. Prepared, so kept in backups. DM-only. */
   randomTables?: RandomTable[];
+  /** Lines, veils and the X-card (safety.ts). Prepared, so kept in backups. */
+  safety?: Safety;
+  /** When a player last tapped the X-card: never who. Play state. */
+  xcardAt?: string;
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */
@@ -215,6 +220,11 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
   if (m.t === "template" || m.t === "template-remove") {
     const by = { kind: "member" as const, id: from };
     const next = m.t === "template" ? placeTemplate(campaign, by, m.template, newId) : removeTemplate(campaign, by, m.id);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
+  if (m.t === "xcard") {
+    const next = campaign.members[from] ? tapXCard(campaign) : null;
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
 
@@ -343,7 +353,7 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
     msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer), drawings: publicDrawings(campaign, viewer), pings: publicPings(campaign) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
-    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) })] : []),
+    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) }), msg({ t: "safety", ...safetyOf(campaign) })] : []),
   ];
 }
 
