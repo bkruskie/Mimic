@@ -2,6 +2,7 @@
  * Campaign files: a DM's backup of a campaign, and the way to move it to another device. Everything in an
  * imported file is checked; characters go through the ruleset's own import checks.
  */
+import { readClock } from "./clock.js";
 import { readSafety } from "./safety.js";
 import { parseMadePlan } from "./map.js";
 import { MACROS_MAX, TABLES_MAX, parseMacro, parseRandomTable, type ChatMacro, type RandomTable } from "./chat.js";
@@ -178,6 +179,7 @@ export function importCampaign(
       ...(Array.isArray(c.macros) && c.macros.length ? { macros: c.macros.map(parseMacro).filter((m): m is ChatMacro => m !== null).slice(0, MACROS_MAX) } : {}),
       ...(Array.isArray(c.randomTables) && c.randomTables.length ? { randomTables: c.randomTables.map(parseRandomTable).filter((t): t is RandomTable => t !== null).slice(0, TABLES_MAX) } : {}),
       ...(readSafety(c.safety) ? { safety: readSafety(c.safety)! } : {}),
+      ...(readClock(c.clock) ? { clock: readClock(c.clock)! } : {}),
       seen: {},
       createdAt: typeof c.createdAt === "string" ? c.createdAt : now,
       updatedAt: now,

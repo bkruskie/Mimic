@@ -85,6 +85,8 @@ interface TableState {
   world: PublicWorldEntry[];
   /** The table's lines and veils, and whether the X-card is on. */
   safety: { lines: string; veils: string; xcard: boolean } | null;
+  /** The time in the game world, when the DM shows it: "Day 3, 2:05 pm (afternoon)". */
+  clock: string | null;
   /** Taps the X-card: the DM's side is told someone did, never who. */
   xcard: () => void;
   /** The table chat as this player may read it. */
@@ -167,6 +169,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [world, setWorld] = useState<PublicWorldEntry[]>([]);
   const [chat, setChat] = useState<PublicChatLine[]>([]);
   const [safety, setSafety] = useState<{ lines: string; veils: string; xcard: boolean } | null>(null);
+  const [clock, setClock] = useState<string | null>(null);
   const knownWorld = useRef<Set<string> | null>(null);
   // A handout or picture the DM hides again takes the picture with it.
   useEffect(() => {
@@ -323,6 +326,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         else if (m.t === "combat") setCombat(m.combat);
         else if (m.t === "chat") setChat(m.lines.filter(isPublicChatLine));
         else if (m.t === "safety") setSafety({ lines: m.lines, veils: m.veils, xcard: m.xcard });
+        else if (m.t === "clock") setClock(m.text);
         else if (m.t === "sound") setSoundOffered(m.on);
         else if (m.t === "world") {
           const fresh = m.entries.filter((e) => knownWorld.current && !knownWorld.current.has(e.id));
@@ -579,8 +583,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, safety, xcard, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, safety, clock, xcard, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, safety, clock, xcard, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
   );
   return (
     <TableContext.Provider value={value}>

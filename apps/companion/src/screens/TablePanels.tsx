@@ -88,6 +88,12 @@ export function PartyPanel({ onLeft }: { onLeft?: () => void }) {
               : "Connecting…"}
         </p>
       )}
+      {table.clock && (
+        <p className="table-clock">
+          <span className="visually-hidden">Time in the game: </span>
+          {table.clock}
+        </p>
+      )}
       {table.seat?.lan && table.status !== "connected" && (
         <button className="btn btn-primary" onClick={() => go({ name: "join", code: null })}>
           Scan a new code

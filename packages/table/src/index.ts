@@ -25,3 +25,4 @@ export * from "./chat.js";
 export * from "./events.js";
 export * from "./uvtt.js";
 export * from "./safety.js";
+export * from "./clock.js";

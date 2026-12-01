@@ -13,6 +13,7 @@ import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
 import { safetyOf, tapXCard, type Safety } from "./safety.js";
+import { clockOf, describeClock, type GameClock } from "./clock.js";
 import { publicChat, sayInChat, type ChatLine, type ChatMacro, type RandomTable } from "./chat.js";
 import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
@@ -106,6 +107,8 @@ export interface HostCampaign {
   randomTables?: RandomTable[];
   /** Lines, veils and the X-card (safety.ts). Prepared, so kept in backups. */
   safety?: Safety;
+  /** The time in the world (clock.ts). */
+  clock?: GameClock;
   /** When a player last tapped the X-card: never who. Play state. */
   xcardAt?: string;
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
@@ -353,7 +356,7 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
     msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer), drawings: publicDrawings(campaign, viewer), pings: publicPings(campaign) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
-    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) }), msg({ t: "safety", ...safetyOf(campaign) })] : []),
+    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) }), msg({ t: "safety", ...safetyOf(campaign) }), msg({ t: "clock", text: clockOf(campaign).shown ? describeClock(clockOf(campaign).minutes) : null })] : []),
   ];
 }
 

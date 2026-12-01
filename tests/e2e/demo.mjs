@@ -244,6 +244,14 @@ try {
   await ev.getByRole("checkbox", { name: "A secret: it happens only if the party finds it" }).check();
   await ev.getByLabel("Check to ask for").fill("Intelligence (Investigation)");
   await ev.getByRole("button", { name: "Add event" }).click();
+  await sceneForm.getByRole("button", { name: "Add an event" }).click();
+  ev = sceneForm.getByRole("group", { name: "New event" });
+  await ev.getByLabel("Event name").fill("The tide turns");
+  await ev.getByLabel("Words to read, in the chat as narration").fill("The tide turns, and the causeway floods.");
+  await ev.getByLabel("When").selectOption("time");
+  await ev.getByLabel("Hour (0–23)").fill("9");
+  await ev.getByRole("button", { name: "Add event" }).click();
+  check(/The tide turns[\s\S]*When the clock reaches Day 1, 9:00 am/.test(await sceneForm.getByRole("list", { name: "Events" }).innerText()), "an event can wait for a time on the game clock");
   check(/The lens flares[\s\S]*When the scene begins[\s\S]*The keeper's log[\s\S]*Right after The lens flares/.test(await sceneForm.getByRole("list", { name: "Events" }).innerText()), "the DM plans two events in the last scene");
   await shot(dm.page, "dm-scene-events");
   await sceneForm.getByRole("button", { name: "Save scene" }).click();
@@ -257,6 +265,9 @@ try {
   await shot(dm.page, "dm-event-check");
   await ask.getByRole("button", { name: "They found it" }).click();
   await eventually(async () => (await ana.page.getByText("New handout: The lighthouse keeper's log").count()) > 0, "they find it, and the log reaches Ana");
+  check(!/causeway floods/.test(await anaChat.innerText()), "the tide waits for its time");
+  await dm.page.getByRole("region", { name: "Game clock" }).getByRole("button", { name: "+1 hour" }).click();
+  await eventually(async () => /causeway floods/.test(await anaChat.innerText()), "the DM moves the clock to 9 am and the tide turns for Ana");
 
   // ----- Keys for the map tools in Play -----
   await dm.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: "Move tokens" }).click();
