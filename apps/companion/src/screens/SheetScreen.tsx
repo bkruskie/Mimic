@@ -16,6 +16,7 @@ import { Portrait } from "./VaultScreen";
 import { Drawer } from "../components/Drawer";
 import { CombatBanner, JournalDrawer, PartyDrawer, RollsGoTo, SENT_TO_TEXT, tableStatusText } from "./TablePanels";
 import { TableView, useWideTable } from "./TableView";
+import { DiceTumble } from "../dice3d/DiceTumble";
 
 export { Drawer };
 
@@ -302,7 +303,8 @@ export function SheetScreen({ id }: { id: string }) {
         </nav>
       )}
 
-      {roller.shown && (
+      {roller.tumbling && <DiceTumble result={roller.tumbling} onDone={roller.endTumble} />}
+      {roller.shown && !roller.tumbling && (
         <RollDrawer
           shown={roller.shown}
           ask={lastAsk}

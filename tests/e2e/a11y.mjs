@@ -592,6 +592,14 @@ try {
   await (await chooser).setFiles(join(FIXTURES, "wren.mimicbox-character"));
   await player.getByText(/^Imported /).waitFor();
   await audit(player, "vault");
+  const openDiceSettings = async () => {
+    if ((await player.getByRole("dialog").count()) > 0) return;
+    await player.getByRole("button", { name: "Dice settings" }).click();
+    await player.getByRole("dialog").waitFor();
+  };
+  await openDiceSettings();
+  await audit(player, "dialog-dice-settings", { prepare: openDiceSettings });
+  await player.keyboard.press("Escape");
 
   console.log("DM studio");
   await dm.goto(`${base}studio.html?relay=${encodeURIComponent(relayUrl)}`);

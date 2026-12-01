@@ -20,6 +20,10 @@ The studio turns PDF handouts into page pictures with PDF.js (`pdfjs-dist`), Cop
 
 The browser tests' PDF, `tests/e2e/fixtures/letter.pdf`, is original: `tests/e2e/fixtures/make-pdf.mjs` writes it.
 
+## 3D dice
+
+The 3D dice (`apps/companion/public/dice/`, and the face table `apps/companion/src/dice3d/faces.gen.ts`) are converted from "Polyhedral Dice Set for DnD" by bronkula, https://www.thingiverse.com/thing:3472349, itself remixed from Tim Edwards' "OpenSCAD Polyhedral Dice", https://www.thingiverse.com/thing:1043661. The set is licensed under Creative Commons Attribution (CC BY, https://creativecommons.org/licenses/by/); its LICENSE.txt reads "licensed under Creative Commons - Attribution" and names no version. Changes: the STL meshes were welded, centred, scaled, quantised to 16 bits and split into body and numbers by `tools/dice/convert.mjs`. The app shows this credit beside the SRD's.
+
 ## Fonts and icons
 
 Any bundled fonts and icons are listed here with their licences as they are added.

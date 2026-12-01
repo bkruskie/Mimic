@@ -1,7 +1,7 @@
 /**
  * The DM's page: campaigns kept on this device, and hosting one so players can join from their sheets.
  */
-import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice } from "@mimicbox/dice";
+import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice, type RollResult } from "@mimicbox/dice";
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, creatureMonster, derive, homebrewCreatureId, newId, srdContent as content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import {
   CampaignImportError,
@@ -59,6 +59,10 @@ import { deleteCampaign, deleteImage, getCampaign, listCampaigns, loadImage, loa
 import { MapEditor, MapsPanel } from "./MapsPanel";
 import { SessionPlay, SessionsPanel } from "./Sessions";
 import { ThemePicker } from "../components/ThemePicker";
+import { DICE_CREDIT } from "../dice3d/credit";
+import { DiceSettings } from "../dice3d/DiceSettings";
+import { DiceTumble } from "../dice3d/DiceTumble";
+import { shouldTumble } from "../dice3d/settings";
 import { ScenePlay, ScenesPanel } from "./Scenes";
 import { TableArt } from "./TableArt";
 import { SoundPanel, stopAllSound } from "./Sounds";
@@ -522,6 +526,14 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                     For this device. Light suits a bright room or a projector; the table display opened from here follows it.
                   </p>
                   <ThemePicker />
+                </section>
+                <section className="section">
+                  <h2>Dice</h2>
+                  <p className="muted small" style={{ marginTop: 4 }}>
+                    For this device, like the theme.
+                  </p>
+                  <DiceSettings />
+                  <p className="muted small">{DICE_CREDIT}</p>
                 </section>
                 <section className="section">
                   <h2>Backup</h2>
@@ -1010,6 +1022,8 @@ export function DmDice({
 }) {
   const [label, setLabel] = useState("");
   const [expression, setExpression] = useState("1d20");
+  // A roll tumbling as 3D dice. It is already in the log; the dice only show it.
+  const [tumbling, setTumbling] = useState<RollResult | null>(null);
   let problem: string | null = null;
   try {
     parseDice(expression);
@@ -1020,6 +1034,7 @@ export function DmDice({
     const result = rollDice(expression);
     const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
     onRoll({ by: "DM", characterName: "DM", label: label.trim() || expression, expression, total: result.total, breakdown: describeRoll(result), visibility, ...(flag ? { flag } : {}) });
+    if (shouldTumble(result)) setTumbling(result);
   };
   return (
     <section className="section panel">
@@ -1044,6 +1059,7 @@ export function DmDice({
         </button>
       </div>
       <p className="muted small">{secretNote}</p>
+      {tumbling && <DiceTumble result={tumbling} onDone={() => setTumbling(null)} />}
     </section>
   );
 }

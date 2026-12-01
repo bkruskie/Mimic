@@ -3289,3 +3289,49 @@ body,
 .creature-action > .btn {
   margin-top: 8px;
 }
+
+/* 3D dice: the overlay they tumble on, over whatever screen rolled them. Tapping it skips to the result. */
+.dice-tumble {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: var(--scrim);
+  cursor: pointer;
+  touch-action: none;
+}
+.dice-tumble .dice-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Dice settings: presets with a swatch of the die and its numbers, and the person's own colours. */
+.dice-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dice-swatch {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--edge);
+}
+.dice-swatch i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dice-custom {
+  align-items: end;
+  gap: 12px;
+}
+.dice-colour input[type="color"] {
+  width: 88px;
+  min-height: var(--target);
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  background: var(--lid);
+}

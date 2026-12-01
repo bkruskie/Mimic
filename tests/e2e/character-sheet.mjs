@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { mkdirSync, readFileSync, existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import sharp from "sharp";
 
 const DIST = resolve("apps/companion/dist");
 const SHOTS = resolve("tests/e2e/screenshots");
@@ -193,6 +194,54 @@ try {
   await shot("roll-custom");
   await page.keyboard.press("Escape");
 
+  // 3D dice, on by default: the roll tumbles over the screen, settles, then the same result display shows.
+  const tumble = page.locator(".dice-tumble");
+  const rollD20 = async () => {
+    await page.getByRole("button", { name: "Roll dice" }).click();
+    await page.getByRole("button", { name: "d20", exact: true }).click();
+  };
+  await rollD20();
+  await tumble.locator("canvas").waitFor({ state: "visible" });
+  check((await page.locator(".roll-result").count()) === 0, "3D dice: a roll tumbles on a canvas, with the result held back");
+  await page.waitForTimeout(400);
+  // The dark scrim dims the sheet beneath; only the lit ivory dice are this bright.
+  const { data } = await sharp(await page.screenshot({ timeout: 3000 })).raw().toBuffer({ resolveWithObject: true });
+  let bright = 0;
+  for (let i = 0; i < data.length; i += 3) if (data[i] + data[i + 1] + data[i + 2] > 480) bright++;
+  check(bright > 400, `the dice are drawn on the canvas (${bright} bright pixels)`);
+  await shot("dice-3d");
+  await page.locator(".roll-result .total").waitFor();
+  check((await tumble.count()) === 0, "the dice clear away by themselves and the result shows");
+  const tumbled = Number(await page.locator(".roll-result .total").innerText());
+  const tumbledBreakdown = await page.locator(".roll-result .breakdown").innerText();
+  check(tumbled >= 1 && tumbled <= 20 && tumbledBreakdown === `1d20: [${tumbled}] = ${tumbled}`, `the result display is the same as before (${tumbledBreakdown})`);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  check(new RegExp(`^${tumbled}\\b`).test(await page.getByRole("list", { name: "Your rolls" }).locator("li").first().innerText()), "and the roll is in the history");
+  await page.keyboard.press("Escape");
+  // A tap skips straight to the result.
+  await rollD20();
+  await tumble.locator("canvas").waitFor({ state: "visible" });
+  const tapped = Date.now();
+  await tumble.click();
+  await page.locator(".roll-result .total").waitFor({ timeout: 1000 });
+  check((await tumble.count()) === 0, `a tap skips the dice to the result (${Date.now() - tapped} ms)`);
+  await page.keyboard.press("Escape");
+  // A percentile roll shows the 00 die and a d10.
+  await page.getByRole("button", { name: "Roll dice" }).click();
+  await page.getByRole("button", { name: "d100", exact: true }).click();
+  await tumble.locator("canvas").waitFor({ state: "visible" });
+  await page.waitForTimeout(900);
+  await shot("dice-3d-percentile");
+  await page.locator(".roll-result .total").waitFor();
+  await page.keyboard.press("Escape");
+  // Reduced motion: no dice, the result straight away.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await rollD20();
+  await page.locator(".roll-result .total").waitFor({ timeout: 500 });
+  check((await tumble.count()) === 0, "with reduced motion the result shows at once, with no dice");
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ reducedMotion: null });
+
   // Back to the vault: the character is listed.
   await page.getByRole("button", { name: "Back to the vault" }).click();
   await page.getByText("Rogue 3 (Thief), Elf (Wood Elf)").waitFor();
@@ -213,6 +262,30 @@ try {
   await page.getByRole("button", { name: "Back to the vault" }).click();
   await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
   check((await themeOf()) === "dark", "Dark switches back");
+
+  // Dice settings, for this device: colours and whether 3D dice show.
+  await tap("button", "Dice settings");
+  const diceColours = page.getByRole("group", { name: "Dice colours" });
+  check((await diceColours.getByRole("button", { name: "Ivory" }).getAttribute("aria-pressed")) === "true", "dice start ivory with black numbers");
+  await diceColours.getByRole("button", { name: "Ruby" }).click();
+  check((await page.getByLabel("Die colour").inputValue()) === "#9e1b34", "Ruby sets the die colour");
+  await page.getByLabel("Number colour").fill("#33ff66");
+  check((await diceColours.locator('[aria-pressed="true"]').count()) === 0 && (await page.getByText("Your own colours").isVisible()), "a custom number colour leaves the presets");
+  await shot("dice-settings");
+  await page.getByLabel("Show 3D dice").uncheck();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.getByText("Rogue 3 (Thief), Elf (Wood Elf)").click();
+  await page.getByRole("button", { name: "Roll dice" }).click();
+  await page.getByRole("button", { name: "d6", exact: true }).click();
+  await page.locator(".roll-result .total").waitFor({ timeout: 500 });
+  check((await page.locator(".dice-tumble").count()) === 0, "with Show 3D dice off, rolls show the result at once (remembered after a reload)");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Back to the vault" }).click();
+  await tap("button", "Dice settings");
+  await page.getByLabel("Show 3D dice").check();
+  await page.getByRole("group", { name: "Dice colours" }).getByRole("button", { name: "Ivory" }).click();
+  await page.keyboard.press("Escape");
 
   // ----- A spellcaster: Human Wizard (Sage), standard array -----
   await tap("button", "Build a character");
