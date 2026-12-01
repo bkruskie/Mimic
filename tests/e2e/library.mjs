@@ -67,11 +67,16 @@ async function eventually(fn, message, timeout = 20000) {
 }
 
 /** The DM's studio: Play mode, or a Prepare tab. */
-async function dmTo(page, place) {
+/** Play's side panel shows one tab at a time on a wide screen (ADR 0010); a phone shows everything below the map. */
+async function playTab(page, name) {
+  const tab = page.getByRole("tablist", { name: "Play panel" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function dmTo(page, place, panelTab) {
   const mode = place === "play" ? "Play" : "Prepare";
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
-  if (place === "play") return;
+  if (place === "play") return panelTab && playTab(page, panelTab);
   const names = { maps: "Maps", encounters: "Encounters", library: "Library", players: "Players" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
@@ -223,7 +228,7 @@ try {
   check(/2 Goblin Warrior, 1 Bog hag \(hidden\)/.test(await dm.page.getByRole("region", { name: "Encounters" }).innerText()), "hidden from players");
 
   // ----- Run it: the creature fights, and its attack rolls in secret -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Fight");
   await dm.page.getByRole("button", { name: "Run Docks ambush" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
   await eventually(async () => /Bog hag/.test(await order.innerText()) && (await order.getByText(/^Goblin Warrior \d$/).count()) === 2, "Run starts the fight with the goblins and the DM's creature");
@@ -243,6 +248,7 @@ try {
   check(dmg >= 5 && dmg <= 15, `and its damage rolls 2d6+3 (${dmg})`);
   await shot(dm.page, "fight-stat-block");
   await dm.page.keyboard.press("Escape");
+  await playTab(dm.page, "Chat");
   await eventually(async () => /Claws attack/.test(await dm.page.locator("body").innerText()), "the DM's roll log keeps the secret rolls");
   await alice.page.waitForTimeout(1000);
   check(!/Claws|Bog hag/.test(await alice.page.locator("body").innerText()), "Alice never sees the creature's rolls or name");

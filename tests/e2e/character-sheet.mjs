@@ -222,7 +222,7 @@ try {
   await rollD20();
   await tumble.locator("canvas").waitFor({ state: "visible" });
   const tapped = Date.now();
-  await tumble.click();
+  await tumble.dispatchEvent("pointerdown"); // no wait for "stable": a slow machine renders the dice in few frames
   await page.locator(".roll-result .total").waitFor({ timeout: 1000 });
   check((await tumble.count()) === 0, `a tap skips the dice to the result (${Date.now() - tapped} ms)`);
   await page.keyboard.press("Escape");

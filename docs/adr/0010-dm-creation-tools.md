@@ -25,5 +25,5 @@ Today the DM's studio is two places. Prepare is a row of tabs with a form page e
 
 - The studio's layout changes for everyone: every Prepare and Play feature moves into the new frame, and the browser tests and accessibility audit move with it. It lands in slices that keep the tests passing, the play view first.
 - A map made in Mimic Box carries real walls, doors and lights, so it needs no lining up afterwards; an imported picture still works as today.
-- The map renderer moves to PixiJS, which the phone benchmark has to keep passing.
+- The map renderer moves to PixiJS, which the phone benchmark has to keep passing. (Nov 30, 2026: the battle map creator's first slice draws its picture as SVG in the browser, from the same plan code as the demo maps, and cuts it into tiles like any map; PixiJS waits until a creation tool needs live rendering the browser's SVG can't keep up with.)
 - The art library grows only as fast as it can be drawn by code, so it starts small and plain, and grows by theme (tavern, dungeon, wilds, harbour).

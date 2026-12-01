@@ -30,7 +30,7 @@ export function shade(hex: string, amount: number): string {
   return `#${ch.map((c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, "0")).join("")}`;
 }
 
-const GROUND: Record<Terrain, string> = {
+export const GROUND: Record<Terrain, string> = {
   "#": "#3a2c22",
   o: "#6d675e",
   D: "#6d675e",
@@ -43,6 +43,10 @@ const GROUND: Record<Terrain, string> = {
   ".": "#6a655c",
   ",": "#584e42",
   S: "#6a655c",
+  g: "#4f6b32",
+  s: "#c2a875",
+  n: "#dfe7ec",
+  l: "#3a1a12",
 };
 
 const filters = (H: number) => `
@@ -69,7 +73,7 @@ export function mapSvg(l: DemoLayout): string {
   const rws = planRows(l);
   const W = cols * S;
   const H = rws * S;
-  const rand = seeded(l.key === "docks" ? 1913 : 2207);
+  const rand = seeded(l.seed ?? (l.key === "docks" ? 1913 : 2207));
   const at = (x: number, y: number) => terrainAt(l, x, y);
   const out: string[] = [];
   const push = (s: string) => out.push(s);
@@ -96,6 +100,10 @@ export function mapSvg(l: DemoLayout): string {
       else if (base === "." || base === "S") push(flagstones(X, Y, S, rand));
       else if (base === "q") push(quay(X, Y, S, rand, y));
       else if (base === "a" || base === ",") push(dirt(X, Y, S, rand, base === ","));
+      else if (base === "g") push(grass(X, Y, S, rand));
+      else if (base === "s") push(sand(X, Y, S, rand));
+      else if (base === "n") push(snow(X, Y, S, rand));
+      else if (base === "l") push(lava(X, Y, S, rand));
     }
   }
   push(planks(l, "=", "across", rand));
@@ -119,10 +127,12 @@ export function mapSvg(l: DemoLayout): string {
   for (const d of l.decor) push(decor(d, S, rand));
   push(`<rect width="${W}" height="${H}" filter="url(#grain)" opacity="0.5"/>`);
   if (l.look === "under") push(`<rect width="${W}" height="${H}" fill="url(#vignette)"/>`);
+  // Lava glows through everything above it.
+  for (let y = 0; y < rws; y++) for (let x = 0; x < cols; x++) if (at(x, y) === "l") push(`<circle cx="${x * S + S / 2}" cy="${y * S + S / 2}" r="${S * 0.9}" fill="url(#glow)" opacity="0.7"/>`);
   for (const d of l.decor) {
     const cx = (d.x + (d.w ?? 1) / 2) * S;
     const cy = (d.y + (d.h ?? 1) / 2) * S;
-    if (d.kind === "lamppost" || d.kind === "brazier") push(`<circle cx="${cx}" cy="${cy}" r="${S * 2.4}" fill="url(#glow)"/>`);
+    if (d.kind === "lamppost" || d.kind === "brazier" || d.kind === "campfire") push(`<circle cx="${cx}" cy="${cy}" r="${S * 2.4}" fill="url(#glow)"/>`);
     if (d.kind === "glow") push(`<circle cx="${cx}" cy="${cy}" r="${S * 1.8}" fill="url(#seaglow)"/>`);
     if (d.kind === "lens") push(`<circle cx="${cx}" cy="${cy}" r="${S * 1.4}" fill="url(#glow)"/>`);
   }
@@ -183,6 +193,48 @@ function quay(X: number, Y: number, S: number, rand: () => number, row: number):
       if (x1 - x0 < 2) continue;
       o += `<rect x="${r1(x0 + 1)}" y="${r1(Y + top + 1)}" width="${r1(x1 - x0 - 2)}" height="${r1(S / 2 - 2)}" fill="${shade("#8b826f", (rand() - 0.5) * 0.25)}" stroke="#3f382f" stroke-width="1.5"/>`;
     }
+  }
+  return o;
+}
+
+function grass(X: number, Y: number, S: number, rand: () => number): string {
+  let o = "";
+  for (let i = 0; i < 14; i++) {
+    const x = X + rand() * S;
+    const y = Y + rand() * S;
+    const h = 4 + rand() * 7;
+    const lean = (rand() - 0.5) * 6;
+    o += `<path d="M${r1(x)} ${r1(y)}l${r1(lean)} ${r1(-h)}M${r1(x + 2)} ${r1(y)}l${r1(lean + 2)} ${r1(-h * 0.8)}" stroke="${shade("#6f8f44", (rand() - 0.5) * 0.4)}" stroke-width="1.6" stroke-linecap="round"/>`;
+  }
+  if (rand() < 0.12) o += `<circle cx="${r1(X + rand() * S)}" cy="${r1(Y + rand() * S)}" r="2.2" fill="${["#e8d36a", "#e7e2d4", "#c77dff"][Math.floor(rand() * 3)]}"/>`;
+  return o;
+}
+
+function sand(X: number, Y: number, S: number, rand: () => number): string {
+  let o = "";
+  for (let i = 0; i < 16; i++) o += `<circle cx="${r1(X + rand() * S)}" cy="${r1(Y + rand() * S)}" r="${r1(0.8 + rand() * 1.4)}" fill="${shade("#b69a66", (rand() - 0.5) * 0.4)}"/>`;
+  if (rand() < 0.3) o += `<path d="M${r1(X + rand() * S * 0.3)} ${r1(Y + S * (0.3 + rand() * 0.4))}q${r1(S * 0.3)} -6 ${r1(S * 0.6)} 0" stroke="#a88d5c" stroke-width="1.5" fill="none" opacity="0.6"/>`;
+  return o;
+}
+
+function snow(X: number, Y: number, S: number, rand: () => number): string {
+  let o = "";
+  for (let i = 0; i < 5; i++) o += `<circle cx="${r1(X + rand() * S)}" cy="${r1(Y + rand() * S)}" r="${r1(4 + rand() * 9)}" fill="${shade("#cbd8df", (rand() - 0.5) * 0.12)}" opacity="0.7"/>`;
+  return o;
+}
+
+function lava(X: number, Y: number, S: number, rand: () => number): string {
+  let o = "";
+  for (let i = 0; i < 3; i++) {
+    let x = X + rand() * S;
+    let y = Y + rand() * S;
+    let d = `M${r1(x)} ${r1(y)}`;
+    for (let k = 0; k < 3; k++) {
+      x = Math.max(X, Math.min(X + S, x + (rand() - 0.5) * S * 0.6));
+      y = Math.max(Y, Math.min(Y + S, y + (rand() - 0.5) * S * 0.6));
+      d += `L${r1(x)} ${r1(y)}`;
+    }
+    o += `<path d="${d}" stroke="#ff8a2a" stroke-width="${r1(2 + rand() * 3)}" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#ffd36a" stroke-width="1" fill="none"/>`;
   }
   return o;
 }
@@ -462,6 +514,61 @@ function decor(d: Decor, S: number, rand: () => number): string {
         .join("");
     case "glow":
       return `<circle cx="${cx - 10}" cy="${cy - 6}" r="5" fill="#9fe6d6"/><circle cx="${cx + 8}" cy="${cy + 4}" r="4" fill="#9fe6d6"/><circle cx="${cx + 2}" cy="${cy - 14}" r="3" fill="#c8f4ea"/>`;
+    case "tree": {
+      const R = Math.min(W, H) * 0.5;
+      let o = `<circle cx="${cx + 6}" cy="${cy + 8}" r="${r1(R * 0.95)}" fill="#000" opacity="0.35" filter="url(#blur2)"/>`;
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + rand();
+        o += `<circle cx="${r1(cx + Math.cos(a) * R * 0.45)}" cy="${r1(cy + Math.sin(a) * R * 0.45)}" r="${r1(R * (0.42 + rand() * 0.12))}" fill="${shade("#3f6a2e", (rand() - 0.5) * 0.25)}" stroke="#1f3417" stroke-width="2"/>`;
+      }
+      return o + `<circle cx="${cx - R * 0.15}" cy="${cy - R * 0.2}" r="${r1(R * 0.4)}" fill="#5c8a3e"/><circle cx="${cx - R * 0.25}" cy="${cy - R * 0.3}" r="${r1(R * 0.18)}" fill="#76a24f"/>`;
+    }
+    case "pine": {
+      const R = Math.min(W, H) * 0.48;
+      let o = `<circle cx="${cx + 5}" cy="${cy + 7}" r="${r1(R)}" fill="#000" opacity="0.35" filter="url(#blur2)"/>`;
+      for (const [k, tone] of [[1, "#1f3f2c"], [0.7, "#2c5a3c"], [0.4, "#3f7a4f"]] as const) {
+        let d = "";
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          const rr = R * k * (i % 2 ? 0.62 : 1);
+          d += `${i ? "L" : "M"}${r1(cx + Math.cos(a) * rr)} ${r1(cy + Math.sin(a) * rr)}`;
+        }
+        o += `<path d="${d}Z" fill="${tone}" stroke="#14261a" stroke-width="1.5"/>`;
+      }
+      return o;
+    }
+    case "bush": {
+      let o = "";
+      for (const [dx, dy] of [[-8, 2], [7, 4], [0, -7]] as const) o += `<circle cx="${cx + dx}" cy="${cy + dy}" r="${S * 0.22}" fill="${shade("#4a6e2e", (rand() - 0.5) * 0.3)}" stroke="#22361a" stroke-width="1.5"/>`;
+      return o + `<circle cx="${cx - 5}" cy="${cy - 2}" r="2.5" fill="#c93d62"/><circle cx="${cx + 6}" cy="${cy + 5}" r="2.5" fill="#c93d62"/>`;
+    }
+    case "boulder":
+      return `<path d="M${X + W * 0.15} ${Y + H * 0.6}L${X + W * 0.25} ${Y + H * 0.2}L${X + W * 0.6} ${Y + H * 0.12}L${X + W * 0.88} ${Y + H * 0.42}L${X + W * 0.78} ${Y + H * 0.85}L${X + W * 0.35} ${Y + H * 0.9}Z" fill="#77716b" stroke="${ink}" stroke-width="2.5"/><path d="M${X + W * 0.25} ${Y + H * 0.2}L${X + W * 0.6} ${Y + H * 0.12}L${X + W * 0.5} ${Y + H * 0.45}L${X + W * 0.3} ${Y + H * 0.5}Z" fill="#938d86"/>`;
+    case "campfire": {
+      let o = "";
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        o += `<circle cx="${r1(cx + Math.cos(a) * S * 0.3)}" cy="${r1(cy + Math.sin(a) * S * 0.3)}" r="${r1(S * 0.08)}" fill="#6d675e" stroke="${ink}" stroke-width="1"/>`;
+      }
+      return o + `<path d="M${cx - S * 0.18} ${cy + S * 0.1}L${cx + S * 0.18} ${cy - S * 0.1}M${cx - S * 0.18} ${cy - S * 0.1}L${cx + S * 0.18} ${cy + S * 0.1}" stroke="#4a3220" stroke-width="5" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="${S * 0.16}" fill="#f0a040" filter="url(#blur2)"/><circle cx="${cx}" cy="${cy}" r="${S * 0.08}" fill="#ffd98a"/>`;
+    }
+    case "tent":
+      return `<path d="M${X + 4} ${Y + H - 4}L${cx} ${Y + 4}L${X + W - 4} ${Y + H - 4}Z" fill="#a8946a" stroke="${ink}" stroke-width="2.5"/><path d="M${cx} ${Y + 4}L${cx} ${Y + H - 4}" stroke="#6e5c3c" stroke-width="2"/><path d="M${cx - 6} ${Y + H - 4}L${cx} ${Y + H * 0.55}L${cx + 6} ${Y + H - 4}Z" fill="#2a1d14"/>`;
+    case "well":
+      return `<circle cx="${cx}" cy="${cy}" r="${S * 0.42}" fill="#77716b" stroke="${ink}" stroke-width="2.5"/><circle cx="${cx}" cy="${cy}" r="${S * 0.27}" fill="#123039" stroke="#3f3a35" stroke-width="2"/><path d="M${cx - S * 0.45} ${cy}H${cx + S * 0.45}" stroke="#5a3d26" stroke-width="4"/>`;
+    case "fence": {
+      const along = W >= H;
+      let o = along ? `<path d="M${X} ${cy - 4}H${X + W}M${X} ${cy + 4}H${X + W}" stroke="#6e4b2e" stroke-width="3"/>` : `<path d="M${cx - 4} ${Y}V${Y + H}M${cx + 4} ${Y}V${Y + H}" stroke="#6e4b2e" stroke-width="3"/>`;
+      const n = Math.round((along ? W : H) / (S / 2));
+      for (let i = 0; i <= n; i++) o += along ? `<rect x="${r1(X + (i * W) / n - 3)}" y="${cy - 7}" width="6" height="14" fill="#5a3d26" stroke="${ink}" stroke-width="1"/>` : `<rect x="${cx - 7}" y="${r1(Y + (i * H) / n - 3)}" width="14" height="6" fill="#5a3d26" stroke="${ink}" stroke-width="1"/>`;
+      return o;
+    }
+    case "cart":
+      return `<rect x="${X + 8}" y="${Y + 10}" width="${W - 16}" height="${H - 20}" rx="3" fill="#8a6440" stroke="${ink}" stroke-width="2.5"/><path d="M${X + 14} ${Y + 10}V${Y + H - 10}M${X + W - 14} ${Y + 10}V${Y + H - 10}" stroke="#5a3d26" stroke-width="2"/><rect x="${X + W * 0.25}" y="${Y + 2}" width="10" height="${H - 4}" rx="2" fill="#3b2a1c"/><rect x="${X + W * 0.7}" y="${Y + 2}" width="10" height="${H - 4}" rx="2" fill="#3b2a1c"/>`;
+    case "statue":
+      return `<rect x="${X + 6}" y="${Y + 6}" width="${W - 12}" height="${H - 12}" fill="#8a847a" stroke="${ink}" stroke-width="2.5"/><circle cx="${cx}" cy="${cy}" r="${S * 0.24}" fill="#b0aaa0" stroke="#4a4640" stroke-width="2"/><circle cx="${cx}" cy="${cy - S * 0.05}" r="${S * 0.1}" fill="#cfc9bf"/>`;
+    case "grave":
+      return `<rect x="${X + W * 0.3}" y="${Y + 6}" width="${W * 0.4}" height="${H * 0.25}" rx="6" fill="#8a847a" stroke="${ink}" stroke-width="2"/><rect x="${X + W * 0.28}" y="${Y + H * 0.35}" width="${W * 0.44}" height="${H * 0.55}" fill="#5a4836" stroke="#3a2c22" stroke-width="1.5"/>`;
   }
 }
 
@@ -582,4 +689,11 @@ function cisternArt(W: number, H: number, rand: () => number): { defs: string; s
   svg += `<circle cx="${lx}" cy="${ly}" r="104" fill="#9fd0d9" fill-opacity="0.35" stroke="#c9973f" stroke-width="12"/>`;
   for (const k of [84, 64, 44, 24]) svg += `<circle cx="${lx}" cy="${ly}" r="${k}" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3"/>`;
   return { defs, svg };
+}
+
+/** One thing from the map maker's palette, drawn on a plain floor square: its button's picture. */
+export function decorPreview(kind: Decor["kind"], look: DemoLayout["look"] = "town"): string {
+  const S = 64;
+  const d: Decor = { kind, x: 0, y: 0 };
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><defs>${filters(S)}</defs><rect width="${S}" height="${S}" fill="${look === "town" ? GROUND["="] : GROUND[","]}"/>${decor(d, S, seeded(3))}</svg>`;
 }

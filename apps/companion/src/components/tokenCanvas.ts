@@ -68,6 +68,8 @@ export interface TokenLook {
   brass: string;
   /** Condition names by token id (tokenConditions): a token with any gets a marker with their number. */
   conditions?: ReadonlyMap<string, readonly string[]> | null;
+  /** The DM's view: creatures' hit points by token id, drawn as a bar under each token. */
+  health?: ReadonlyMap<string, { hp: number; max: number }> | null;
   /** A creature's figure drawn at a size in canvas pixels (figures.ts), or null to draw its initials instead. */
   sprite: (figure: Figure, pixels: number) => CanvasImageSource | null;
 }
@@ -156,6 +158,19 @@ export function drawTokens(ctx: CanvasRenderingContext2D, placed: PlacedToken[],
       ctx.fillStyle = "#241a26";
       ctx.font = `700 ${br * (n.length > 1 ? 1.05 : 1.3)}px ${look.font}`;
       ctx.fillText(n, bx, by + br * 0.06);
+    }
+    // Its hit points, for the DM: a bar under the token, its length the share left. The token's button says the numbers.
+    const health = look.health?.get(t.id);
+    if (health && health.max > 0) {
+      const share = Math.max(0, Math.min(1, health.hp / health.max));
+      const w = r * 1.7;
+      const h = Math.max(4 * px, r * 0.16);
+      const x = cx - w / 2;
+      const y = cy + r + 2 * px;
+      ctx.fillStyle = "#241a26";
+      ctx.fillRect(x - px, y - px, w + 2 * px, h + 2 * px);
+      ctx.fillStyle = share > 0.5 ? "#6fbf73" : share > 0.25 ? "#e6b55a" : "#e4572e";
+      ctx.fillRect(x, y, w * share, h);
     }
     // How many conditions it has, on a dark diamond at the upper left: a different place, shape and look from the
     // number badge, and the token's button names each condition, so the colour carries no meaning of its own.

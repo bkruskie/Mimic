@@ -161,7 +161,8 @@ html:has(.builder-footer) {
   scroll-padding-bottom: calc(var(--target) + 20px + var(--safe-bottom) + 12px);
 }
 html:has(.studio-bar) {
-  scroll-padding-top: calc(2 * var(--target) + 24px);
+  /* --studio-bar is the bar's measured height: it wraps onto more lines on a phone. */
+  scroll-padding-top: calc(var(--studio-bar, calc(2 * var(--target) + 12px)) + 12px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2154,6 +2155,7 @@ html:has(.tabbar.rail) {
 /* Map tools sit in a slim row above the map, never over it: a token could be under them. */
 .table-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .table-empty {
@@ -2358,10 +2360,70 @@ html:has(.tabbar.rail) {
   gap: 6px;
   padding: 6px 0 4px;
 }
-.prep-tabs .chip[aria-current="page"] {
+.prep-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 14px;
+  border: 1px solid var(--seam);
+  border-radius: 999px;
+  background: none;
+  color: var(--bone);
+  font: inherit;
+  cursor: pointer;
+}
+.prep-tab:hover {
+  background: var(--seam);
+}
+.prep-tab[aria-current="page"] {
   background: var(--brass);
   color: var(--hollow);
   border-color: var(--brass);
+}
+.prep-tab .grow {
+  flex: 1;
+}
+.prep-count {
+  font-size: var(--t-xs);
+  color: var(--bone);
+  font-variant-numeric: tabular-nums;
+}
+.prep-tab[aria-current="page"] .prep-count {
+  color: inherit;
+}
+/* A laptop or tablet: Prepare's list runs down the left, and the thing being prepared fills the rest (ADR 0010). */
+@media (min-width: 720px) {
+  .studio-prepare {
+    max-width: none;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    align-items: start;
+    gap: 0 20px;
+    padding-left: 0;
+  }
+  .prep-tabs {
+    position: sticky;
+    top: var(--studio-bar, 58px);
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 10px 8px;
+    max-height: calc(100dvh - var(--studio-bar, 58px));
+    overflow-y: auto;
+    box-sizing: border-box;
+    border-right: 1px solid var(--seam);
+  }
+  .prep-tab {
+    border-color: transparent;
+    border-radius: var(--r-md);
+    padding: 0 10px;
+    text-align: left;
+  }
+  .prep-body {
+    max-width: 1120px;
+    min-width: 0;
+  }
 }
 .studio-play {
   flex: 1;
@@ -2371,7 +2433,12 @@ html:has(.tabbar.rail) {
 }
 .studio-play.wide {
   flex-direction: row;
-  height: calc(100dvh - 58px);
+  min-height: 0;
+}
+/* Play on a wide screen fills the window exactly: the bar and any notices on top, the map and panel below. */
+.studio.fill {
+  height: 100dvh;
+  min-height: 0;
 }
 .play-map {
   flex: 1;
@@ -3290,6 +3357,524 @@ body,
   margin-top: 8px;
 }
 
+/* Play on a wide screen (ADR 0010): the map's tools in a rail on the left, the map filling the middle, and a slim
+ * strip above the map for the chosen tool's hint and options. Nothing sits over the map: a token could be under it. */
+.studio-play.wide .play-map.with-rail {
+  overflow: hidden;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.map-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.map-rail {
+  flex: none;
+  width: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--seam);
+}
+.map-rail-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-rail-gap {
+  flex: 1;
+  min-height: 8px;
+}
+.rail-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--target);
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--bone-dim);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+}
+.rail-btn:hover {
+  color: var(--bone);
+  background: var(--seam);
+}
+.rail-btn[aria-pressed="true"] {
+  color: var(--hollow);
+  background: var(--brass);
+  border-color: var(--brass);
+}
+.map-middle {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+.map-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.map-options > p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+.map-middle .map-view {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: 1fr auto;
+}
+.map-middle .map-box {
+  max-height: none;
+  height: 100%;
+}
+.map-middle .map-surface {
+  margin: 0 auto;
+}
+.play-tabs {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  margin: -12px -14px 8px;
+  padding: 12px 14px 8px;
+  background: var(--grain) var(--lid);
+}
+/* A tablet in portrait: the panel never takes more than about two fifths of the width, so the map stays the table. */
+.studio-play .table-panel {
+  max-width: 42vw;
+}
+/* A panel with a foot: the content scrolls above it, and the foot never covers a control. */
+.table-panel.has-foot {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.table-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding: 12px;
+  padding: 12px 14px 24px;
+}
+.latest-roll-box:empty {
+  display: none;
+}
+.latest-roll:focus-visible {
+  outline-offset: -4px;
+}
+.latest-roll {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--target);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--seam);
+  background: var(--grain) var(--lid);
+  color: var(--bone);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.latest-roll .t {
+  font-family: var(--font-display);
+  font-size: var(--t-lg);
+  color: var(--brass-bright);
+  min-width: 3ch;
+  text-align: right;
+}
+.latest-roll .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Drawing on the map in play (drawings.ts): lines, notes and pings. */
+.map-overlay .drawing {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-overlay .drawing.dm {
+  stroke-dasharray: 8 6;
+}
+.map-note {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 700;
+  line-height: 1.1;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+  pointer-events: none;
+}
+.map-note.dm {
+  outline: 2px dashed var(--veil);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.map-ping {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transform: scale(calc(1 / var(--k)));
+}
+.map-ping::before,
+.map-ping::after {
+  content: "";
+  position: absolute;
+  left: -30px;
+  top: -30px;
+  width: 60px;
+  height: 60px;
+  border: 3px solid var(--brass-bright);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--brass-bright);
+  animation: ping-ripple 1.2s ease-out 2;
+}
+.map-ping::after {
+  animation-delay: 0.4s;
+}
+.map-ping-name {
+  position: absolute;
+  left: 0;
+  top: 36px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brass);
+  color: var(--hollow);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@keyframes ping-ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-ping::before,
+  .map-ping::after {
+    animation: none;
+  }
+}
+.draw-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 10px;
+}
+.draw-swatches {
+  display: flex;
+  gap: 2px;
+}
+.draw-swatch {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.draw-swatch span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--edge);
+}
+.draw-swatch[aria-pressed="true"] {
+  border-color: var(--brass-bright);
+}
+
+/* The table chat (chat.ts): the feed scrolls on its own, newest at the foot, with the box to type in below it. */
+.chat-feed {
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  scroll-padding: 8px;
+  margin-top: 8px;
+}
+.chat-line.whisper {
+  border-left: 2px dashed var(--veil);
+  padding-left: 8px;
+}
+.chat-line.desc .grow {
+  text-align: center;
+}
+.chat-to {
+  color: var(--veil-text);
+  font-size: var(--t-xs);
+}
+.chat-tag {
+  margin-left: 6px;
+  padding: 0 8px;
+}
+.chat-compose {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.chat-macros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.chat-macro-list {
+  margin-top: 6px;
+}
+.chat-macro-list summary {
+  cursor: pointer;
+  min-height: var(--target);
+  display: flex;
+  align-items: center;
+}
+.chat-macro-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r-md);
+}
+
+/* The map maker (ADR 0010): its tools beside the map being made on a wide screen, above it on a phone. */
+.map-maker-body {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+}
+@media (min-width: 900px) {
+  .map-maker-body {
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  .map-maker-tools {
+    position: sticky;
+    top: calc(var(--studio-bar, 58px) + 8px);
+    max-height: calc(100dvh - var(--studio-bar, 58px) - 24px);
+    overflow-y: auto;
+    /* Room for focus rings inside the scrolling list. */
+    padding: 4px 6px 4px 4px;
+    scroll-padding: 6px;
+  }
+}
+.map-maker-tools {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.map-maker-tools h3 {
+  margin: 6px 0 0;
+}
+.maker-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 4px;
+}
+.maker-swatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 4px 8px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--bone);
+  font: inherit;
+  font-size: var(--t-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.maker-swatch[aria-pressed="true"] {
+  border-color: var(--brass-bright);
+  box-shadow: inset 0 0 0 1px var(--brass-bright);
+}
+.maker-swatch img,
+.maker-ground {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.maker-ground-wall {
+  box-shadow: inset 0 -6px 0 #000a;
+}
+.maker-ground-pillar {
+  border-radius: 50%;
+}
+.maker-ground-door {
+  box-shadow: inset 0 0 0 6px #7a5232;
+}
+.map-maker-surface {
+  position: relative;
+  width: 100%;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: #120d14;
+}
+.map-maker-surface img,
+.map-maker-surface svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.map-maker-surface svg {
+  cursor: crosshair;
+  touch-action: none;
+}
+.maker-grid {
+  fill: none;
+  stroke: #fff;
+  stroke-opacity: 0.18;
+  stroke-width: 1.5;
+}
+.maker-box {
+  fill: #e6b55a33;
+  stroke: #e6b55a;
+  stroke-width: 4;
+  stroke-dasharray: 12 8;
+}
+.maker-selected {
+  fill: none;
+  stroke: #e6b55a;
+  stroke-width: 4;
+  stroke-dasharray: 12 8;
+}
+.map-maker-selected {
+  padding: 10px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r-md);
+}
+@media (min-width: 900px) {
+  .map-maker-canvas {
+    position: sticky;
+    top: calc(var(--studio-bar, 58px) + 8px);
+  }
+}
+
+/* Scene events (events.ts): what's next in Play, and a secret waiting on the DM's check. */
+.scene-events {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.small-heading {
+  margin: 4px 0 0;
+  font-size: var(--t-md);
+}
+.event-row.next {
+  box-shadow: inset 3px 0 0 var(--brass-bright);
+}
+.event-ask {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 2px dashed var(--veil);
+  border-radius: var(--r-md);
+}
+.event-secret {
+  margin-left: 6px;
+  padding: 0 8px;
+  border-style: dashed;
+  border-color: var(--veil);
+}
+.event-form {
+  padding: 12px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r-md);
+}
+.play-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.play-tabs .chip {
+  flex: none;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.rail-key {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 20px;
+}
+.keys {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+.keys > div {
+  display: grid;
+  grid-template-columns: minmax(9ch, auto) 1fr;
+  gap: 12px;
+  align-items: baseline;
+}
+.keys dd {
+  margin: 0;
+}
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font: inherit;
+  font-size: var(--t-xs);
+}
+/* The maker's name and Save stay in reach while the tools scroll. */
+.map-maker > .spread {
+  position: sticky;
+  top: var(--studio-bar, 58px);
+  z-index: 3;
+  margin: -12px -14px 0;
+  padding: 12px 14px;
+  background: var(--grain) var(--lid);
+}
+/* A locked door, on the DM's side only: dark, ringed in the colour of secrets. */
+.map-overlay .door.locked {
+  fill: #2a1d14;
+  stroke: var(--veil);
+  stroke-width: 4;
+}
+/* The X-card alert: hard to miss, at the top of the studio, and nothing else moves. */
+.xcard-alert {
+  position: sticky;
+  top: var(--studio-bar, 58px);
+  z-index: 5;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-left-color: var(--veil);
+}
 /* 3D dice: the overlay they tumble on, over whatever screen rolled them. Tapping it skips to the result. */
 .dice-tumble {
   position: fixed;

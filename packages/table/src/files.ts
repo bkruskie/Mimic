@@ -2,6 +2,9 @@
  * Campaign files: a DM's backup of a campaign, and the way to move it to another device. Everything in an
  * imported file is checked; characters go through the ruleset's own import checks.
  */
+import { readSafety } from "./safety.js";
+import { parseMadePlan } from "./map.js";
+import { MACROS_MAX, TABLES_MAX, parseMacro, parseRandomTable, type ChatMacro, type RandomTable } from "./chat.js";
 import { CharacterImportError, importCharacter, readCreatures, type Character, type Content } from "@mimicbox/ruleset-dnd5e";
 import { readCombat } from "./combat.js";
 import { readEncounters } from "./encounters.js";
@@ -57,7 +60,7 @@ export class CampaignImportError extends Error {}
 export function exportCampaign(c: HostCampaign, tiles?: Record<string, Record<string, string>>, images?: Record<string, string>): CampaignFile {
   // Access to the game stays on this computer: a backup carries no invite keys and no co-DMs (ADR 0009). Area
   // templates are play state of the map in play, so they stay behind too; importing never reads them.
-  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, templates: _templates, ...rest } = c;
+  const { room: _room, key: _key, seen: _seen, coDmInvite: _coDmInvite, coDms: _coDms, templates: _templates, drawings: _drawings, pings: _pings, chat: _chat, xcardAt: _xcardAt, ...rest } = c;
   const file: CampaignFile = {
     format: CAMPAIGN_FORMAT,
     formatVersion: CAMPAIGN_FORMAT_VERSION,
@@ -88,13 +91,16 @@ function readMap(m: unknown): MapScene | null {
     revealed: (Array.isArray(m.revealed) ? m.revealed : []).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0),
     tokens: tokens.map((t) => ({ id: t.id, name: t.name.slice(0, 40), x: t.x, y: t.y, memberId: typeof t.memberId === "string" ? t.memberId : null, hidden: t.hidden === true, color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#C9973F", ...(num(t.light, 1, LIGHT_MAX) ? { light: Math.round(t.light) } : {}), ...(num(t.darkvision, 1, LIGHT_MAX) ? { darkvision: Math.round(t.darkvision) } : {}), ...(t.fight === true && typeof t.memberId !== "string" ? { fight: true as const } : {}), ...(isFigure(t.figure) ? { figure: t.figure } : {}), ...(typeof t.controller === "string" && t.controller.length <= 200 && typeof t.memberId !== "string" ? { controller: t.controller } : {}) })),
     walls: (Array.isArray(m.walls) ? m.walls : []).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0),
-    doors: (Array.isArray(m.doors) ? m.doors : []).filter((d): d is { index: number; open: boolean } => isRecord(d) && Number.isInteger(d.index) && typeof d.open === "boolean"),
+    doors: (Array.isArray(m.doors) ? m.doors : [])
+      .filter((d): d is { index: number; open: boolean; locked?: unknown } => isRecord(d) && Number.isInteger(d.index) && typeof d.open === "boolean")
+      .map((d) => (d.locked === true && !d.open ? { index: d.index, open: false, locked: true as const } : { index: d.index, open: d.open })),
     explore: isRecord(m.explore) && typeof m.explore.on === "boolean" && num(m.explore.radius, 0, 60) ? { on: m.explore.on, radius: m.explore.radius } : { on: false, radius: 0 },
     pins: (Array.isArray(m.pins) ? m.pins : [])
       .filter((p): p is Pin => isRecord(p) && typeof p.id === "string" && typeof p.label === "string" && p.label.trim() !== "" && Number.isInteger(p.x) && Number.isInteger(p.y) && (PIN_LAYERS as readonly unknown[]).includes(p.layer))
       .map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label.slice(0, PIN_TEXT_MAX), layer: p.layer })),
     ...(m.dark === true ? { dark: true } : {}),
     ...readLights(m.lights),
+    ...(parseMadePlan(m.made) ? { made: parseMadePlan(m.made)! } : {}),
   };
 }
 
@@ -169,6 +175,9 @@ export function importCampaign(
       activeMapId: maps.some((m) => m.id === c.activeMapId) ? (c.activeMapId as string) : null,
       combat: readCombat(c.combat, { members: Object.keys(members), tokens: maps.flatMap((m) => m.tokens.map((t) => t.id)) }),
       ...(creatures.length ? { creatures } : {}),
+      ...(Array.isArray(c.macros) && c.macros.length ? { macros: c.macros.map(parseMacro).filter((m): m is ChatMacro => m !== null).slice(0, MACROS_MAX) } : {}),
+      ...(Array.isArray(c.randomTables) && c.randomTables.length ? { randomTables: c.randomTables.map(parseRandomTable).filter((t): t is RandomTable => t !== null).slice(0, TABLES_MAX) } : {}),
+      ...(readSafety(c.safety) ? { safety: readSafety(c.safety)! } : {}),
       seen: {},
       createdAt: typeof c.createdAt === "string" ? c.createdAt : now,
       updatedAt: now,

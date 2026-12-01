@@ -9,6 +9,9 @@ import {
   handoutImageIds,
   addToFight,
   addDmRoll,
+  dmChat,
+  sayInChat,
+  setCampaignMacros,
   inviteCoDm,
   revokeCoDm,
   setDmName,
@@ -48,8 +51,8 @@ import {
 import { Markdown } from "../lib/markdown";
 import { downloadJson, fileSafe } from "../lib/download";
 import { QrCode, QrScanner } from "../components/qr";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BackIcon } from "../lib/icons";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
+import { BackIcon, BookIcon, CalendarIcon, GearIcon, GlobeIcon, MapIcon, PeopleIcon, SceneIcon, ScrollIcon, SwordIcon } from "../lib/icons";
 import { scaleHandoutImage } from "../lib/mapImages";
 import { StoredImage } from "./pictures";
 import { HandoutPages } from "../components/HandoutPages";
@@ -64,6 +67,7 @@ import { DiceSettings } from "../dice3d/DiceSettings";
 import { DiceTumble } from "../dice3d/DiceTumble";
 import { shouldTumble } from "../dice3d/settings";
 import { ScenePlay, ScenesPanel } from "./Scenes";
+import { useSceneEvents } from "./SceneEvents";
 import { TableArt } from "./TableArt";
 import { SoundPanel, stopAllSound } from "./Sounds";
 import { EncountersPanel, RunEncounters } from "./Encounters";
@@ -74,6 +78,9 @@ import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
 import { CoDmNetworkJoin, CoDmScreen, endLanCoDm, type CoDmLanStart } from "./CoDm";
 import { LibraryScreen, PrepareLibrary } from "./Library";
+import { ChatBox } from "../components/ChatBox";
+import { RandomTables } from "./RandomTables";
+import { SafetySettings, XCardAlert } from "./SafetyTools";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
@@ -298,8 +305,56 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   const [mode, setMode] = useStoredChoice<Mode>(`studio-mode:${initial.id}`, MODES, "prepare");
   const [prep, setPrep] = useStoredChoice<PrepTab>(`studio-prep:${initial.id}`, PREP_TABS, members.length ? "world" : "players");
   const wide = useWideTable();
-  const [panel, setPanel] = usePanelLayout(`mimicbox:play-layout:${initial.id}`, ["play"] as const, { open: true, width: 440, tab: "play" });
+  // The bar's height, for anything that must sit or scroll clear of it (it wraps onto more lines on a phone).
+  const barRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const set = () => document.documentElement.style.setProperty("--studio-bar", `${bar.offsetHeight}px`);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      document.documentElement.style.removeProperty("--studio-bar");
+    };
+  }, []);
+  // How many of each thing Prepare holds, beside each name in its list.
+  const prepCounts: Partial<Record<PrepTab, number>> = {
+    world: campaign.world?.length ?? 0,
+    maps: campaign.maps?.length ?? 0,
+    encounters: campaign.encounters?.length ?? 0,
+    handouts: campaign.handouts?.length ?? 0,
+    scenes: campaign.scenes?.length ?? 0,
+    sessions: campaign.sessions?.length ?? 0,
+    players: members.length,
+  };
+  const [panel, setPanel] = usePanelLayout(`mimicbox:play-layout:${initial.id}`, PLAY_TABS, { open: true, width: 440, tab: "session" });
+  const playTab = panel.tab;
+  const setPlayTab = (tab: PlayTab) => setPanel((l) => ({ ...l, tab }));
+  // The Map tab's body: the map in play puts its settings and token list there.
+  const [mapSide, setMapSide] = useState<HTMLElement | null>(null);
+  // A fight starting brings its tab forward; when it ends, the tab the DM was on comes back.
+  const fighting = Boolean(campaign.combat);
+  const wasFighting = useRef(fighting);
+  const beforeFight = useRef<PlayTab | null>(null);
+  useEffect(() => {
+    if (fighting && !wasFighting.current)
+      setPanel((l) => {
+        beforeFight.current = l.tab === "fight" ? null : l.tab;
+        return { ...l, tab: "fight" };
+      });
+    if (!fighting && wasFighting.current)
+      setPanel((l) => {
+        const back = beforeFight.current;
+        beforeFight.current = null;
+        return back && l.tab === "fight" ? { ...l, tab: back } : l;
+      });
+    wasFighting.current = fighting;
+  }, [fighting, setPanel]);
   const activeMap = (campaign.maps ?? []).find((m) => m.id === campaign.activeMapId) ?? null;
+  // Scene events go off by the DM's tap, as a scene begins, after each other and as the party explores.
+  const fireSceneEvent = useSceneEvents(campaign, update);
   const [openSession, setOpenSession] = useState<string | null>(null);
   const sessionPlay = (
     <SessionPlay
@@ -362,10 +417,37 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
     </section>
   );
   const revealHandout = (id: string, revealed: boolean) => update((c) => ({ ...c, ...setHandoutRevealed(c, id, revealed) }));
+  // The table chat beside every roll, and the quick dice below it.
+  const chatPeople = members.filter((m) => m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }));
+  const npcNames = useMemo(
+    () => [...new Set([...(campaign.creatures ?? []).map((x) => x.name), ...(campaign.world ?? []).filter((e) => e.kind === "person").map((e) => e.title), ...(activeMap?.tokens ?? []).filter((t) => !t.memberId).map((t) => t.name)])].sort(),
+    [campaign.creatures, campaign.world, activeMap?.tokens],
+  );
   const dice = (
     <>
+      <ChatBox
+        lines={dmChat(campaign, { kind: "dm" })}
+        rolls={campaign.rolls}
+        people={chatPeople}
+        dmSide
+        npcNames={npcNames}
+        macros={campaign.macros ?? []}
+        onMacros={(list) => update((c) => ({ ...c, ...setCampaignMacros(c, list) }))}
+        macroNote="Macros are kept with this campaign and its backups. Co-DMs can run them too."
+        onSay={(line) => update((c) => ({ ...c, ...(sayInChat(c, { kind: "dm" }, line, newId) ?? c) }))}
+        onRoll={(expression, label, secret) => {
+          try {
+            const result = rollDice(expression);
+            const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
+            update((c) => ({ ...c, ...addDmRoll(c, { by: "DM", characterName: "DM", label: label || expression, expression, total: result.total, breakdown: describeRoll(result), visibility: secret ? "dm" : "public", ...(flag ? { flag } : {}) }, newId) }));
+            return null;
+          } catch (e) {
+            return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
+          }
+        }}
+      />
       <DmDice onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))} />
-      <RollLog rolls={campaign.rolls} />
+      <RandomTables campaign={campaign} update={update} />
     </>
   );
   const inviteSection = (
@@ -426,8 +508,8 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
   );
 
   return (
-    <div className={`studio ${mode}`}>
-      <header className="studio-bar">
+    <div className={`studio ${mode}${mode === "play" && wide ? " fill" : ""}`}>
+      <header className="studio-bar" ref={barRef}>
         <a className="btn btn-quiet table-bar-btn" href="#/" aria-label="Back to your campaigns">
           <BackIcon width={22} height={22} />
         </a>
@@ -456,6 +538,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           Open table display
         </button>
       </header>
+      <XCardAlert at={campaign.xcardAt} />
       {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet, and co-DMs with Add a co-DM without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
@@ -481,11 +564,21 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
       {mode === "prepare" ? (
         <div className="studio-prepare">
           <nav className="prep-tabs" aria-label="Prepare">
-            {PREP_TABS.map((t) => (
-              <button key={t} className="chip" aria-current={prep === t ? "page" : undefined} aria-pressed={prep === t} onClick={() => setPrep(t)}>
-                {PREP_NAMES[t]}
-              </button>
-            ))}
+            {PREP_TABS.map((t) => {
+              const Icon = PREP_ICONS[t];
+              const n = prepCounts[t];
+              return (
+                <button key={t} className="prep-tab" aria-current={prep === t ? "page" : undefined} aria-pressed={prep === t} onClick={() => setPrep(t)}>
+                  <Icon width={18} height={18} />
+                  <span className="grow">{PREP_NAMES[t]}</span>
+                  {n !== undefined && (
+                    <span className="prep-count" aria-hidden="true">
+                      {n}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
           <main className="prep-body">
             {prep === "world" && <WorldPanel campaign={campaign} update={update} />}
@@ -527,6 +620,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                   </p>
                   <ThemePicker />
                 </section>
+                <SafetySettings campaign={campaign} update={update} />
                 <section className="section">
                   <h2>Dice</h2>
                   <p className="muted small" style={{ marginTop: 4 }}>
@@ -585,10 +679,10 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
         </div>
       ) : (
         <div className={`studio-play ${wide ? "wide" : ""}`}>
-          <main className="play-map">
+          <main className={`play-map${wide && activeMap ? " with-rail" : ""}`}>
             {activeMap && <h2 className="visually-hidden">{activeMap.name}</h2>}
             {activeMap ? (
-              <MapEditor key={activeMap.id} campaign={campaign} map={activeMap} update={update} onDeleted={() => undefined} play />
+              <MapEditor key={activeMap.id} campaign={campaign} map={activeMap} update={update} onDeleted={() => undefined} play side={wide ? mapSide : null} />
             ) : (
               <NoMapInPlay campaign={campaign} onShow={(id) => update((c) => ({ ...c, ...setActiveMap(c, id) }))} onPrepare={() => {
                 setMode("prepare");
@@ -598,21 +692,62 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
           </main>
           {(wide ? panel.open : true) &&
             (wide ? (
-              <SidePanel width={panel.width} onWidth={(width) => setPanel((l) => ({ ...l, width }))} label="Play panel">
-                {sessionPlay}
-                <ScenePlay campaign={campaign} update={update} />
-                {combatPanel}
-                <RunEncounters campaign={campaign} update={update} />
-                <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
-                <TableArt campaign={campaign} update={update} />
-                <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
-                {partySection}
-                {dice}
+              <SidePanel
+                width={panel.width}
+                onWidth={(width) => setPanel((l) => ({ ...l, width }))}
+                label="Play panel"
+                // The newest roll stays in sight on every other tab: a stat block's attack rolled in Fight shows here.
+                footer={
+                  <div role="status" className="latest-roll-box">
+                    {playTab !== "chat" && campaign.rolls.length > 0 && <LatestRoll roll={campaign.rolls[campaign.rolls.length - 1]!} onOpen={() => setPlayTab("chat")} />}
+                  </div>
+                }
+              >
+                <div className="row table-panel-tabs play-tabs" role="tablist" aria-label="Play panel">
+                  {PLAY_TABS.map((t) => (
+                    <button
+                      key={t}
+                      role="tab"
+                      id={`play-tab-${t}`}
+                      aria-controls={`play-pane-${t}`}
+                      className="chip"
+                      aria-selected={playTab === t}
+                      // In a fight the tab shows the round, short enough that the tabs stay on one line.
+                      aria-label={t === "fight" && campaign.combat ? `Fight, round ${campaign.combat.round}` : undefined}
+                      onClick={() => setPlayTab(t)}
+                    >
+                      {t === "fight" && campaign.combat ? `Round ${campaign.combat.round}` : PLAY_NAMES[t]}
+                    </button>
+                  ))}
+                </div>
+                {/* Every tab stays mounted, so a half-typed form or a playing sound survives switching tabs. */}
+                <div role="tabpanel" id="play-pane-session" aria-labelledby="play-tab-session" hidden={playTab !== "session"}>
+                  {sessionPlay}
+                  <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
+                  <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
+                  <TableArt campaign={campaign} update={update} />
+                </div>
+                <div role="tabpanel" id="play-pane-fight" aria-labelledby="play-tab-fight" hidden={playTab !== "fight"}>
+                  {combatPanel}
+                  <RunEncounters campaign={campaign} update={update} />
+                </div>
+                <div role="tabpanel" id="play-pane-party" aria-labelledby="play-tab-party" hidden={playTab !== "party"}>
+                  {partySection}
+                </div>
+                <div role="tabpanel" id="play-pane-map" aria-labelledby="play-tab-map" hidden={playTab !== "map"} ref={setMapSide}>
+                  {!activeMap && <p className="muted">No map is in play. Choose one in the middle.</p>}
+                </div>
+                <div role="tabpanel" id="play-pane-sound" aria-labelledby="play-tab-sound" hidden={playTab !== "sound"}>
+                  <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
+                </div>
+                <div role="tabpanel" id="play-pane-chat" aria-labelledby="play-tab-chat" hidden={playTab !== "chat"}>
+                  {dice}
+                </div>
               </SidePanel>
             ) : (
               <aside className="play-below" aria-label="Play panel">
                 {sessionPlay}
-                <ScenePlay campaign={campaign} update={update} />
+                <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
                 {combatPanel}
                 <RunEncounters campaign={campaign} update={update} />
                 <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
@@ -629,9 +764,24 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 }
 
 const MODES = ["prepare", "play"] as const;
+/** Play's side panel, one tab at a time (ADR 0010). */
+const PLAY_TABS = ["session", "fight", "party", "map", "sound", "chat"] as const;
+type PlayTab = (typeof PLAY_TABS)[number];
+const PLAY_NAMES: Record<PlayTab, string> = { session: "Session", fight: "Fight", party: "Party", map: "Map", sound: "Sound", chat: "Chat" };
 type Mode = (typeof MODES)[number];
 const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
+const PREP_ICONS: Record<PrepTab, ComponentType<SVGProps<SVGSVGElement>>> = {
+  world: GlobeIcon,
+  maps: MapIcon,
+  encounters: SwordIcon,
+  handouts: ScrollIcon,
+  scenes: SceneIcon,
+  sessions: CalendarIcon,
+  library: BookIcon,
+  players: PeopleIcon,
+  campaign: GearIcon,
+};
 const PREP_NAMES: Record<PrepTab, string> = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", library: "Library", players: "Players", campaign: "Campaign" };
 
 /** A choice remembered on this device, such as the studio's mode. */
@@ -1064,28 +1214,21 @@ export function DmDice({
   );
 }
 
-export function RollLog({ rolls, secretLabel = "Only you" }: { rolls: SharedRoll[]; secretLabel?: string }) {
+/** The newest roll, one line, at the foot of Play's side panel; tapping it opens the Chat tab, where every roll is. */
+function LatestRoll({ roll, onOpen }: { roll: SharedRoll; onOpen: () => void }) {
   return (
-    <section className="section">
-      <h2>Rolls</h2>
-      {rolls.length === 0 && <p className="muted">Rolls your players make on their sheets appear here.</p>}
-      <ul className="history" aria-label="Rolls">
-        {[...rolls].reverse().map((r) => (
-          <li key={r.id}>
-            <span className={`t ${r.flag ?? ""}`}>{r.total}</span>
-            <span className="grow">
-              {r.characterName === "DM" ? "DM" : `${r.characterName} (${r.by})`}: {r.label}
-              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>{r.sentPrivately ? "Sent privately" : secretLabel}</span>}
-              <br />
-              <span className="breakdown small">{r.breakdown}</span>
-            </span>
-            <span className="muted small">{new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <button className="latest-roll" onClick={onOpen}>
+      <span className={`t ${roll.flag ?? ""}`}>{roll.total}</span>
+      <span className="grow">
+        {roll.characterName === "DM" ? "DM" : roll.characterName}: {roll.label}
+        {roll.visibility === "dm" ? " (only you)" : ""}
+        <span className="breakdown small"> {roll.breakdown}</span>
+      </span>
+      <span className="muted small">Open chat</span>
+    </button>
   );
 }
+
 
 function Handouts({
   handouts,

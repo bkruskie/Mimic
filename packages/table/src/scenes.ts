@@ -13,6 +13,7 @@
  * Scenes and adventures are DM-only: they never reach players or the display.
  */
 import type { HostCampaign } from "./host.js";
+import { readEvents, type SceneEvent } from "./events.js";
 
 export interface Scene {
   id: string;
@@ -26,6 +27,8 @@ export interface Scene {
   done: boolean;
   /** The adventure it belongs to. Missing or null: in no adventure. */
   adventureId?: string | null;
+  /** What the DM plans to happen, and what sets it off (events.ts). Missing on scenes saved before events. */
+  events?: SceneEvent[];
 }
 
 export interface Adventure {
@@ -75,6 +78,7 @@ function clean(s: Omit<Scene, "done"> & { done?: boolean }): Scene {
     handoutIds: unique(s.handoutIds),
     entryIds: unique(s.entryIds),
     done: s.done === true,
+    ...(s.events?.length ? { events: readEvents(s.events) } : {}),
   };
 }
 
@@ -86,7 +90,8 @@ export function saveScene(c: HostCampaign, s: SceneDraft): HostCampaign {
   const list = scenesOf(c);
   const old = list.find((x) => x.id === s.id);
   const adventureId = s.adventureId === undefined ? (old?.adventureId ?? null) : s.adventureId;
-  const next = clean({ ...s, adventureId, done: old?.done ?? false });
+  // A draft without events keeps the scene's own: the scene form edits the rest.
+  const next = clean({ ...s, adventureId, done: old?.done ?? false, events: s.events ?? old?.events });
   const moved = !old || (old.adventureId ?? null) !== (next.adventureId ?? null);
   return ordered(c, moved ? [...list.filter((x) => x.id !== s.id), next] : list.map((x) => (x.id === s.id ? next : x)));
 }
@@ -248,6 +253,7 @@ export function readScenes(
         entryIds: ids(s.entryIds, have.entries),
         done: s.done === true,
         adventureId: typeof s.adventureId === "string" && adventures.some((a) => a.id === s.adventureId) ? s.adventureId : null,
+        events: readEvents(s.events),
       }),
     ];
   });

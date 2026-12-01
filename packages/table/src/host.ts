@@ -7,11 +7,14 @@ import type { Adventure, Scene } from "./scenes.js";
 import { shownArt, type ArtPiece } from "./art.js";
 import { CharacterImportError, derive, importCharacter, type Character, type Content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import { actingTokenId, publicCombat, setMemberInitiative, type Combat } from "./combat.js";
-import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, type MapScene } from "./map.js";
+import { activeMap, movePlayerToken, publicMap, togglePlayerDoor, lockedDoorTried, type MapScene } from "./map.js";
 import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
+import { safetyOf, tapXCard, type Safety } from "./safety.js";
+import { publicChat, sayInChat, type ChatLine, type ChatMacro, type RandomTable } from "./chat.js";
+import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
   PROTOCOL_VERSION,
   parsePlayerMessage,
@@ -92,6 +95,19 @@ export interface HostCampaign {
    * backups. Those marked dmOnly reach the DM and co-DMs only.
    */
   templates?: AreaTemplate[];
+  /** Lines and notes on the map in play, and its latest pings (drawings.ts): play state like templates. */
+  drawings?: MapDrawing[];
+  pings?: MapPing[];
+  /** The table chat, its latest lines (chat.ts). Whispers included: the DM's side reads every line. */
+  chat?: ChatLine[];
+  /** The DM's macros for the chat: prepared, so kept in backups. DM-only. */
+  macros?: ChatMacro[];
+  /** The DM's random tables and decks, rolled on from the chat. Prepared, so kept in backups. DM-only. */
+  randomTables?: RandomTable[];
+  /** Lines, veils and the X-card (safety.ts). Prepared, so kept in backups. */
+  safety?: Safety;
+  /** When a player last tapped the X-card: never who. Play state. */
+  xcardAt?: string;
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */
@@ -191,6 +207,12 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
   }
 
   if (m.t === "door") {
+    // A locked door stays shut, and the table chat tells the player, and the DM's side, that it's locked.
+    if (lockedDoorTried(campaign, from, m.x, m.y)) {
+      const name = campaign.members[from]?.character?.name?.trim() || campaign.members[from]?.playerName || "Someone";
+      const told = sayInChat(campaign, { kind: "dm" }, { text: `${name} tries the door: it's locked.`, to: [from], desc: true }, newId) ?? campaign;
+      return { campaign: touch(remember(told, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: true };
+    }
     const next = togglePlayerDoor(campaign, from, m.x, m.y);
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
@@ -198,6 +220,22 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
   if (m.t === "template" || m.t === "template-remove") {
     const by = { kind: "member" as const, id: from };
     const next = m.t === "template" ? placeTemplate(campaign, by, m.template, newId) : removeTemplate(campaign, by, m.id);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
+  if (m.t === "xcard") {
+    const next = campaign.members[from] ? tapXCard(campaign) : null;
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
+  if (m.t === "chat") {
+    const next = sayInChat(campaign, { kind: "member", id: from }, { text: m.text, to: m.to, emote: m.emote }, newId);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
+  if (m.t === "draw" || m.t === "draw-remove" || m.t === "ping") {
+    const by = { kind: "member" as const, id: from };
+    const next = m.t === "draw" ? placeDrawing(campaign, by, m.drawing, newId) : m.t === "ping" ? ping(campaign, by, m, newId) : m.id === null ? clearDrawings(campaign, by) : removeDrawing(campaign, by, m.id);
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
 
@@ -270,7 +308,9 @@ export function removeMember(campaign: HostCampaign, userId: string): HostCampai
   const maps = campaign.maps?.map((m) => (m.tokens.some((t) => t.controller === userId) ? { ...m, tokens: m.tokens.map(({ controller, ...t }) => (controller === userId ? t : { ...t, ...(controller ? { controller } : {}) })) } : m));
   // So do their templates.
   const templates = campaign.templates?.filter((t) => !(t.by.kind === "member" && t.by.id === userId));
-  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}), ...(templates ? { templates } : {}) });
+  // And their drawings.
+  const drawings = campaign.drawings?.filter((d) => !(d.by.kind === "member" && d.by.id === userId));
+  return touch({ ...campaign, members, seen, ...(maps ? { maps } : {}), ...(templates ? { templates } : {}), ...(drawings ? { drawings } : {}) });
 }
 
 /** A new room and key: every earlier invite link stops working, and members need the new link. */
@@ -311,8 +351,9 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "rolls", rolls: campaign.rolls.filter((r) => r.visibility === "public").slice(-30) }),
     msg({ t: "handouts", handouts: revealedHandouts(campaign) }),
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
-    msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer) } : null }),
+    msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer), drawings: publicDrawings(campaign, viewer), pings: publicPings(campaign) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
+    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) }), msg({ t: "safety", ...safetyOf(campaign) })] : []),
   ];
 }
 
@@ -332,7 +373,7 @@ export function displayView(campaign: HostCampaign, connected: ReadonlySet<strin
       return a ? { imageId: a.imageId, caption: a.caption } : null;
     })(),
     combat: publicCombat(campaign, tokenIds(map)),
-    map: map ? { ...map, templates: publicTemplates(campaign, null) } : null,
+    map: map ? { ...map, templates: publicTemplates(campaign, null), drawings: publicDrawings(campaign, null), pings: publicPings(campaign) } : null,
   };
 }
 

@@ -2,12 +2,13 @@
  * The game from the player's side: party and connection, the combat banner, and the journal. Each is a panel that
  * shows in a drawer on phones and in the table view's side panel on wider screens.
  */
-import { formatModifier } from "@mimicbox/dice";
+import { DiceSyntaxError, describeRoll, formatModifier, roll } from "@mimicbox/dice";
+import { ChatBox } from "../components/ChatBox";
 import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
 import { HandoutPages } from "../components/HandoutPages";
-import { characterConditions, conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
+import { characterConditions, conditionList, findByTitle, mentionsOf, parseMacro, trail, type ChatMacro, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useId, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
@@ -399,5 +400,92 @@ export function DmSoundControl({ compact = false }: { compact?: boolean }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** The table chat and the table's rolls, for a player. */
+const MACROS_KEY = "mimicbox:chat-macros";
+function readMacros(): ChatMacro[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MACROS_KEY) ?? "[]") as unknown;
+    return Array.isArray(raw) ? raw.map(parseMacro).filter((m): m is ChatMacro => m !== null) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function ChatPanel() {
+  const table = useTable();
+  // A player's macros are theirs, kept on this device for every game.
+  const [macros, setMacros] = useState<ChatMacro[]>(readMacros);
+  const me = table.party.find((m) => m.userId === table.memberId);
+  const people = table.party.filter((m) => m.userId !== table.memberId && m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }));
+  return (
+    <ChatBox
+      lines={table.chat}
+      rolls={table.rolls}
+      people={people}
+      dmSide={false}
+      macros={macros}
+      onMacros={(list) => {
+        setMacros(list);
+        try {
+          localStorage.setItem(MACROS_KEY, JSON.stringify(list));
+        } catch {
+          /* Private browsing can refuse storage: the macros last until the page closes. */
+        }
+      }}
+      macroNote="Your macros are kept on this device, for every game."
+      onSay={(l) => table.say(l.text, l.to, l.emote ?? false)}
+      onRoll={(expression, label, secret) => {
+        try {
+          const result = roll(expression);
+          const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
+          table.shareRoll({ characterName: me?.character?.name ?? me?.playerName ?? "Player", label: label || expression, expression, total: result.total, breakdown: describeRoll(result), ...(flag ? { flag } : {}) }, secret ? "dm" : "everyone");
+          return null;
+        } catch (e) {
+          return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
+        }
+      }}
+    />
+  );
+}
+
+/** The table's lines and veils, and the X-card: a player taps it and the DM is told someone did, never who. */
+export function SafetyPanel() {
+  const table = useTable();
+  const [tapped, setTapped] = useState(false);
+  const s = table.safety;
+  if (!s || (!s.lines && !s.veils && !s.xcard)) return null;
+  return (
+    <section className="section" aria-label="Safety">
+      <h2>Safety</h2>
+      {s.lines && (
+        <p>
+          <b>Lines, never in the game:</b> {s.lines}
+        </p>
+      )}
+      {s.veils && (
+        <p>
+          <b>Veils, off screen:</b> {s.veils}
+        </p>
+      )}
+      {s.xcard && (
+        <>
+          <button
+            className="btn"
+            onClick={() => {
+              table.xcard();
+              setTapped(true);
+            }}
+          >
+            Tap the X-card
+          </button>
+          <p className="muted small" role="status">
+            {tapped ? "Done. The DM is told someone tapped it, not who, and will change course." : "If something in the game isn't okay for you, tap it. Nobody is told it was you, and you don't need to say why."}
+          </p>
+        </>
+      )}
+    </section>
   );
 }

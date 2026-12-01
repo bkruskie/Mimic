@@ -11,12 +11,14 @@
  * inside the disc. Each layer is built once per change to what it shows, and a dragged token's button re-renders
  * alone. Fog and darkness are single paths of merged runs of cells.
  */
-import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, coveredCells, describeTemplate, distanceFeet, gridKind, gridPaths, isRadial, polygonPath, rows, snapOrigin, templatePath, tokenSpotAt, type MapScene, type Point, type TemplatePlacement, type TemplateSpec, type Token } from "@mimicbox/table";
+import { TILE_SIZE, cellAt as gridCellAt, cellCentre, cellPolygon, cellsPath, columns, coveredCells, describeTemplate, distanceFeet, gridKind, gridPaths, isRadial, polygonPath, rows, snapOrigin, templatePath, tokenSpotAt, type DrawingShape, type MapScene, type Point, type PublicPing, type TemplatePlacement, type TemplateSpec, type Token, DRAW_POINTS_MAX } from "@mimicbox/table";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { figureSprite } from "./figures";
 import { canvasDensity, contains, drawRegion, drawTokens, visibleRegion, type PlacedToken, type Region, type TokenLook } from "./tokenCanvas";
 
-export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "template" | "wall" | "erase" | "door" | "pin" | "light";
+export type MapTool = "view" | "reveal" | "hide" | "move" | "measure" | "template" | "wall" | "erase" | "door" | "pin" | "light" | "draw" | "note" | "ping";
+/** A drawing to show: a line or a note, whose it is, and whether only the DM sees it. */
+export type ShownDrawing = DrawingShape & { id: string; label: string; dmOnly?: boolean };
 /** An area template to draw: where it is, and whose it is. */
 export type ShownTemplate = TemplatePlacement & { id: string; label: string; dmOnly?: boolean };
 /** Tools that paint across squares by dragging. */
@@ -36,7 +38,7 @@ interface Props {
   /** The DM's view: walls drawn on the map. */
   walls?: ReadonlySet<number>;
   /** Doors drawn on the map. With `onDoor` in the view tool, tapping one opens or closes it. */
-  doors?: { x: number; y: number; open: boolean }[];
+  doors?: { x: number; y: number; open: boolean; locked?: boolean }[];
   /** Pins to draw. Those on the DM's layer get the dashed "only you" look. */
   pins?: { id: string; x: number; y: number; label: string; layer?: "dm" | "players" }[];
   /** With the pin tool, a tap on a cell. */
@@ -64,10 +66,24 @@ interface Props {
   templateSpec?: TemplateSpec;
   /** With the template tool, a template dropped on the map. Without it, the tool places nothing. */
   onTemplate?: (t: TemplatePlacement) => void;
+  /** Lines and notes on the map (drawings.ts). */
+  drawings?: ShownDrawing[];
+  /** With the draw tool: the colour and width of the next line. */
+  drawStyle?: { colour: string; width: number };
+  /** With the draw tool, a finished line. */
+  onDraw?: (d: DrawingShape) => void;
+  /** With the note tool, a tap where a note goes. */
+  onNote?: (p: Point) => void;
+  /** The DM's view: creatures' hit points by token id, drawn as a bar and named on each token's button. */
+  health?: ReadonlyMap<string, { hp: number; max: number }>;
+  /** Pings on the map: each plays once on this device, as it arrives. */
+  pings?: PublicPing[];
+  /** With the ping tool, a tap. */
+  onPing?: (p: Point) => void;
   label: string;
 }
 
-export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, label }: Props) {
+export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove = () => false, onMove, onPaint, onDoor, walls, doors, pins, onPin, seen, lights, onLight, zoomControls = true, activeTokenId = null, conditions, fit = "width", templates, templateSpec, onTemplate, drawings, drawStyle, onDraw, onNote, pings, onPing, health, label }: Props) {
   const [ruler, setRuler] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -169,12 +185,30 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
   }, [tool]);
   // A template being placed: pressed at its origin and dragged the way it points (round ones follow the pointer).
   const [draft, setDraft] = useState<TemplatePlacement | null>(null);
+  // A line being drawn, in image pixels.
+  const [line, setLine] = useState<Point[] | null>(null);
+  useEffect(() => {
+    if (tool !== "draw") setLine(null);
+  }, [tool]);
   const pointAt = (e: PointerEvent): Point => {
     const r = surface.current!.getBoundingClientRect();
     return { x: Math.max(0, Math.min(W, (e.clientX - r.left) / scale)), y: Math.max(0, Math.min(H, (e.clientY - r.top) / scale)) };
   };
 
   function down(e: PointerEvent) {
+    if (tool === "draw" && onDraw && drawStyle) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setLine([pointAt(e)]);
+      return;
+    }
+    if (tool === "note" && onNote) {
+      onNote(pointAt(e));
+      return;
+    }
+    if (tool === "ping" && onPing) {
+      onPing(pointAt(e));
+      return;
+    }
     if (tool === "template") {
       if (!templateSpec || !onTemplate) return;
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -215,6 +249,13 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     setPaint(new Map([[c.y * cols + c.x, c]]));
   }
   function moveOver(e: PointerEvent) {
+    if (line) {
+      const p = pointAt(e);
+      const last = line[line.length - 1]!;
+      // A point every few screen pixels: smooth enough, and a long line stays within what the host accepts.
+      if (Math.hypot(p.x - last.x, p.y - last.y) * scale >= 4) setLine([...line, p]);
+      return;
+    }
     if (draft) {
       const p = pointAt(e);
       if (isRadial(draft.shape)) {
@@ -230,6 +271,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     } else if (drag) setDrag({ ...drag, ...spotAt(e) });
   }
   function up() {
+    if (line && onDraw && drawStyle && line.length >= 2) onDraw({ kind: "line", points: thin(line, DRAW_POINTS_MAX), colour: drawStyle.colour, width: drawStyle.width });
+    setLine(null);
     // A cone, cube or line needs a drag to point it; a tap places nothing.
     if (draft && onTemplate && (isRadial(draft.shape) || Math.hypot(draft.toward.x - draft.origin.x, draft.toward.y - draft.origin.y) >= size / 4)) onTemplate(draft);
     setDraft(null);
@@ -307,7 +350,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     [lights, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const wallLayer = useMemo(() => walls && [...walls].map((i) => shape(i % cols, Math.floor(i / cols), "wall", `w${i}`)), [walls, cols, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
-  const doorLayer = useMemo(() => doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : "door", `d${d.x}:${d.y}`, 0.7)), [doors, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doorLayer = useMemo(() => doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : d.locked ? "door locked" : "door", `d${d.x}:${d.y}`, 0.7)), [doors, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
   const pinLayer = useMemo(
     () =>
       pins?.map((p) => {
@@ -357,6 +400,46 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
       }),
     [templates, size],
   );
+  // Lines keep their width on screen whatever the zoom; notes keep their size like pins.
+  const drawLayer = useMemo(
+    () =>
+      drawings
+        ?.filter((d) => d.kind === "line")
+        .map((d) => <polyline key={d.id} className={`drawing ${d.dmOnly ? "dm" : ""}`} points={d.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={d.colour} strokeWidth={d.width} vectorEffect="non-scaling-stroke" />),
+    [drawings],
+  );
+  const noteLayer = useMemo(
+    () =>
+      drawings
+        ?.filter((d) => d.kind === "text")
+        .map((d) => (
+          <span
+            key={d.id}
+            className={`map-note ${d.dmOnly ? "dm" : ""}`}
+            aria-label={`Note by ${d.label}: ${d.text}${d.dmOnly ? " (only you)" : ""}`}
+            style={{ left: d.points[0]!.x, top: d.points[0]!.y, color: d.colour, transform: "scale(calc(1 / var(--k))) translate(-50%, -50%)", transformOrigin: "0 0", fontSize: `${12 + d.width * 2}px` }}
+          >
+            {d.text}
+          </span>
+        )),
+    [drawings],
+  );
+  // Pings play once on this device: those already here when the map opened are old news.
+  const seenPings = useRef<Set<string> | null>(null);
+  const [playing, setPlaying] = useState<PublicPing[]>([]);
+  useEffect(() => {
+    if (!pings) return;
+    if (!seenPings.current) {
+      seenPings.current = new Set(pings.map((p) => p.id));
+      return;
+    }
+    const fresh = pings.filter((p) => !seenPings.current!.has(p.id));
+    if (!fresh.length) return;
+    for (const p of fresh) seenPings.current.add(p.id);
+    setPlaying((now) => [...now, ...fresh]);
+    const timer = setTimeout(() => setPlaying((now) => now.filter((p) => !fresh.includes(p))), 2600);
+    return () => clearTimeout(timer);
+  }, [pings]);
   const placed = useMemo(
     (): PlacedToken[] =>
       tokens.map((t) => {
@@ -371,7 +454,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     // Only the focused token's button depends on the zoom: its focus ring keeps its size on screen.
     const ring = t.id === focusedTokenId ? 1 / scale : null;
     const marks = conditions?.get(t.id);
-    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} conditions={marks?.length ? marks.join(", ").toLowerCase() : ""} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
+    const hp = health?.get(t.id);
+    return <TokenButton key={t.id} token={t} left={cx - size * 0.42} top={cy - size * 0.42} size={size} movable={movable} acting={t.id === activeTokenId} conditions={[...(marks ?? []).map((m) => m.toLowerCase()), ...(hp ? [`${hp.hp} of ${hp.max} hit points`] : [])].join(", ")} ring={ring} onGrab={grab} onFocusChange={setFocusedTokenId} />;
   });
   // Draws the tokens. Skipped while the region is from an earlier zoom: a new one is on its way in this frame.
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -385,15 +469,15 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     if (c.height !== h) c.height = h;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, conditions, sprite: figureSprite });
-  }, [placed, region, scale, size, activeTokenId, conditions, look]);
+    drawTokens(ctx, placed, region, density, { ...look, size, scale, activeTokenId, conditions, health, sprite: figureSprite });
+  }, [placed, region, scale, size, activeTokenId, conditions, health, look]);
 
   return (
     <div className="map-view">
       <div className="map-box" ref={box} role="group" aria-roledescription="map" aria-label={label}>
         <div
           ref={surface}
-          className={`map-surface ${painting || tool === "measure" || tool === "template" || tool === "door" || tool === "pin" || tool === "light" ? "painting" : ""}`}
+          className={`map-surface ${painting || tool === "measure" || tool === "template" || tool === "door" || tool === "pin" || tool === "light" || tool === "draw" || tool === "note" || tool === "ping" ? "painting" : ""}`}
           style={{ width: W * scale, height: H * scale }}
           onPointerDown={down}
           onPointerMove={moveOver}
@@ -411,6 +495,8 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
               {wallLayer}
               {doorLayer}
               {templateLayer}
+              {drawLayer}
+              {line && drawStyle && <polyline className="drawing" points={line.map((p) => `${p.x},${p.y}`).join(" ")} stroke={drawStyle.colour} strokeWidth={drawStyle.width} vectorEffect="non-scaling-stroke" />}
               {draft && templateMark(draft, "draft", "draft")}
               {paint && [...paint.values()].map((c) => shape(c.x, c.y, `paint-${tool}`, `p${c.x}:${c.y}`))}
               {ruler && (
@@ -424,6 +510,12 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
             <div className="map-marks" style={{ "--k": scale } as CSSProperties}>
               {pinLayer}
               {templateLabels}
+              {noteLayer}
+              {playing.map((p) => (
+                <span key={p.id} className="map-ping" style={{ left: p.x, top: p.y }} aria-hidden="true">
+                  <span className="map-ping-name">{p.label}</span>
+                </span>
+              ))}
             </div>
           </div>
           {/* Token drawings, in screen pixels like the tiles: a canvas inside the zoomed layer is rescaled every frame
@@ -435,6 +527,10 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
           </div>
         </div>
       </div>
+      {/* Who pinged, for screen readers: the ripple itself is only a picture. */}
+      <span className="visually-hidden" role="status">
+        {playing.length ? `${playing[playing.length - 1]!.label} pinged the map` : ""}
+      </span>
       {zoomControls && (
       <div className="row map-zoom">
         {ruler && !draft && (
@@ -503,4 +599,12 @@ function useTheme(): Pick<TokenLook, "font" | "brass"> {
     };
   }, []);
   return look;
+}
+
+/** At most `max` points, keeping the first and last: a long line is thinned evenly. */
+function thin(points: Point[], max: number): Point[] {
+  const round = (p: Point) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+  if (points.length <= max) return points.map(round);
+  const step = (points.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, i) => round(points[Math.round(i * step)]!));
 }

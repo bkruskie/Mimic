@@ -82,11 +82,16 @@ async function bringCharacter(page, fixture) {
 }
 
 /** The DM's studio: Play mode, or a Prepare tab (world, maps, handouts, players, campaign). */
-async function dmTo(page, place) {
+/** Play's side panel shows one tab at a time on a wide screen (ADR 0010); a phone shows everything below the map. */
+async function playTab(page, name) {
+  const tab = page.getByRole("tablist", { name: "Play panel" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function dmTo(page, place, panelTab) {
   const mode = place === "play" ? "Play" : "Prepare";
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
-  if (place === "play") return;
+  if (place === "play") return panelTab && playTab(page, panelTab);
   const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", sessions: "Sessions", players: "Players", campaign: "Campaign" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
@@ -133,12 +138,14 @@ try {
   await alice.page.getByRole("heading", { name: "Wren Ashdown" }).waitFor();
   await eventually(async () => /At The Sunken Bell/.test(await alice.page.locator(".sheet-top").innerText()), "Alice's sheet connects to the DM");
   await eventually(async () => /Wren Ashdown/.test(await text(dm.page)) && /Played by Alice/.test(await text(dm.page)), "the DM sees Wren, played by Alice");
+  await playTab(dm.page, "Party");
   check(/11\s*\/\s*12/.test(await dm.page.locator(".member", { hasText: "Wren Ashdown" }).innerText()), "with her hit points (11 of 12)");
 
   // ----- A session starts: from here on, what the party sees is logged -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   await dm.page.getByRole("button", { name: "Start session 1" }).click();
   await dm.page.getByRole("button", { name: "End session" }).waitFor();
+  await playTab(dm.page, "Session");
   check(/Session 1 started/.test(await dm.page.getByRole("list", { name: "Session log" }).innerText()), "the DM starts session 1 and its log begins");
 
   // Damage on Alice's sheet reaches the DM.
@@ -146,6 +153,7 @@ try {
   await alice.page.getByLabel("Amount").fill("5");
   await alice.page.getByRole("button", { name: "Take damage" }).click();
   await alice.page.keyboard.press("Escape");
+  await playTab(dm.page, "Party");
   await eventually(async () => /6\s*\/\s*12/.test(await dm.page.locator(".member", { hasText: "Wren Ashdown" }).innerText()), "damage on Alice's sheet shows on the DM's page");
 
   // A roll on Alice's sheet reaches the DM's log.
@@ -154,8 +162,9 @@ try {
   await alice.page.locator(".roll-result .total").waitFor();
   const aliceRoll = await alice.page.locator(".roll-result .total").innerText();
   await alice.page.keyboard.press("Escape");
-  await dmTo(dm.page, "play");
-  await eventually(async () => (await dm.page.getByRole("list", { name: "Rolls" }).innerText()).includes("Wren Ashdown (Alice): Athletics"), `Alice's Athletics roll (${aliceRoll}) appears in the DM's log`);
+  await dmTo(dm.page, "play", "Chat");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => (await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()).includes("Wren Ashdown (Alice): Athletics"), `Alice's Athletics roll (${aliceRoll}) appears in the DM's log`);
 
   // ----- Secret and public DM rolls -----
   await dm.page.getByLabel("For", { exact: true }).fill("Ambush");
@@ -163,12 +172,13 @@ try {
   // The DM's rolls tumble as 3D dice too; the roll is in the log already, and a tap clears the dice.
   await dm.page.locator(".dice-tumble canvas").waitFor({ state: "visible" });
   check(/Ambush/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM's roll tumbles as 3D dice, already in the log");
-  await dm.page.locator(".dice-tumble").click();
+  await dm.page.locator(".dice-tumble").dispatchEvent("pointerdown");
   await dm.page.locator(".dice-tumble").waitFor({ state: "detached", timeout: 1000 });
   await dm.page.getByLabel("For", { exact: true }).fill("Ogre club");
   await dm.page.getByLabel("Dice").fill("2d8+4");
   await dm.page.getByRole("button", { name: "Roll for the table" }).click();
-  check(/Ambush\s*Only you/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM's secret roll is marked Only you");
+  await playTab(dm.page, "Chat");
+  check(/Ambush\s*Only you/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "the DM's secret roll is marked Only you");
   await alice.page.locator(".chip-table").click();
   await eventually(async () => /DM: Ogre club/.test(await alice.page.getByRole("list", { name: "Table rolls" }).innerText()), "Alice sees the DM's public roll");
   check(!/Ambush/.test(await alice.page.getByRole("dialog").innerText()), "Alice never receives the secret roll");
@@ -187,14 +197,15 @@ try {
   await alice.page.locator(".roll-result .total").waitFor();
   check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Sent to the DM only", "her Perception roll says it went to the DM only");
   await alice.page.keyboard.press("Escape");
-  await eventually(async () => /Wren Ashdown \(Alice\): Perception check\s*Sent privately/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM sees it, marked as sent privately");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Wren Ashdown \(Alice\): Perception check\s*Sent privately/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "the DM sees it, marked as sent privately");
   await alice.page.locator(".chip-table").click();
   await alice.page.waitForTimeout(500);
   check(!/Perception/.test(await alice.page.getByRole("list", { name: "Table rolls" }).innerText()), "it isn't among the table's rolls");
   // Then just her: nothing is sent at all.
   await rollsGoTo().getByRole("button", { name: "Just me" }).click();
   await alice.page.keyboard.press("Escape");
-  const dmRollsBefore = await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count();
+  const dmRollsBefore = await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count();
   await alice.page.locator(".roll-row", { hasText: /^Insight/ }).click();
   await alice.page.locator(".roll-result .total").waitFor();
   check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Just you: not sent", "her Insight roll says it wasn't sent");
@@ -208,7 +219,64 @@ try {
   await rollsGoTo().getByRole("button", { name: "Everyone" }).click();
   await alice.page.keyboard.press("Escape");
   await dm.page.waitForTimeout(1500);
-  check((await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count()) === dmRollsBefore && !/Insight/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "and the DM never receives the Insight roll");
+  await playTab(dm.page, "Chat");
+  check((await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count()) === dmRollsBefore && !/Insight/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "and the DM never receives the Insight roll");
+
+  // ----- The table chat: the DM speaks as an NPC, Alice whispers to the DM and rolls with /r -----
+  {
+    const dmChat = dm.page.getByRole("region", { name: "Chat", exact: true });
+    await dmChat.getByLabel("Speak as").fill("Harbour guard");
+    await dmChat.getByLabel("Message").fill("Who goes there?");
+    await dmChat.getByRole("button", { name: "Send" }).click();
+    await openTable(alice.page);
+    const aliceChat = alice.page.getByRole("region", { name: "Chat", exact: true });
+    await eventually(async () => /Harbour guard: Who goes there\?/.test(await aliceChat.innerText()), "the DM speaks as the harbour guard and Alice reads it");
+    check(!/\(DM\)/.test(await aliceChat.innerText()), "without learning who is behind the voice");
+    await aliceChat.getByLabel("To").selectOption({ label: "The DM only" });
+    await aliceChat.getByLabel("Message").fill("I pocket the ring");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    await eventually(async () => /To [^:]+: Wren Ashdown: I pocket the ring/.test(await dmChat.innerText()), "Alice whispers to the DM, and the DM's chat marks it a whisper");
+    await aliceChat.getByLabel("To").selectOption({ label: "Everyone" });
+    await aliceChat.getByLabel("Message").fill("/r 1d20+2 Luck");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    await eventually(async () => /Wren Ashdown \(Alice\): Luck/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Alice rolls with /r and the roll joins the DM's chat");
+    await aliceChat.getByLabel("Message").fill("/dance");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    check(/There's no \/dance command/.test(await aliceChat.innerText()), "a command that doesn't exist says what to use instead");
+    await aliceChat.getByLabel("Message").fill("");
+    // A macro: two lines with one tap.
+    await dmChat.getByRole("button", { name: "New macro" }).click();
+    const macroForm = dmChat.getByRole("form", { name: "Macro" });
+    await macroForm.getByLabel("Macro name").fill("Bell");
+    await macroForm.getByLabel("Lines to run, one per line").fill("/desc A bell tolls out on the water.\n/gr 1d20 Who hears it");
+    await macroForm.getByRole("button", { name: "Save macro" }).click();
+    await dmChat.getByRole("group", { name: "Macros" }).getByRole("button", { name: "Bell" }).click();
+    await eventually(async () => /A bell tolls out on the water\./.test(await aliceChat.innerText()), "the DM's macro narrates to Alice with one tap");
+    await eventually(async () => /DM: Who hears it\s*Only you/.test(await dmChat.innerText()), "and rolls its secret check on the DM's side");
+    check(!/Who hears it/.test(await aliceChat.innerText()), "which Alice never sees");
+    // A deck: drawn into the chat, nothing twice until shuffled.
+    const tablesBox = dm.page.getByRole("region", { name: "Random tables" });
+    await tablesBox.getByRole("button", { name: "New random table" }).click();
+    const tableForm = tablesBox.getByRole("form", { name: "Random table" });
+    await tableForm.getByLabel("Table name").fill("Omens");
+    await tableForm.getByLabel(/Entries, one per line/).fill("A black cat\nA falling star");
+    await tableForm.getByRole("checkbox", { name: /Draw like cards/ }).check();
+    await tableForm.getByRole("button", { name: "Save table" }).click();
+    await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).click();
+    await eventually(async () => /Omens: (A black cat|A falling star)/.test(await aliceChat.innerText()), "the DM draws from a deck and the card reaches Alice's chat");
+    await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).click();
+    await eventually(async () => /Omens: A black cat[\s\S]*Omens: A falling star|Omens: A falling star[\s\S]*Omens: A black cat/.test(await aliceChat.innerText()), "and the next draw is the other card");
+    check(await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).isDisabled(), "with the deck empty until it's shuffled");
+    // The X-card: the DM is told someone tapped it, never who.
+    await alice.page.getByRole("region", { name: "Safety" }).getByRole("button", { name: "Tap the X-card" }).click();
+    const alert = dm.page.getByRole("alert").filter({ hasText: "Someone tapped the X-card." });
+    await eventually(async () => (await alert.count()) === 1, "Alice taps the X-card and the DM is told someone did");
+    check(!/Wren|Alice/.test(await alert.innerText()), "never who");
+    await alert.getByRole("button", { name: "Done" }).click();
+    await shot(dm.page, "dm-chat");
+    await shot(alice.page, "alice-chat");
+    await openSheet(alice.page);
+  }
 
   // ----- The table display -----
   const [display] = await Promise.all([dm.page.waitForEvent("popup"), dm.page.getByRole("button", { name: "Open table display" }).click()]);
@@ -308,7 +376,8 @@ try {
   await eventually(async () => !/tide table/.test(await display.locator("main").innerText()), "hiding it again takes its pages off the display");
 
   // ----- Combat: initiative from the sheet, hidden creatures, turns -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Fight");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Start combat" }).click();
   await alice.page.getByRole("button", { name: "Roll initiative" }).waitFor({ timeout: 20000 });
   check(true, "Alice is asked to roll initiative");
@@ -340,9 +409,12 @@ try {
   await dm.page.getByRole("button", { name: "Stat block for Goblin Warrior 1" }).click();
   const statBlock = dm.page.getByRole("article", { name: "Goblin Warrior stat block" });
   await statBlock.getByRole("button", { name: /^Roll Scimitar attack/ }).click();
-  await eventually(async () => /Scimitar attack/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "tapping the Scimitar's +4 rolls the attack into the DM's log");
+  await eventually(async () => /Scimitar attack/.test(await dm.page.locator(".latest-roll").innerText()), "the attack shows at the foot of the Fight tab");
   await shot(dm.page, "dm-stat-block");
   await dm.page.keyboard.press("Escape");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Scimitar attack/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "tapping the Scimitar's +4 rolls the attack into the DM's log");
+  await playTab(dm.page, "Fight");
   await alice.page.waitForTimeout(800);
   check(!/Scimitar/.test(await alice.page.locator("body").innerText()), "in secret: Alice never sees it");
   const bestiaryOnPhone = await alice.page.evaluate(async () => {
@@ -351,12 +423,14 @@ try {
     return n;
   });
   check(bestiaryOnPhone === 0, "and her phone never downloads the bestiary for offline use: it's the DM's");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "First turn" }).click();
   await eventually(async () => /Round 1\./.test(await alice.page.locator(".combat-banner").innerText()), "the fight starts on Alice's sheet");
   check(!/assassin/i.test(await alice.page.locator(".combat-banner").innerText()), "the hidden assassin's turn shows no name to Alice");
   await eventually(async () => /Round 1/.test(await display.locator("main").innerText()), "the display shows the initiative order");
   check(!/assassin/i.test(await display.locator("main").innerText()) && !/59/.test(await display.locator("main").innerText()), "without the hidden assassin or creature hit points");
   for (let i = 0; i < 6 && !/Your turn/.test(await alice.page.locator(".combat-banner").innerText()); i++) {
+    await playTab(dm.page, "Fight");
     await dm.page.getByRole("button", { name: "Next turn" }).click();
     await alice.page.waitForTimeout(800);
   }
@@ -380,16 +454,20 @@ try {
   await shot(alice.page, "alice-creature-condition");
   const dmActing = async () => ((await dmOrder.locator('li[aria-current="true"]').count()) ? dmOrder.locator('li[aria-current="true"]').innerText() : "");
   for (let i = 0; i < 8 && !/Ogre/.test(await dmActing()); i++) {
+    await playTab(dm.page, "Fight");
     await dm.page.getByRole("button", { name: "Next turn" }).click();
     await dm.page.waitForTimeout(300);
   }
   check(/Ogre/.test(await dmActing()) && /Prone/.test(await aliceOgre.innerText()), "on the Ogre's own turn it is still prone");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Next turn" }).click();
   await eventually(async () => !/Prone/.test(await aliceOgre.innerText()), "when the Ogre's turn ends, Prone runs out and leaves Alice's turn order");
   await eventually(async () => (await dmOgre.locator("summary").innerText()).trim() === "Conditions", "and the DM's row");
   await eventually(async () => !/Prone/.test(await display.locator(".display-combat").innerText()), "and the display");
   await openSheet(alice.page);
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "End combat" }).first().click();
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 0, "ending combat clears it from Alice's sheet");
 
@@ -528,6 +606,44 @@ try {
     await dm.page.mouse.up();
   };
 
+  // ----- Drawing, notes and pings on the map in play -----
+  await dm.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await drag([200, 200], [500, 300]);
+  await openTable(alice.page);
+  await eventually(async () => (await aliceMap.locator(".map-overlay .drawing").count()) === 1, "the DM draws a line and Alice sees it");
+  await eventually(async () => (await display.locator(".display-map .drawing").count()) === 1, "so does the table display");
+  await dm.page.getByRole("button", { name: "Notes", exact: true }).click();
+  await dm.page.getByRole("button", { name: "Only you" }).click();
+  await dm.page.getByRole("textbox", { name: "Note" }).fill("Smugglers' stash");
+  await dm.page.mouse.click(...(await at(400, 400)));
+  const dmDrawMap = dm.page.getByRole("group", { name: "docks, as you see it" });
+  await eventually(async () => (await dmDrawMap.getByLabel(/^Note by .*: Smugglers' stash \(only you\)$/).count()) === 1, "the DM puts a note on the map only they see");
+  await alice.page.waitForTimeout(1200);
+  check(!/Smugglers/.test(await alice.page.locator("body").innerText()), "and it never reaches Alice");
+  await alice.page.getByRole("button", { name: "Draw", exact: true }).click();
+  {
+    const b = await aliceMap.locator(".map-surface").boundingBox();
+    const k = b.width / 1100;
+    await alice.page.mouse.move(b.x + 100 * k, b.y + 100 * k);
+    await alice.page.mouse.down();
+    await alice.page.mouse.move(b.x + 300 * k, b.y + 150 * k, { steps: 10 });
+    await alice.page.mouse.up();
+    await eventually(async () => (await dmDrawMap.locator(".map-overlay .drawing").count()) === 2, "Alice draws a line and the DM sees it");
+    await alice.page.getByRole("button", { name: "Ping", exact: true }).click();
+    await alice.page.mouse.click(b.x + 600 * k, b.y + 300 * k);
+  }
+  await eventually(async () => /Wren Ashdown/.test(await dmDrawMap.locator(".map-ping").innerText()), "Alice pings the map and the DM sees where, with her character's name");
+  await alice.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await alice.page.getByRole("button", { name: "Clear mine" }).click();
+  await eventually(async () => (await dmDrawMap.locator(".map-overlay .drawing").count()) === 1, "Clear mine takes off only Alice's line");
+  await shot(dm.page, "dm-drawing");
+  await dm.page.getByRole("button", { name: "Draw", exact: true }).click();
+  await dm.page.getByRole("button", { name: "Clear all drawings" }).click();
+  await eventually(async () => (await aliceMap.locator(".map-overlay .drawing").count()) === 0 && (await dmDrawMap.locator(".map-note").count()) === 0, "and the DM clears everything");
+  await alice.page.getByRole("button", { name: "Move my token" }).click();
+  await openSheet(alice.page);
+  await dm.page.getByRole("button", { name: "Move tokens" }).click();
+
   // Pins on two layers: the DM's own, and the players' (shown on revealed squares only).
   await dm.page.getByRole("button", { name: "Pins", exact: true }).click();
   await dm.page.getByLabel("Pin text").fill("Trap: poison needle");
@@ -618,8 +734,18 @@ try {
   await eventually(async () => (await aliceMap.locator(".map-overlay .door").count()) > aliceDoorsBefore, "Alice sees the door next to her");
   const ab = await aliceMap.locator(".map-surface").boundingBox();
   const ak2 = ab.width / 1100;
+  // Locked first: Alice tries it, it holds, and the chat tells her and the DM.
+  await dm.page.getByRole("button", { name: "Lock or unlock" }).click();
+  await dm.page.mouse.click(...(await at(250, 150)));
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay .door.locked").count()) === 1, "the DM locks the door");
+  check((await aliceMap.locator(".map-overlay .door.locked").count()) === 0, "which looks like any closed door to Alice");
   await alice.page.mouse.click(ab.x + 250 * ak2, ab.y + 150 * ak2);
-  await eventually(async () => (await dmDoors.count()) === openBefore + 1, "Alice opens it from her sheet and the DM's map shows it open");
+  await eventually(async () => /Wren Ashdown tries the door: it's locked\./.test(await alice.page.getByRole("region", { name: "Chat", exact: true }).innerText()), "Alice tries it: it holds, and her chat says it's locked");
+  check((await dmDoors.count()) === openBefore, "the door stays shut");
+  await dm.page.mouse.click(...(await at(250, 150)));
+  await dm.page.getByRole("button", { name: "Lock or unlock" }).click();
+  await alice.page.mouse.click(ab.x + 250 * ak2, ab.y + 150 * ak2);
+  await eventually(async () => (await dmDoors.count()) === openBefore + 1, "unlocked, Alice opens it from her sheet and the DM's map shows it open");
 
   // ----- A dark map: the party sees only what light or darkvision reaches -----
   await dm.page.getByRole("button", { name: "Reveal all" }).click();
@@ -652,14 +778,17 @@ try {
 
   // Turns light up the acting token.
   await openSheet(alice.page);
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Map");
   await dm.page.getByRole("button", { name: "Reveal all" }).click();
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Start combat" }).click();
   await dm.page.getByLabel("Creature", { exact: true }).fill("Ogre");
   await dm.page.getByLabel("Init bonus").fill("40");
   await dm.page.getByRole("button", { name: "Add and roll" }).click();
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "First turn" }).click();
   await eventually(async () => (await display.getByRole("button", { name: "Ogre, acting now" }).count()) === 1, "the display lights up the Ogre's token on its turn");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Next turn" }).click();
   await openTable(alice.page);
   await eventually(async () => (await aliceMap.getByRole("button", { name: "Wren Ashdown, acting now" }).count()) === 1, "and Wren's on hers");
@@ -687,7 +816,7 @@ try {
   await display.locator(".display-map .map-surface").waitFor();
 
   // ----- Scene art: the DM puts a picture up on the display, over the map, and takes it down -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   const tableBox = dm.page.getByRole("region", { name: "Table display" });
   await tableBox.getByLabel("Picture for the table display").setInputFiles(join(FIXTURES, "docks.png"));
   await tableBox.getByRole("button", { name: "Show docks on the display" }).click();
@@ -716,6 +845,7 @@ try {
     for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round((Math.random() - 0.5) * 2000), 44 + i * 2);
     writeFileSync(wav, buf);
   }
+  await playTab(dm.page, "Sound");
   const soundBox = dm.page.getByRole("region", { name: "Sound", exact: true });
   await soundBox.getByLabel("Sound files").setInputFiles(wav);
   await soundBox.getByRole("button", { name: "Play rain on the docks" }).click();
@@ -789,22 +919,32 @@ try {
   await soundBox.getByRole("button", { name: "Stop all" }).click();
   await eventually(async () => (await soundBox.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "and the DM's own sound stops with Stop all");
   await openSheet(alice.page);
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "End combat" }).first().click();
 
   // ----- The DM changes a player's sheet: damage, healing, conditions -----
+  await playTab(dm.page, "Party");
   await dm.page.getByLabel("Amount for Wren Ashdown").fill("4");
+  await playTab(dm.page, "Party");
   await dm.page.getByRole("group", { name: "Change Wren Ashdown's hit points" }).getByRole("button", { name: "Damage" }).click();
   await eventually(async () => (await alice.page.getByText("The DM dealt you 4 damage.").count()) > 0, "Alice is told the DM dealt her 4 damage");
   await eventually(async () => /2\s*\/\s*12/.test(await alice.page.locator(".hp-vital").innerText()), "her sheet drops from 6 to 2 hit points");
+  await playTab(dm.page, "Party");
   await eventually(async () => /2\s*\/\s*12/.test(await dm.page.locator(".member", { hasText: "Wren Ashdown" }).innerText()), "and the DM's page follows");
+  await playTab(dm.page, "Party");
   await dm.page.locator(".member", { hasText: "Wren Ashdown" }).getByText("Conditions").click();
+  await playTab(dm.page, "Party");
   await dm.page.getByRole("group", { name: "Wren Ashdown's conditions" }).getByRole("button", { name: "Prone" }).click();
   await eventually(async () => /Prone/.test(await alice.page.locator(".sheet-top").innerText()), "a condition from the DM shows on Alice's sheet");
+  await playTab(dm.page, "Party");
   await dm.page.getByLabel("Amount for Wren Ashdown").fill("4");
+  await playTab(dm.page, "Party");
   await dm.page.getByRole("group", { name: "Change Wren Ashdown's hit points" }).getByRole("button", { name: "Heal" }).click();
   await eventually(async () => /6\s*\/\s*12/.test(await alice.page.locator(".hp-vital").innerText()), "healing from the DM brings her back to 6");
   await shot(alice.page, "alice-dm-effects");
+  await playTab(dm.page, "Party");
   await dm.page.getByRole("group", { name: "Wren Ashdown's conditions" }).getByRole("button", { name: "Prone" }).click();
   await eventually(async () => !/Prone/.test(await alice.page.locator(".sheet-top").innerText()), "and clearing it removes it");
 
@@ -906,11 +1046,16 @@ try {
   await shot(dm.page, "dm-encounter");
   await encounterForm.getByRole("button", { name: "Save encounter" }).click();
   check(/2 Goblin Warrior, 1 Goblin Boss \(hidden\)/.test(await dm.page.getByRole("region", { name: "Encounters" }).innerText()), "and saves it for later");
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Fight");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Run Docks ambush" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
   await eventually(async () => /Goblin Boss/.test(await order.innerText()) && (await order.getByText(/^Goblin Warrior \d+$/).count()) >= 2, "Run starts the fight with every creature in the turn order");
   check((await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
+  await eventually(async () => (await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /^Goblin Boss.*, \d+ of \d+ hit points/ }).count()) === 1, "the DM's map gives each creature in the fight a hit point bar, its button saying the numbers");
+  await openTable(alice.page);
+  check(!/hit points/.test(await aliceMap.innerHTML()), "players' maps never get them");
+  await openSheet(alice.page);
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 1, "Alice's sheet shows the fight");
   await openTable(alice.page);
   check(!/Goblin Boss/.test(await alice.page.locator("body").innerText()), "but never the hidden Goblin Boss, in the turn order or on the map");
@@ -953,7 +1098,7 @@ try {
   await shot(sam.page, "co-dm-play");
 
   // Sam runs a turn and wounds a goblin; the DM's studio follows.
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Fight");
   const dmCurrent = async () => {
     const li = dm.page.getByRole("list", { name: "Initiative order" }).locator('li[aria-current="true"]');
     return (await li.count()) ? li.innerText() : "";
@@ -964,8 +1109,10 @@ try {
   const hpBefore = Number(await dm.page.getByLabel("Goblin Warrior 1 hit points").inputValue());
   await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
   await sam.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
+  await playTab(dm.page, "Fight");
   await eventually(async () => Number(await dm.page.getByLabel("Goblin Warrior 1 hit points").inputValue()) === hpBefore - 2, `Sam deals Goblin Warrior 1 two damage: the DM sees ${hpBefore - 2} hit points`);
   // The DM's own change reaches Sam too: after the first view, the host sends him only what changed.
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Goblin Warrior 1 loses 1 HP" }).click();
   await eventually(async () => Number(await sam.page.getByLabel("Goblin Warrior 1 hit points").inputValue()) === hpBefore - 3, `the DM deals one more, and Sam's studio shows ${hpBefore - 3} hit points`);
   // Sam hides a goblin and brings it back: Alice's turn order follows.
@@ -991,31 +1138,39 @@ try {
   await eventually(async () => !/Restrained/.test(await aliceGoblin2.innerText()), "Sam removes it, and it leaves Alice's turn order");
   await eventually(async () => (await aliceMap.getByRole("button", { name: /^Goblin Warrior 2(, acting now)?$/ }).count()) === 1, "and the marker leaves the goblin's token on Alice's map");
   // A player character's conditions show the same way: Sam knocks Wren prone from her party card.
+  await playTab(sam.page, "Party");
   await sam.page.locator(".member", { hasText: "Wren Ashdown" }).getByText("Conditions").click();
   const samWrenConditions = sam.page.getByRole("group", { name: "Wren Ashdown's conditions" });
   await samWrenConditions.getByRole("button", { name: "Prone" }).click();
   const aliceWren = aliceOrder.getByRole("listitem").filter({ hasText: "Wren Ashdown" });
   await eventually(async () => (await aliceMap.getByRole("button", { name: /^Wren Ashdown, prone/ }).count()) === 1, "Sam knocks Wren prone: her token on Alice's map says so");
   await eventually(async () => /Prone/.test(await aliceWren.innerText()), "and Alice's turn order");
+  await playTab(dm.page, "Fight");
   await eventually(async () => /Player[^\n]*, prone/.test(await dm.page.getByRole("list", { name: "Initiative order" }).getByRole("listitem").filter({ hasText: "Wren Ashdown" }).innerText()), "and the DM's");
   await eventually(async () => (await samWrenConditions.getByRole("button", { name: "Prone" }).getAttribute("aria-pressed")) === "true", "Sam's card for Wren shows her prone");
   await samWrenConditions.getByRole("button", { name: "Prone" }).click();
   await eventually(async () => (await aliceMap.getByRole("button", { name: /^Wren Ashdown, prone/ }).count()) === 0 && !/Prone/.test(await aliceWren.innerText()), "standing up clears the marker and the turn order");
   await openSheet(alice.page);
   // A handout, shown by Sam.
+  await playTab(sam.page, "Handouts");
   await sam.page.getByRole("button", { name: "Show The ferryman's letter" }).click();
   await eventually(async () => (await alice.page.getByText("New handout: The ferryman's letter").count()) > 0, "Sam shows a handout and Alice gets it");
+  await playTab(dm.page, "Session");
   await eventually(async () => (await dm.page.getByRole("button", { name: "Hide The ferryman's letter" }).count()) === 1, "and the DM's studio shows it as shown");
   await sam.page.getByRole("button", { name: "Hide The ferryman's letter" }).click();
   await eventually(async () => (await dm.page.getByRole("button", { name: "Show The ferryman's letter" }).count()) === 1, "Sam hides it again");
   // A secret roll goes to the DM, never to players.
+  await playTab(sam.page, "Chat");
   await sam.page.getByLabel("For", { exact: true }).fill("Ambush check");
   await sam.page.getByRole("button", { name: "Roll in secret" }).click();
-  await eventually(async () => /Co-DM \(Sam\): Ambush check/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "Sam's secret roll lands in the DM's log");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Co-DM \(Sam\): Ambush check/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Sam's secret roll lands in the DM's log");
   await alice.page.waitForTimeout(800);
   check(!/Ambush check/.test(await alice.page.locator("body").innerText()), "and never reaches Alice");
   // Reveal and hide a square on the map in play.
-  const dmRevealed = async () => Number(/(\d+) of 66 squares revealed/.exec(await dm.page.locator(".play-map").innerText())?.[1]);
+  // The count sits in Play's Map tab, with the map's settings.
+  await playTab(dm.page, "Map");
+  const dmRevealed = async () => Number(/(\d+) of 66 squares revealed/.exec(await dm.page.locator(".studio-play").innerText())?.[1]);
   const paintSam = async (tool) => {
     await sam.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: tool }).click();
     const sb = await samMap.locator(".map-surface").boundingBox();
@@ -1058,7 +1213,8 @@ try {
   check(!/Goblin|ferryman|Ambush/.test(await sam.page.locator("body").innerText()), "with nothing of the game left on his screen");
   check((await coDmBox.getByRole("list", { name: "Co-DMs" }).count()) === 0 && (await coDmBox.getByRole("button", { name: "Invite a co-DM" }).count()) === 1, "and the DM's Players tab no longer lists him");
   await shot(sam.page, "co-dm-ended");
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Fight");
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "Next turn" }).click();
   await dm.page.waitForTimeout(1500);
   check(!/Goblin|Round/.test(await sam.page.locator("body").innerText()), "the next turn reaches the party, not Sam");
@@ -1068,7 +1224,9 @@ try {
   check(!/Co-DM, hosted by|Goblin/.test(await sam.page.locator("body").innerText()), "and the old co-DM link opens nothing");
   await sam.context.close();
   }
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
+  await playTab(dm.page, "Fight");
   await dm.page.getByRole("button", { name: "End combat" }).first().click();
 
   // ----- Scenes: the plan, in order, played one tap at a time -----
@@ -1139,7 +1297,7 @@ try {
     await shot(dm.page, "dm-scenes-phone");
     await dm.page.setViewportSize(size);
   }
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   const sceneBox = dm.page.getByRole("region", { name: "Scene", exact: true });
   await sceneBox.getByRole("button", { name: "Begin Arrival at the docks" }).click();
   await eventually(async () => /Mara waits by the boat/.test(await sceneBox.innerText()), "in Play, the first scene begins with the DM's notes");
@@ -1171,13 +1329,15 @@ try {
   await alice.page.keyboard.press("Escape");
 
   // ----- A reconnect doesn't repeat anything -----
-  await dmTo(dm.page, "play");
-  const rollsBefore = await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count();
+  await dmTo(dm.page, "play", "Chat");
+  const rollsBefore = await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count();
   await alice.page.reload();
   await alice.page.getByRole("heading", { name: "Wren Ashdown" }).waitFor();
   await eventually(async () => /At The Sunken Bell/.test(await alice.page.locator(".sheet-top").innerText()), "Alice's sheet reconnects by itself after a reload");
   await dm.page.waitForTimeout(1500);
-  check((await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count()) === rollsBefore, "reconnecting adds no rolls");
+  await playTab(dm.page, "Chat");
+  check((await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count()) === rollsBefore, "reconnecting adds no rolls");
+  await playTab(dm.page, "Party");
   check((await dm.page.locator(".member").count()) === 2, "and no extra party members");
   await shot(dm.page, "dm-party");
   // Play mode fits the DM's screen too: on a phone the map comes first and the play panel follows below it.
@@ -1202,7 +1362,7 @@ try {
   await dm.page.locator("aside.play-below").waitFor({ state: "detached" });
 
   // ----- The session ends: its log becomes a recap the party can read -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   const sessionBox = dm.page.getByRole("region", { name: "Session" });
   await sessionBox.getByLabel("Add to the log").fill("The party swore to find the bell.");
   await sessionBox.getByRole("button", { name: "Add", exact: true }).click();
@@ -1279,7 +1439,7 @@ try {
   await salt.getByRole("button", { name: "Create campaign" }).click();
   await salt.getByRole("heading", { name: "The Salt Road" }).waitFor();
   // Rain plays in The Sunken Bell while the DM copies: copying doesn't change what's playing.
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Sound");
   const bellSound = dm.page.getByRole("region", { name: "Sound", exact: true });
   await bellSound.getByRole("button", { name: "Play rain on the docks" }).click();
   await eventually(async () => (await bellSound.getByRole("button", { name: "Stop rain on the docks" }).count()) === 1, "rain plays in The Sunken Bell");
@@ -1303,7 +1463,7 @@ try {
   await copyBox.getByRole("button", { name: "Copy to The Salt Road" }).click();
   const copiedNote = await copyBox.getByRole("status").innerText();
   check(/Copied 1 map, \d world entr(y|ies), 1 handout, 1 encounter, 1 adventure with 2 scenes, 1 picture for the table and 1 sound to The Salt Road\. None of it is shown/.test(copiedNote), `the DM copies them and is told what arrived (${copiedNote.split("\n")[0]})`);
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Sound");
   check((await bellSound.getByRole("button", { name: "Stop rain on the docks" }).getAttribute("aria-pressed")) === "true", "the rain is still playing in The Sunken Bell after the copy");
   await bellSound.getByRole("button", { name: "Stop all" }).click();
   await eventually(async () => (await bellSound.getByRole("button", { name: "Play rain on the docks" }).count()) === 1, "and stops with Stop all");
@@ -1322,11 +1482,13 @@ try {
   check(/0 of 66 squares revealed/.test(await salt.locator("main").innerText()), "with nothing revealed");
   check((await saltMap.getByRole("button", { name: /Wren|Bram/ }).count()) === 0, "and without the other campaign's party");
   const tokensBefore = await saltMap.locator(".token").count();
-  await dmTo(salt, "play");
+  await dmTo(salt, "play", "Fight");
+  await playTab(salt, "Fight");
   await salt.getByRole("button", { name: "Run Docks ambush" }).click();
   await eventually(async () => (await salt.getByRole("group", { name: "docks, as you see it" }).locator(".token").count()) === tokensBefore + 3, "running the copied encounter puts its three creatures on the copied map");
   await shot(salt, "dm-copied-encounter");
   // The copied picture goes up on The Salt Road's own display, and the copied sound plays there.
+  await playTab(salt, "Session");
   const saltTable = salt.getByRole("region", { name: "Table display" });
   check((await saltTable.getByRole("button", { name: "Back to the map" }).count()) === 0, "the copied picture arrives not on the display");
   const [saltDisplay] = await Promise.all([salt.waitForEvent("popup"), salt.getByRole("button", { name: "Open table display" }).click()]);
@@ -1337,6 +1499,7 @@ try {
   await eventually(async () => saltDisplay.locator(".display-art img").evaluateAll((imgs) => imgs.length === 1 && imgs[0].naturalWidth > 0), "the copied picture goes up on The Salt Road's display, with its picture");
   await saltTable.getByRole("button", { name: "Back to the map" }).click();
   await saltDisplay.close();
+  await playTab(salt, "Sound");
   const saltSound = salt.getByRole("region", { name: "Sound", exact: true });
   await saltSound.getByRole("button", { name: "Play rain on the docks" }).click();
   await eventually(async () => (await saltSound.getByRole("button", { name: "Stop rain on the docks" }).getAttribute("aria-pressed")) === "true", "the copied sound plays in The Salt Road");
@@ -1544,18 +1707,21 @@ try {
     // Ricky runs a turn of combat; the DM's studio and Dana's sheet follow.
     await ricky.page.getByRole("button", { name: "Start combat" }).click();
     await ricky.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "First turn" }).click();
-    await dmTo(cabin.page, "play");
+    await dmTo(cabin.page, "play", "Fight");
     const cabinCurrent = async () => {
       const li = cabin.page.getByRole("list", { name: "Initiative order" }).locator('li[aria-current="true"]');
       return (await li.count()) ? li.innerText() : "";
     };
     await eventually(async () => /Wren Ashdown/.test(await cabinCurrent()), "Ricky starts the fight and runs the first turn over the local link: the DM's turn order follows");
     await eventually(async () => (await dana.page.locator(".combat-banner").count()) > 0, "and Dana's sheet shows the fight");
+    await playTab(ricky.page, "Chat");
     await ricky.page.getByLabel("For", { exact: true }).fill("Wolves nearby");
     await ricky.page.getByRole("button", { name: "Roll in secret" }).click();
-    await eventually(async () => /Co-DM \(Ricky\): Wolves nearby/.test(await cabin.page.getByRole("list", { name: "Rolls" }).innerText()), "Ricky's secret roll lands in the DM's log");
+    await playTab(cabin.page, "Chat");
+    await eventually(async () => /Co-DM \(Ricky\): Wolves nearby/.test(await cabin.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Ricky's secret roll lands in the DM's log");
     await shot(ricky.page, "co-dm-lan-play");
     check(rickyContacted.length === 0, `Ricky's studio contacted no relay or server${rickyContacted.length ? `: ${rickyContacted.join(", ")}` : ""}`);
+    await playTab(cabin.page, "Fight");
     await cabin.page.getByRole("region", { name: "Combat" }).getByRole("button", { name: "End combat" }).click();
     await cabin.page.getByRole("button", { name: "End combat" }).first().click();
     // Ending co-DM access ends the local connection too.

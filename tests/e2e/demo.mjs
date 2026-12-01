@@ -8,7 +8,8 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/demo.mjs
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
@@ -64,11 +65,16 @@ async function eventually(fn, message, timeout = 20000) {
     await new Promise((r) => setTimeout(r, 250));
   }
 }
-async function dmTo(page, place) {
+/** Play's side panel shows one tab at a time on a wide screen (ADR 0010); a phone shows everything below the map. */
+async function playTab(page, name) {
+  const tab = page.getByRole("tablist", { name: "Play panel" }).getByRole("tab", { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function dmTo(page, place, panelTab) {
   const mode = place === "play" ? "Play" : "Prepare";
   const switcher = page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode });
   if ((await switcher.getAttribute("aria-pressed")) !== "true") await switcher.click();
-  if (place === "play") return;
+  if (place === "play") return panelTab && playTab(page, panelTab);
   const names = { world: "World", maps: "Maps", encounters: "Encounters", handouts: "Handouts", scenes: "Scenes", players: "Players" };
   const tab = page.getByRole("navigation", { name: "Prepare" }).getByRole("button", { name: names[place], exact: true });
   if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
@@ -152,7 +158,7 @@ try {
   await eventually(async () => /Ilsa Fenwick[\s\S]*Played by Ana/.test(await dm.page.locator("main").innerText()), "the DM sees Ilsa join");
 
   // ----- The DM begins the first scene: its map goes up and the party's token shows the street -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   const sceneBox = dm.page.getByRole("region", { name: "Scene", exact: true });
   await sceneBox.getByRole("button", { name: "Begin A dark harbour" }).click();
   await eventually(async () => /The Dark Lamp, scene 1 of 4/.test(await sceneBox.innerText()), "Play begins the first scene with the DM's notes");
@@ -160,7 +166,8 @@ try {
   await ana.page.getByRole("button", { name: "Map", exact: true }).click();
   const anaMap = ana.page.getByRole("group", { name: "Netmender's Row, the parts you can see" });
   await eventually(async () => anaMap.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "the scene's map shows for the player, as tiles");
-  const revealed = Number(/(\d+) of 504 squares revealed/.exec(await dm.page.locator("main").innerText())?.[1]);
+  await playTab(dm.page, "Map");
+  const revealed = Number(/(\d+) of 504 squares revealed/.exec(await dm.page.locator(".studio-play").innerText())?.[1]);
   check(revealed > 100 && revealed < 504, `her token reveals what it can see from the street (${revealed} of 504 squares), not the rooms behind closed doors`);
   // The harbour office's floor (square 3,3, inside the first tile) reaches her painted over.
   const office = await anaMap.locator(".map-surface > img").first().evaluate((img) => {
@@ -175,6 +182,7 @@ try {
   check(/Harbour office/.test(await anaMap.innerText()) && !/Ambush|Trapdoor/.test(await anaMap.innerText()), "she sees the street's pins, not the DM's");
   await shot(ana.page, "player-docks");
   await shot(dm.page, "dm-play-scene-1");
+  await playTab(dm.page, "Session");
   const art = dm.page.getByRole("list", { name: "Pictures for the table" });
   await eventually(async () => art.locator("img").evaluateAll((imgs) => imgs.length === 2 && imgs.every((i) => i.naturalWidth > 0)), "Play has the demo's two pictures for the table display");
 
@@ -194,7 +202,7 @@ try {
   await ana.page.keyboard.press("Escape");
 
   // ----- The ambush, then down into the dark cistern -----
-  await dmTo(dm.page, "play");
+  await dmTo(dm.page, "play", "Session");
   await sceneBox.getByRole("button", { name: "Next scene: Trouble on Netmender's Row" }).click();
   await sceneBox.getByRole("button", { name: "Run Ambush on Netmender's Row" }).click();
   const order = dm.page.getByRole("list", { name: "Initiative order" });
@@ -207,13 +215,132 @@ try {
   await eventually(async () => (await anaCistern.count()) === 1, "the next scene puts the dark cistern up for the player");
   await dm.page.getByRole("button", { name: "Add party tokens (Ilsa Fenwick)" }).click();
   await eventually(async () => anaCistern.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "in the dark she sees only what light and her darkvision reach");
-  const lit = Number(/(\d+) of 432 squares revealed/.exec(await dm.page.locator("main").innerText())?.[1]);
+  await playTab(dm.page, "Map");
+  const lit = Number(/(\d+) of 432 squares revealed/.exec(await dm.page.locator(".studio-play").innerText())?.[1]);
   check(lit > 10 && lit < 150, `a small part of the cistern (${lit} of 432 squares)`);
+  await playTab(dm.page, "Session");
   await sceneBox.getByRole("button", { name: "Run Venn in the cistern" }).click();
   await eventually(async () => /Teodric Venn/.test(await order.innerText()) && /Giant Crab 1/.test(await order.innerText()), "Venn and the hidden crabs join the fight on the DM's side");
   await eventually(async () => /Teodric Venn/.test(await ana.page.locator("body").innerText()), "Ana sees Venn in the turn order");
   await shot(ana.page, "player-cistern");
   await shot(dm.page, "dm-cistern-fight");
+
+  // ----- Scene events: narration as the scene begins, then a secret the party must find -----
+  await dmTo(dm.page, "scenes");
+  await dm.page.getByRole("button", { name: "Edit Light on the water" }).click();
+  const sceneForm = dm.page.getByRole("region", { name: "Scene" });
+  await sceneForm.getByRole("button", { name: "Add an event" }).click();
+  let ev = sceneForm.getByRole("group", { name: "New event" });
+  await ev.getByLabel("Event name").fill("The lens flares");
+  await ev.getByLabel("Words to read, in the chat as narration").fill("Out on the rock, the old beacon flares green.");
+  await ev.getByLabel("When").selectOption("start");
+  await ev.getByRole("button", { name: "Add event" }).click();
+  await sceneForm.getByRole("button", { name: "Add an event" }).click();
+  ev = sceneForm.getByRole("group", { name: "New event" });
+  await ev.getByLabel("Event name").fill("The keeper's log");
+  await ev.getByLabel("What happens").selectOption("handout");
+  await ev.getByRole("combobox", { name: /^Handout/ }).selectOption({ label: "The lighthouse keeper's log" });
+  await ev.getByLabel("When").selectOption("after");
+  await ev.getByRole("checkbox", { name: "A secret: it happens only if the party finds it" }).check();
+  await ev.getByLabel("Check to ask for").fill("Intelligence (Investigation)");
+  await ev.getByRole("button", { name: "Add event" }).click();
+  check(/The lens flares[\s\S]*When the scene begins[\s\S]*The keeper's log[\s\S]*Right after The lens flares/.test(await sceneForm.getByRole("list", { name: "Events" }).innerText()), "the DM plans two events in the last scene");
+  await shot(dm.page, "dm-scene-events");
+  await sceneForm.getByRole("button", { name: "Save scene" }).click();
+  await dmTo(dm.page, "play", "Session");
+  await sceneBox.getByRole("button", { name: "Next scene: Light on the water" }).click();
+  const anaChat = ana.page.getByRole("region", { name: "Chat", exact: true });
+  await eventually(async () => /old beacon flares green/.test(await anaChat.innerText()), "as the scene begins, its narration reaches Ana's chat");
+  const ask = sceneBox.getByRole("group", { name: "Check for The keeper's log" });
+  await eventually(async () => /ask for Intelligence \(Investigation\), DC 13/.test(await ask.innerText()), "and the secret asks the DM for the party's check");
+  check(!/keeper's log/.test(await ana.page.locator("body").innerText()), "Ana doesn't have the log yet");
+  await shot(dm.page, "dm-event-check");
+  await ask.getByRole("button", { name: "They found it" }).click();
+  await eventually(async () => (await ana.page.getByText("New handout: The lighthouse keeper's log").count()) > 0, "they find it, and the log reaches Ana");
+
+  // ----- Keys for the map tools in Play -----
+  await dm.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: "Move tokens" }).click();
+  await dm.page.keyboard.press("m");
+  check((await dm.page.getByRole("button", { name: "Measure" }).getAttribute("aria-pressed")) === "true", "M picks Measure");
+  await dm.page.keyboard.press("Shift+?");
+  await dm.page.getByRole("dialog", { name: "Keys and commands" }).waitFor();
+  check(/Draw[\s\S]*\/gr 1d20/.test(await dm.page.getByRole("dialog", { name: "Keys and commands" }).innerText()), "? lists the keys and the chat commands");
+  await dm.page.keyboard.press("Escape");
+  await dm.page.getByRole("group", { name: "Map tool" }).getByRole("button", { name: "Move tokens" }).click();
+
+  // ----- The map maker: a room with a door, a table and a barrel, made square by square -----
+  await dmTo(dm.page, "maps");
+  await dm.page.getByRole("button", { name: "Make a map" }).click();
+  const maker = dm.page.getByRole("region", { name: "Map maker" });
+  await maker.getByLabel("Name").fill("Smugglers' den");
+  const paintSquares = maker.getByRole("img", { name: "Squares to paint" });
+  const cellPoint = async (x, y) => {
+    await paintSquares.scrollIntoViewIfNeeded();
+    const b = await paintSquares.boundingBox();
+    return [b.x + ((x + 0.5) * b.width) / 24, b.y + ((y + 0.5) * b.height) / 16];
+  };
+  const dragCells = async (from, to) => {
+    await dm.page.mouse.move(...(await cellPoint(...from)));
+    await dm.page.mouse.down();
+    await dm.page.mouse.move(...(await cellPoint(...to)), { steps: 6 });
+    await dm.page.mouse.up();
+  };
+  await maker.getByRole("button", { name: "Fill a box" }).click();
+  await maker.getByRole("button", { name: /^Wall/ }).click();
+  await dragCells([2, 2], [10, 8]);
+  await maker.getByRole("button", { name: /^Wooden floor/ }).click();
+  await dragCells([3, 3], [9, 7]);
+  await maker.getByRole("button", { name: "Brush" }).click();
+  await maker.getByRole("button", { name: /^Door/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(6, 8)));
+  await maker.getByRole("button", { name: /^Round table/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(5, 5)));
+  await maker.getByRole("button", { name: /^Barrel/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(8, 4)));
+  await maker.getByRole("button", { name: /^Brazier/ }).click();
+  await dm.page.mouse.click(...(await cellPoint(4, 6)));
+  await maker.getByRole("button", { name: /^Grass/ }).click();
+  await maker.getByRole("button", { name: "Fill a box" }).click();
+  await dragCells([12, 2], [16, 6]);
+  await maker.getByRole("checkbox", { name: /A dark map/ }).check();
+  await shot(dm.page, "dm-map-maker");
+  await maker.getByRole("button", { name: "Save the map" }).click();
+  const denMap = dm.page.getByRole("group", { name: "Smugglers' den, as you see it" });
+  await eventually(async () => denMap.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "saving draws the map and cuts it into tiles");
+  // 9 by 7 squares of wall, less the 7 by 5 floor inside, less the door.
+  check((await denMap.locator(".map-overlay .wall").count()) === 9 * 7 - 7 * 5 - 1, "its walls become the squares that block sight");
+  check((await denMap.locator(".map-overlay .door").count()) === 1, "and its door a door");
+  check(await dm.page.getByRole("checkbox", { name: /This map is dark/ }).isChecked(), "a dark map stays dark");
+  check((await denMap.locator(".light").count()) === 1, "and its brazier becomes its light");
+  await dm.page.getByRole("button", { name: "Change in the map maker" }).click();
+  await maker.getByRole("button", { name: "Move or change" }).click();
+  await dm.page.mouse.click(...(await cellPoint(5, 5)));
+  check((await maker.getByRole("group", { name: "Round table, selected" }).count()) === 1, "the map opens again in the maker with what was placed on it");
+  await maker.getByRole("button", { name: "Cancel" }).click();
+  await shot(dm.page, "dm-made-map");
+
+  // ----- A Universal VTT map: its walls and doors come with it -----
+  {
+    const png = readFileSync(resolve("tests/e2e/fixtures/docks.png")).toString("base64");
+    const vtt = {
+      format: 0.3,
+      resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 11, y: 6 }, pixels_per_grid: 100 },
+      // A wall down the line x = 5, with a door in it, and a lantern.
+      line_of_sight: [[{ x: 5, y: 0 }, { x: 5, y: 6 }]],
+      portals: [{ position: { x: 5, y: 3.5 }, closed: true }],
+      lights: [{ position: { x: 2.5, y: 2.5 }, range: 6 }],
+      image: png,
+    };
+    const dir = mkdtempSync(join(tmpdir(), "mimicbox-vtt-"));
+    const path = join(dir, "Old warehouse.dd2vtt");
+    writeFileSync(path, JSON.stringify(vtt));
+    await dmTo(dm.page, "maps");
+    await dm.page.getByLabel("Map image").setInputFiles(path);
+    const warehouse = dm.page.getByRole("group", { name: "Old warehouse, as you see it" });
+    await eventually(async () => warehouse.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "a Universal VTT file adds its map");
+    check((await warehouse.locator(".map-overlay .wall").count()) === 5 && (await warehouse.locator(".map-overlay .door").count()) === 1, "with its wall as squares beside the line, and its door");
+    check(/came with 5 wall squares, 1 door and 1 light/.test(await dm.page.locator("main").innerText()), "and says what came with it, and how walls on grid lines are read");
+  }
 
   // ----- Secrets stay secret: nothing the DM kept back is on the player's device -----
   const known = await playerKnows(ana.page);

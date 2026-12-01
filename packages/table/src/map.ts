@@ -7,6 +7,7 @@
 import { cellBounds, cellCentre, cellDistance, cellIndexLocator, cellLocator, cellPolygon, columns, GRID_KINDS, isGridless, rows, tokenCell, type Grid, type GridKind, type Point, type Rect } from "./grid.js";
 import type { HostCampaign } from "./host.js";
 import type { PublicTemplate } from "./templates.js";
+import type { PublicDrawing, PublicPing } from "./drawings.js";
 
 export { cellRect, columns, rows } from "./grid.js";
 
@@ -98,7 +99,8 @@ export interface MapScene {
   /** Squares that block sight, as row-major indexes. The DM's only: never sent. */
   walls?: number[];
   /** Doors block sight while closed. The DM's only: never sent. */
-  doors?: { index: number; open: boolean }[];
+  /** Doors on squares. A locked door can't be opened by players; the DM's side opens it, or unlocks it, at will. */
+  doors?: { index: number; open: boolean; locked?: true }[];
   /** Reveal squares as the party's tokens come to see them. radius 0 means no limit. */
   explore?: { on: boolean; radius: number };
   /** Labelled pins, each on a layer: the DM's own, or the players' (shown once its cell is revealed). */
@@ -110,6 +112,49 @@ export interface MapScene {
   dark?: boolean;
   /** Lights placed on the map. Their positions are the DM's: players see only what they light. */
   lights?: Light[];
+  /**
+   * A map made in Mimic Box's map maker: its plan of squares and what stands on them, so it can be opened again and
+   * changed. The picture, walls and doors are made from it. The DM's only: never sent.
+   */
+  made?: MadePlan;
+}
+
+/** Plan letters (the map maker's terrain, as in the demo maps): see the studio's maker for their names. */
+export const PLAN_LETTERS = "#oD=pqca~.,Sgsnl";
+export const PLAN_SIZE_MAX = 80;
+export const PLAN_DECOR_MAX = 600;
+
+/** A made map's plan: rows of letters, one per square, and the things placed on it, in squares. */
+export interface MadePlan {
+  look: "town" | "under";
+  plan: string[];
+  decor: { kind: string; x: number; y: number; w?: number; h?: number; turn?: 0 | 1 | 2 | 3 }[];
+}
+
+/** A made map's plan as it arrives in a backup, checked, or null. */
+export function parseMadePlan(raw: unknown): MadePlan | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if ((r.look !== "town" && r.look !== "under") || !Array.isArray(r.plan) || r.plan.length < 1 || r.plan.length > PLAN_SIZE_MAX) return null;
+  const width = typeof r.plan[0] === "string" ? r.plan[0].length : 0;
+  if (width < 1 || width > PLAN_SIZE_MAX) return null;
+  const rowOk = (row: unknown) => typeof row === "string" && row.length === width && [...row].every((ch) => PLAN_LETTERS.includes(ch));
+  if (!r.plan.every(rowOk)) return null;
+  const rowCount = r.plan.length;
+  const int = (n: unknown, lo: number, hi: number): n is number => Number.isInteger(n) && (n as number) >= lo && (n as number) <= hi;
+  const decor = (Array.isArray(r.decor) ? r.decor : [])
+    .filter((d): d is Record<string, unknown> => typeof d === "object" && d !== null)
+    .filter((d) => typeof d.kind === "string" && /^[a-z]{2,20}$/.test(d.kind) && int(d.x, 0, width - 1) && int(d.y, 0, rowCount - 1))
+    .slice(0, PLAN_DECOR_MAX)
+    .map((d) => ({
+      kind: d.kind as string,
+      x: d.x as number,
+      y: d.y as number,
+      ...(int(d.w, 1, 12) ? { w: d.w } : {}),
+      ...(int(d.h, 1, 12) ? { h: d.h } : {}),
+      ...(int(d.turn, 1, 3) ? { turn: d.turn as 1 | 2 | 3 } : {}),
+    }));
+  return { look: r.look, plan: r.plan as string[], decor };
 }
 
 /** Map layers a pin can sit on. */
@@ -146,6 +191,9 @@ export interface PublicMap {
   seen: number[] | null;
   /** Area templates on the map, those only the DM sees left out (templates.ts). Missing from older hosts. */
   templates?: PublicTemplate[];
+  /** Lines and notes on the map, and its latest pings, those only the DM sees left out (drawings.ts). Missing from older hosts. */
+  drawings?: PublicDrawing[];
+  pings?: PublicPing[];
 }
 
 export const tileColumns = (m: Pick<MapScene, "width">) => Math.ceil(m.width / TILE_SIZE);
@@ -291,12 +339,12 @@ export function addMap(c: HostCampaign, m: MapScene): HostCampaign {
 
 export function removeMap(c: HostCampaign, id: string): HostCampaign {
   const shown = c.activeMapId === id;
-  return touch({ ...c, maps: (c.maps ?? []).filter((m) => m.id !== id), activeMapId: shown ? null : c.activeMapId ?? null, ...(shown ? { templates: [] } : {}) });
+  return touch({ ...c, maps: (c.maps ?? []).filter((m) => m.id !== id), activeMapId: shown ? null : c.activeMapId ?? null, ...(shown ? { templates: [], drawings: [], pings: [] } : {}) });
 }
 
 /** Which map players and the display see; null shows none. Area templates come off when the map stops being shown. */
 export function setActiveMap(c: HostCampaign, id: string | null): HostCampaign {
-  return touch({ ...c, activeMapId: id, ...(id !== (c.activeMapId ?? null) ? { templates: [] } : {}) });
+  return touch({ ...c, activeMapId: id, ...(id !== (c.activeMapId ?? null) ? { templates: [], drawings: [], pings: [] } : {}) });
 }
 
 export function setGrid(c: HostCampaign, id: string, grid: Grid): HostCampaign {
@@ -613,10 +661,34 @@ export function cycleDoor(c: HostCampaign, mapId: string, x: number, y: number):
     return {
       ...m,
       walls: (m.walls ?? []).filter((w) => w !== i),
-      doors: door ? doors.map((d) => (d.index === i ? { ...d, open: !d.open } : d)) : [...doors, { index: i, open: false }],
+      // Opening a locked door unlocks it: the DM's side may.
+      doors: door ? doors.map((d) => (d.index === i ? (d.open ? { ...d, open: false } : { index: i, open: true }) : d)) : [...doors, { index: i, open: false }],
     };
   });
   return explore(next, mapId);
+}
+
+/** Locks or unlocks a door; a locked door is closed. */
+export function setDoorLock(c: HostCampaign, mapId: string, x: number, y: number, locked: boolean): HostCampaign {
+  const next = withMap(c, mapId, (m) => {
+    const i = y * columns(m) + x;
+    return { ...m, doors: (m.doors ?? []).map((d) => (d.index !== i ? d : locked ? { index: d.index, open: false, locked: true as const } : { index: d.index, open: d.open })) };
+  });
+  return explore(next, mapId);
+}
+
+/** Opens or closes a door by its square, whatever its lock: the DM's side, and events. Opening unlocks it. */
+export function setDoorOpen(c: HostCampaign, mapId: string, index: number, open: boolean): HostCampaign {
+  return explore(withMap(c, mapId, (m) => ({ ...m, doors: (m.doors ?? []).map((d) => (d.index !== index ? d : open ? { index, open: true } : { ...d, open: false })) })), mapId);
+}
+
+/** The door a player tried that is locked, if that's why it didn't open. */
+export function lockedDoorTried(c: HostCampaign, memberId: string, x: number, y: number): boolean {
+  const m = activeMap(c);
+  if (!m) return false;
+  const door = (m.doors ?? []).find((d) => d.index === y * columns(m) + x);
+  const own = m.tokens.find((t) => t.memberId === memberId);
+  return Boolean(door?.locked && own && isRevealed(m, x, y) && cellDistance(m, own, { x, y }) <= (isGridless(m) ? 1.5 : 1));
 }
 
 /**
@@ -630,7 +702,7 @@ export function togglePlayerDoor(c: HostCampaign, memberId: string, x: number, y
   const door = (m.doors ?? []).find((d) => d.index === i);
   const own = m.tokens.find((t) => t.memberId === memberId);
   // Next to the token: one step, or with no grid within a cell and a half (a diagonal neighbour).
-  if (!door || !own || !isRevealed(m, x, y) || cellDistance(m, own, { x, y }) > (isGridless(m) ? 1.5 : 1)) return null;
+  if (!door || door.locked || !own || !isRevealed(m, x, y) || cellDistance(m, own, { x, y }) > (isGridless(m) ? 1.5 : 1)) return null;
   return explore(withMap(c, m.id, (s) => ({ ...s, doors: (s.doors ?? []).map((d) => (d.index === i ? { ...d, open: !d.open } : d)) })), m.id);
 }
 

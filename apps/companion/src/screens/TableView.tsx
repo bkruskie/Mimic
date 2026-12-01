@@ -10,15 +10,16 @@ import type { Character, DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { useMemo, useState, type ReactNode } from "react";
 import { MapView } from "../components/MapView";
 import { TemplateTools } from "../components/TemplateTools";
+import { DEFAULT_DRAW_STYLE, DrawTools, type DrawStyle } from "../components/DrawTools";
 import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../components/SidePanel";
 
 export { useWideTable };
 import { ScrollIcon } from "../lib/icons";
 import { useTable } from "../lib/table";
-import { CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
+import { ChatPanel, SafetyPanel, CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
 
 const SHORT_STATUS: Record<string, string> = { connected: "Connected", waiting: "Waiting", connecting: "Connecting", denied: "Not let in", error: "Can't connect", idle: "Not connected" };
-const PANEL_TABS = ["party", "journal"] as const;
+const PANEL_TABS = ["party", "chat", "journal"] as const;
 
 export function TableView({
   character,
@@ -45,14 +46,17 @@ export function TableView({
   onRollInitiative: () => void;
 }) {
   const table = useTable();
-  const [tool, setTool] = useState<"view" | "measure" | "template">("view");
+  const [tool, setTool] = useState<"view" | "measure" | "template" | "draw" | "note" | "ping">("view");
+  const [drawStyle, setDrawStyle] = useState<DrawStyle>(DEFAULT_DRAW_STYLE);
+  const [noteText, setNoteText] = useState("");
+  const [noteHint, setNoteHint] = useState(false);
   const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "cone", size: 15 });
   const beside = usePanelLayout("mimicbox:table-layout", PANEL_TABS, { open: true, width: 320, tab: "party" });
   // Over the map, the panel is remembered on its own and starts folded, so the map comes first.
   const over = usePanelLayout("mimicbox:table-layout-sideways", PANEL_TABS, { open: false, width: 300, tab: "party" });
   const [layout, setLayout] = overlay ? over : beside;
   const hasJournal = table.world.length > 0;
-  const tab = layout.tab === "journal" && hasJournal ? "journal" : "party";
+  const tab = layout.tab === "journal" && hasJournal ? "journal" : layout.tab === "chat" ? "chat" : "party";
   const campaign = table.invite?.campaign ?? "the game";
   const hp = sheet.hp;
   // Condition markers: creatures' from the turn order, the party's from their summaries, and this player's own live.
@@ -72,6 +76,15 @@ export function TableView({
       </button>
       <button className="chip" aria-pressed={tool === "template"} onClick={() => setTool("template")} title="Place a spell's area on the map for everyone to see.">
         Templates
+      </button>
+      <button className="chip" aria-pressed={tool === "draw"} onClick={() => setTool("draw")} title="Draw on the map for everyone to see.">
+        Draw
+      </button>
+      <button className="chip" aria-pressed={tool === "note"} onClick={() => setTool("note")} title="Put a short note on the map for everyone to see.">
+        Note
+      </button>
+      <button className="chip" aria-pressed={tool === "ping"} onClick={() => setTool("ping")} title="Tap the map to point everyone there for a moment.">
+        Ping
       </button>
     </div>
   );
@@ -105,7 +118,8 @@ export function TableView({
           <span className="visually-hidden">. Change hit points.</span>
         </button>
         <span className="table-bar-stat">AC {sheet.ac.value}</span>
-        {wide && tools}
+        {/* On its side the bar is one short line: the tools sit above the map instead. */}
+        {wide && !overlay && tools}
         <span className="table-bar-gap" />
         {/* On its side the bar keeps a one-word sound button, so the offer to hear the DM's sound is never hidden in the
             folded panel; the full control (with volume) is in the panel. */}
@@ -132,7 +146,26 @@ export function TableView({
           {table.combat && <CombatBanner sheet={sheet} onRollInitiative={onRollInitiative} onOpen={wide ? () => setLayout((l) => ({ ...l, open: true, tab: "party" })) : onParty} />}
           {table.map ? (
             <>
-              {!wide && tools}
+              {(!wide || overlay) && tools}
+              {(tool === "draw" || tool === "note") && (
+                <DrawTools
+                  note={tool === "note"}
+                  style={drawStyle}
+                  onStyle={setDrawStyle}
+                  text={noteText}
+                  onText={(t) => {
+                    setNoteText(t);
+                    setNoteHint(false);
+                  }}
+                  onClear={(table.map.drawings ?? []).some((d) => d.mine) ? () => table.removeDrawing(null) : undefined}
+                  onUndo={(() => {
+                    const last = [...(table.map.drawings ?? [])].reverse().find((d) => d.mine);
+                    return last ? () => table.removeDrawing(last.id) : undefined;
+                  })()}
+                  clearLabel="Clear mine"
+                />
+              )}
+              {noteHint && tool === "note" && <p className="notice small">Type the note first, then tap where it goes.</p>}
               {tool === "template" && <TemplateTools spec={templateSpec} onSpec={setTemplateSpec} rows={templateRows} onRemove={table.removeTemplate} full={full} />}
               <MapView
                 fit={wide ? "contain" : "width"}
@@ -152,6 +185,20 @@ export function TableView({
                 templates={templates}
                 templateSpec={templateSpec}
                 onTemplate={tool === "template" && !full ? table.placeTemplate : undefined}
+                drawings={table.map.drawings}
+                drawStyle={drawStyle}
+                onDraw={tool === "draw" ? table.draw : undefined}
+                onNote={
+                  tool === "note"
+                    ? (at) => {
+                        if (!noteText.trim()) return setNoteHint(true);
+                        table.draw({ kind: "text", points: [at], colour: drawStyle.colour, width: drawStyle.width, text: noteText });
+                        setNoteText("");
+                      }
+                    : undefined
+                }
+                pings={table.map.pings}
+                onPing={tool === "ping" ? table.pingMap : undefined}
               />
             </>
           ) : (
@@ -163,6 +210,8 @@ export function TableView({
               <h2 className="visually-hidden">{campaign}</h2>
               <DmSoundControl />
               <PartyPanel />
+              <ChatPanel />
+              <SafetyPanel />
             </section>
           )}
         </div>
@@ -172,18 +221,30 @@ export function TableView({
           <SlideOver overlay={overlay}>
           <SidePanel width={layout.width} onWidth={(width) => setLayout((l) => ({ ...l, width }))} label="Side panel">
             {overlay && <DmSoundControl />}
-            {hasJournal && (
-              <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
-                <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
-                  Party
-                </button>
+            <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
+              <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
+                Party
+              </button>
+              <button role="tab" className="chip" aria-selected={tab === "chat"} onClick={() => setLayout((l) => ({ ...l, tab: "chat" }))}>
+                Chat
+              </button>
+              {hasJournal && (
                 <button role="tab" className="chip" aria-selected={tab === "journal"} onClick={() => setLayout((l) => ({ ...l, tab: "journal" }))}>
                   Journal
                 </button>
-              </div>
+              )}
+            </div>
+            {tab !== "chat" && <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>}
+            {tab === "journal" ? (
+              <JournalPanel />
+            ) : tab === "chat" ? (
+              <ChatPanel />
+            ) : (
+              <>
+                <PartyPanel />
+                <SafetyPanel />
+              </>
             )}
-            <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>
-            {tab === "journal" ? <JournalPanel /> : <PartyPanel />}
           </SidePanel>
           </SlideOver>
         )}
