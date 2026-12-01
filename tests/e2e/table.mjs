@@ -1018,6 +1018,10 @@ try {
   const order = dm.page.getByRole("list", { name: "Initiative order" });
   await eventually(async () => /Goblin Boss/.test(await order.innerText()) && (await order.getByText(/^Goblin Warrior \d+$/).count()) >= 2, "Run starts the fight with every creature in the turn order");
   check((await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /Goblin Boss/ }).count()) === 1, "and puts their tokens on the encounter's map");
+  await eventually(async () => (await dm.page.getByRole("group", { name: "docks, as you see it" }).getByRole("button", { name: /^Goblin Boss.*, \d+ of \d+ hit points/ }).count()) === 1, "the DM's map gives each creature in the fight a hit point bar, its button saying the numbers");
+  await openTable(alice.page);
+  check(!/hit points/.test(await aliceMap.innerHTML()), "players' maps never get them");
+  await openSheet(alice.page);
   await eventually(async () => (await alice.page.locator(".combat-banner").count()) === 1, "Alice's sheet shows the fight");
   await openTable(alice.page);
   check(!/Goblin Boss/.test(await alice.page.locator("body").innerText()), "but never the hidden Goblin Boss, in the turn order or on the map");

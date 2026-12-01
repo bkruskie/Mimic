@@ -95,3 +95,20 @@ describe("combat", () => {
     expect(playerView(c, new Set(["alice"]), content)[3]).toMatchObject({ t: "combat", combat: null });
   });
 });
+
+describe("hit point bars on the DM's map", () => {
+  it("come from creatures in the fight that have a token and hit points", async () => {
+    const { tokenHealth } = await import("./index.js");
+    const combat = {
+      round: 1,
+      turnId: null,
+      combatants: [
+        { id: "a", name: "Ogre", initiative: 5, memberId: null, hidden: false, hp: { current: 20, max: 59 }, tokenId: "t1" },
+        { id: "b", name: "Wren", initiative: 9, memberId: "alice", hidden: false, hp: null },
+        { id: "c", name: "Rat", initiative: 2, memberId: null, hidden: false, hp: { current: 1, max: 1 }, tokenId: null },
+      ],
+    };
+    expect([...tokenHealth(combat)]).toEqual([["t1", { hp: 20, max: 59 }]]);
+    expect(tokenHealth(null).size).toBe(0);
+  });
+});
