@@ -3638,3 +3638,26 @@ body,
   gap: 8px;
   margin-top: 10px;
 }
+.chat-macros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.chat-macro-list {
+  margin-top: 6px;
+}
+.chat-macro-list summary {
+  cursor: pointer;
+  min-height: var(--target);
+  display: flex;
+  align-items: center;
+}
+.chat-macro-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--seam);
+  border-radius: var(--r-md);
+}

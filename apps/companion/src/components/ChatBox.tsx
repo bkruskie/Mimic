@@ -5,7 +5,8 @@
  * side only), /w whispers to someone by name, /em is an action and, for the DM's side, /desc narrates. Whispers say
  * plainly that the DM reads them too.
  */
-import { CHAT_AS_MAX, CHAT_TEXT_MAX, parseChatCommand, whisperTarget, type PublicChatLine, type SharedRoll } from "@mimicbox/table";
+import { CHAT_AS_MAX, CHAT_TEXT_MAX, MACRO_NAME_MAX, MACRO_TEXT_MAX, MACROS_MAX, macroLines, parseChatCommand, saveMacro, whisperTarget, type ChatMacro, type PublicChatLine, type SharedRoll } from "@mimicbox/table";
+import { newId } from "@mimicbox/ruleset-dnd5e";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface ChatPerson {
@@ -39,6 +40,9 @@ export function ChatBox({
   onSay,
   onRoll,
   secretLabel = "Only you",
+  macros = [],
+  onMacros,
+  macroNote,
 }: {
   lines: Line[];
   rolls: SharedRoll[];
@@ -52,6 +56,12 @@ export function ChatBox({
   /** Rolls the dice; returns what went wrong, if anything. `secret`: the DM's side only, or for a player, the DM only. */
   onRoll: (dice: string, label: string, secret: boolean) => string | null;
   secretLabel?: string;
+  /** Lines and commands run in order with one tap. */
+  macros?: ChatMacro[];
+  /** Saves the list after an edit; without it, macros can be run but not changed. */
+  onMacros?: (list: ChatMacro[]) => void;
+  /** Where the macros are kept, said under them. */
+  macroNote?: string;
 }) {
   const [text, setText] = useState("");
   // "all", "dm", or a member id.
@@ -71,23 +81,34 @@ export function ChatBox({
   }, [feed.length]);
   const toTarget = (): string[] | null => (to === "all" ? null : to === "dm" ? [] : [to]);
 
-  function send() {
-    const cmd = parseChatCommand(text);
-    setProblem(null);
-    if (cmd.kind === "error") return setProblem(cmd.message);
-    if (cmd.kind === "roll") {
-      const wrong = onRoll(cmd.dice, cmd.label, cmd.secret);
-      if (wrong) return setProblem(wrong);
-    } else if (cmd.kind === "whisper") {
+  /** Runs one typed line or macro line; returns what went wrong, if anything. */
+  function run(input: string): string | null {
+    const cmd = parseChatCommand(input);
+    if (cmd.kind === "error") return cmd.message;
+    if (cmd.kind === "roll") return onRoll(cmd.dice, cmd.label, cmd.secret);
+    if (cmd.kind === "whisper") {
       const who = whisperTarget(cmd.name, people);
-      if (!who) return setProblem(`Nobody here is called ${cmd.name}. Use a character's or a player's name.`);
+      if (!who) return `Nobody here is called ${cmd.name}. Use a character's or a player's name.`;
       onSay({ text: cmd.text, to: [who.id], ...(dmSide && as.trim() ? { as: as.trim() } : {}) });
     } else if (cmd.kind === "desc") {
-      if (!dmSide) return setProblem("Only the DM can describe a scene with /desc.");
+      if (!dmSide) return "Only the DM can describe a scene with /desc.";
       onSay({ text: cmd.text, to: toTarget(), desc: true });
     } else onSay({ text: cmd.text, to: toTarget(), emote: cmd.kind === "emote", ...(dmSide && as.trim() ? { as: as.trim() } : {}) });
-    setText("");
+    return null;
   }
+  function send() {
+    const wrong = run(text);
+    setProblem(wrong);
+    if (!wrong) setText("");
+  }
+  function runMacro(m: ChatMacro) {
+    setProblem(null);
+    for (const line of macroLines(m.text)) {
+      const wrong = run(line);
+      if (wrong) return setProblem(`${m.name} stopped at "${line}": ${wrong}`);
+    }
+  }
+  const [editing, setEditing] = useState<ChatMacro | null>(null);
 
   return (
     <section className="section chat" aria-label="Chat">
@@ -139,6 +160,70 @@ export function ChatBox({
           ),
         )}
       </ol>
+      {(macros.length > 0 || onMacros) && (
+        <div className="chat-macros" role="group" aria-label="Macros">
+          {macros.map((m) => (
+            <button key={m.id} type="button" className="chip" title={m.text} onClick={() => runMacro(m)}>
+              {m.name}
+            </button>
+          ))}
+          {onMacros && macros.length < MACROS_MAX && (
+            <button type="button" className="chip chip-quiet" onClick={() => setEditing({ id: newId(), name: "", text: "" })}>
+              New macro
+            </button>
+          )}
+        </div>
+      )}
+      {onMacros && macros.length > 0 && !editing && (
+        <details className="chat-macro-list">
+          <summary>Change macros</summary>
+          <ul className="rows">
+            {macros.map((m) => (
+              <li key={m.id} className="spread">
+                <span>{m.name}</span>
+                <span className="row" style={{ gap: 4 }}>
+                  <button type="button" className="btn btn-quiet small" aria-label={`Change ${m.name}`} onClick={() => setEditing(m)}>
+                    Change
+                  </button>
+                  <button type="button" className="btn btn-quiet small" aria-label={`Delete ${m.name}`} onClick={() => onMacros(macros.filter((x) => x.id !== m.id))}>
+                    Delete
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {macroNote && <p className="muted small">{macroNote}</p>}
+        </details>
+      )}
+      {editing && onMacros && (
+        <form
+          className="chat-macro-form"
+          aria-label="Macro"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!editing.name.trim() || !macroLines(editing.text).length) return;
+            onMacros(saveMacro(macros, editing));
+            setEditing(null);
+          }}
+        >
+          <label className="field">
+            <span>Macro name</span>
+            <input className="input" value={editing.name} maxLength={MACRO_NAME_MAX} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Longsword" />
+          </label>
+          <label className="field">
+            <span>Lines to run, one per line</span>
+            <textarea className="input" rows={3} value={editing.text} maxLength={MACRO_TEXT_MAX} onChange={(e) => setEditing({ ...editing, text: e.target.value })} placeholder={"/r 1d20+5 Longsword attack\n/r 1d8+3 Slashing damage"} />
+          </label>
+          <div className="row">
+            <button className="btn btn-primary" disabled={!editing.name.trim() || !macroLines(editing.text).length}>
+              Save macro
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
       <form
         className="chat-compose"
         onSubmit={(e) => {

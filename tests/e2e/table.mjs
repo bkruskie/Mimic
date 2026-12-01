@@ -239,6 +239,16 @@ try {
     await aliceChat.getByRole("button", { name: "Send" }).click();
     check(/There's no \/dance command/.test(await aliceChat.innerText()), "a command that doesn't exist says what to use instead");
     await aliceChat.getByLabel("Message").fill("");
+    // A macro: two lines with one tap.
+    await dmChat.getByRole("button", { name: "New macro" }).click();
+    const macroForm = dmChat.getByRole("form", { name: "Macro" });
+    await macroForm.getByLabel("Macro name").fill("Bell");
+    await macroForm.getByLabel("Lines to run, one per line").fill("/desc A bell tolls out on the water.\n/gr 1d20 Who hears it");
+    await macroForm.getByRole("button", { name: "Save macro" }).click();
+    await dmChat.getByRole("group", { name: "Macros" }).getByRole("button", { name: "Bell" }).click();
+    await eventually(async () => /A bell tolls out on the water\./.test(await aliceChat.innerText()), "the DM's macro narrates to Alice with one tap");
+    await eventually(async () => /DM: Who hears it\s*Only you/.test(await dmChat.innerText()), "and rolls its secret check on the DM's side");
+    check(!/Who hears it/.test(await aliceChat.innerText()), "which Alice never sees");
     await shot(dm.page, "dm-chat");
     await shot(alice.page, "alice-chat");
     await openSheet(alice.page);

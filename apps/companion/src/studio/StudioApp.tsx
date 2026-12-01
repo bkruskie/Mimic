@@ -11,6 +11,7 @@ import {
   addDmRoll,
   dmChat,
   sayInChat,
+  setCampaignMacros,
   inviteCoDm,
   revokeCoDm,
   setDmName,
@@ -421,6 +422,9 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
         people={chatPeople}
         dmSide
         npcNames={npcNames}
+        macros={campaign.macros ?? []}
+        onMacros={(list) => update((c) => ({ ...c, ...setCampaignMacros(c, list) }))}
+        macroNote="Macros are kept with this campaign and its backups. Co-DMs can run them too."
         onSay={(line) => update((c) => ({ ...c, ...(sayInChat(c, { kind: "dm" }, line, newId) ?? c) }))}
         onRoll={(expression, label, secret) => {
           try {

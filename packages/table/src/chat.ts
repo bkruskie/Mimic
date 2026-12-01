@@ -210,3 +210,47 @@ export function isPublicChatLine(x: unknown): x is PublicChatLine {
     (x.whisper === undefined || (Array.isArray(x.whisper) && x.whisper.every((n) => typeof n === "string")))
   );
 }
+
+// ---------- macros ----------
+
+/** A macro: chat lines and commands run in order with one tap, such as "/r 1d20+5 Longsword" then "/r 1d8+3 Slashing". */
+export interface ChatMacro {
+  id: string;
+  name: string;
+  /** One line or command per line. */
+  text: string;
+}
+export const MACRO_NAME_MAX = 30;
+export const MACRO_TEXT_MAX = 1000;
+export const MACRO_LINES_MAX = 10;
+export const MACROS_MAX = 40;
+
+/** A macro as it arrives (from a backup or a device's storage), tidied, or null when it isn't one. */
+export function parseMacro(raw: unknown): ChatMacro | null {
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length > 64 || typeof raw.name !== "string" || typeof raw.text !== "string") return null;
+  const name = clean(raw.name).slice(0, MACRO_NAME_MAX);
+  const text = macroLines(raw.text).join("\n");
+  return name && text ? { id: raw.id, name, text } : null;
+}
+
+/** A macro's lines, as run: blank lines dropped, at most MACRO_LINES_MAX. */
+export function macroLines(text: string): string[] {
+  return text
+    .slice(0, MACRO_TEXT_MAX)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, MACRO_LINES_MAX);
+}
+
+/** Adds a macro or replaces the one with its id, in a list. */
+export function saveMacro(list: readonly ChatMacro[], m: ChatMacro): ChatMacro[] {
+  const ok = parseMacro(m);
+  if (!ok) return [...list];
+  return list.some((x) => x.id === ok.id) ? list.map((x) => (x.id === ok.id ? ok : x)) : [...list, ok].slice(0, MACROS_MAX);
+}
+
+/** The campaign's macros, for the DM's side: kept with the campaign and in its backups. */
+export function setCampaignMacros(c: HostCampaign, macros: readonly ChatMacro[]): HostCampaign {
+  return touch({ ...c, macros: macros.map(parseMacro).filter((m): m is ChatMacro => m !== null).slice(0, MACROS_MAX) });
+}

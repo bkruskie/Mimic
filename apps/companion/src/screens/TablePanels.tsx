@@ -8,7 +8,7 @@ import type { DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { go } from "../App";
 import { Drawer } from "../components/Drawer";
 import { HandoutPages } from "../components/HandoutPages";
-import { characterConditions, conditionList, findByTitle, mentionsOf, trail, type PublicWorldEntry } from "@mimicbox/table";
+import { characterConditions, conditionList, findByTitle, mentionsOf, parseMacro, trail, type ChatMacro, type PublicWorldEntry } from "@mimicbox/table";
 import { useEffect, useId, useRef, useState } from "react";
 import { SpeakerIcon, SpeakerOffIcon } from "../lib/icons";
 import { Markdown, type WikiLink } from "../lib/markdown";
@@ -404,8 +404,20 @@ export function DmSoundControl({ compact = false }: { compact?: boolean }) {
 }
 
 /** The table chat and the table's rolls, for a player. */
+const MACROS_KEY = "mimicbox:chat-macros";
+function readMacros(): ChatMacro[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MACROS_KEY) ?? "[]") as unknown;
+    return Array.isArray(raw) ? raw.map(parseMacro).filter((m): m is ChatMacro => m !== null) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function ChatPanel() {
   const table = useTable();
+  // A player's macros are theirs, kept on this device for every game.
+  const [macros, setMacros] = useState<ChatMacro[]>(readMacros);
   const me = table.party.find((m) => m.userId === table.memberId);
   const people = table.party.filter((m) => m.userId !== table.memberId && m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }));
   return (
@@ -414,6 +426,16 @@ export function ChatPanel() {
       rolls={table.rolls}
       people={people}
       dmSide={false}
+      macros={macros}
+      onMacros={(list) => {
+        setMacros(list);
+        try {
+          localStorage.setItem(MACROS_KEY, JSON.stringify(list));
+        } catch {
+          /* Private browsing can refuse storage: the macros last until the page closes. */
+        }
+      }}
+      macroNote="Your macros are kept on this device, for every game."
       onSay={(l) => table.say(l.text, l.to, l.emote ?? false)}
       onRoll={(expression, label, secret) => {
         try {
