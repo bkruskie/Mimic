@@ -56,6 +56,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentTyp
 import { createPortal } from "react-dom";
 import { DoorIcon, EraserIcon, EyeIcon, EyeOffIcon, HandIcon, LampIcon, NoteIcon, PenIcon, PingIcon, PinIcon, RulerIcon, ShapesIcon, WallIcon } from "../lib/icons";
 import { DEFAULT_DRAW_STYLE, DrawTools, type DrawStyle } from "../components/DrawTools";
+import { Drawer } from "../components/Drawer";
 import { useWideTable } from "../components/SidePanel";
 import { MapView, type MapTool, type ShownDrawing, type ShownTemplate } from "../components/MapView";
 import { TemplateTools } from "../components/TemplateTools";
@@ -227,6 +228,8 @@ export const TOOL_ICONS: Record<MapTool, ComponentType<SVGProps<SVGSVGElement>>>
   view: EyeIcon,
 };
 /** The rail's short labels: each is a word of the tool's full name, which the button keeps as its name. */
+/** One key per tool in Play's rail: the first letter of its short name where it's free. */
+export const TOOL_KEYS: Partial<Record<MapTool, string>> = { move: "v", reveal: "r", hide: "h", wall: "w", door: "o", erase: "e", pin: "i", light: "l", measure: "m", template: "t", draw: "d", note: "n", ping: "p" };
 export const TOOL_SHORT: Record<MapTool, string> = { move: "Move", reveal: "Reveal", hide: "Hide", wall: "Walls", door: "Doors", erase: "Erase", pin: "Pins", light: "Lights", measure: "Measure", template: "Templates", draw: "Draw", note: "Notes", ping: "Ping", view: "View" };
 
 /**
@@ -298,6 +301,30 @@ export function MapEditor({
       : []),
   ];
   const [lightReach, setLightReach] = useState(8);
+  // Keys for the rail's tools in Play, and ? for the list of them. Never while typing, or with a dialog open.
+  const [help, setHelp] = useState(false);
+  const toolsRef = useRef(tools);
+  toolsRef.current = tools;
+  useEffect(() => {
+    if (!rail) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelp(true);
+        return;
+      }
+      const t = (Object.keys(TOOL_KEYS) as MapTool[]).find((k) => TOOL_KEYS[k] === e.key.toLowerCase());
+      if (t && toolsRef.current.some(([x]) => x === t)) {
+        e.preventDefault();
+        setTool(t);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [rail]);
   useEffect(() => {
     if ((!map.dark && tool === "light") || (!live && (tool === "template" || tool === "draw" || tool === "note" || tool === "ping"))) setTool("move");
   }, [map.dark, live, tool]);
@@ -636,14 +663,59 @@ export function MapEditor({
             {tools.map(([t, name]) => {
               const Icon = TOOL_ICONS[t];
               return (
-                <button key={t} className="rail-btn" aria-pressed={tool === t} aria-label={name} title={name} onClick={() => setTool(t)}>
+                <button key={t} className="rail-btn" aria-pressed={tool === t} aria-label={name} aria-keyshortcuts={TOOL_KEYS[t]?.toUpperCase()} title={TOOL_KEYS[t] ? `${name} (${TOOL_KEYS[t]!.toUpperCase()})` : name} onClick={() => setTool(t)}>
                   <Icon width={20} height={20} />
                   <span>{TOOL_SHORT[t]}</span>
                 </button>
               );
             })}
           </div>
+          <span className="map-rail-gap" />
+          <button className="rail-btn" aria-keyshortcuts="?" onClick={() => setHelp(true)}>
+            <span aria-hidden="true" className="rail-key">?</span>
+            <span>Keys</span>
+          </button>
         </nav>
+        {help && (
+          <Drawer title="Keys and commands" onClose={() => setHelp(false)}>
+            <h3>Map tools</h3>
+            <dl className="keys">
+              {tools
+                .filter(([t]) => TOOL_KEYS[t])
+                .map(([t, name]) => (
+                  <div key={t}>
+                    <dt>
+                      <kbd>{TOOL_KEYS[t]!.toUpperCase()}</kbd>
+                    </dt>
+                    <dd>{name}</dd>
+                  </div>
+                ))}
+              <div>
+                <dt>
+                  <kbd>?</kbd>
+                </dt>
+                <dd>This list</dd>
+              </div>
+            </dl>
+            <h3>In the chat</h3>
+            <dl className="keys">
+              {[
+                ["/r 1d20+5 Stealth", "Roll for the table"],
+                ["/gr 1d20", "Roll in secret"],
+                ["/w Wren text", "Whisper to someone by name"],
+                ["/em grins", "An action"],
+                ["/desc The bell tolls.", "Narration, without a name"],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt>
+                    <kbd>{k}</kbd>
+                  </dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </Drawer>
+        )}
         <div className="map-middle">
           <div className="map-options">
             {hint}
