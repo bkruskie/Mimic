@@ -254,3 +254,61 @@ export function saveMacro(list: readonly ChatMacro[], m: ChatMacro): ChatMacro[]
 export function setCampaignMacros(c: HostCampaign, macros: readonly ChatMacro[]): HostCampaign {
   return touch({ ...c, macros: macros.map(parseMacro).filter((m): m is ChatMacro => m !== null).slice(0, MACROS_MAX) });
 }
+
+// ---------- random tables ----------
+
+/**
+ * A random table the DM rolls on from the chat: random encounters, weather, loot, or a deck of cards when drawn
+ * without repeats (each entry comes up once until the table is shuffled). Prepared, so kept in backups. DM-only.
+ */
+export interface RandomTable {
+  id: string;
+  name: string;
+  entries: string[];
+  /** Like a deck of cards: an entry drawn isn't drawn again until shuffled. */
+  noRepeats?: true;
+  /** With noRepeats: the entries drawn so far, by index. */
+  drawn?: number[];
+}
+export const TABLE_ENTRIES_MAX = 100;
+export const TABLE_ENTRY_MAX = 200;
+export const TABLES_MAX = 40;
+
+export function parseRandomTable(raw: unknown): RandomTable | null {
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length > 64 || typeof raw.name !== "string" || !Array.isArray(raw.entries)) return null;
+  const name = clean(raw.name).slice(0, MACRO_NAME_MAX);
+  const entries = raw.entries.filter((e): e is string => typeof e === "string").map((e) => clean(e).slice(0, TABLE_ENTRY_MAX)).filter(Boolean).slice(0, TABLE_ENTRIES_MAX);
+  if (!name || !entries.length) return null;
+  const drawn = raw.noRepeats === true && Array.isArray(raw.drawn) ? [...new Set(raw.drawn.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < entries.length))] : [];
+  return { id: raw.id, name, entries, ...(raw.noRepeats === true ? { noRepeats: true as const, drawn } : {}) };
+}
+
+/** The campaign's random tables, tidied. */
+export function setRandomTables(c: HostCampaign, tables: readonly RandomTable[]): HostCampaign {
+  return touch({ ...c, randomTables: tables.map(parseRandomTable).filter((t): t is RandomTable => t !== null).slice(0, TABLES_MAX) });
+}
+
+/**
+ * Rolls on a table (`pick` in [0, 1), from the caller's dice) and says the result in the chat: to everyone, or to the
+ * DM's side only. A table without repeats skips what's been drawn; when everything has been, it says so and draws
+ * nothing. Null when the table is gone.
+ */
+export function rollOnTable(c: HostCampaign, tableId: string, pick: number, secret: boolean, newId: () => string): { campaign: HostCampaign; entry: string | null } | null {
+  const t = (c.randomTables ?? []).find((x) => x.id === tableId);
+  if (!t) return null;
+  const left = t.entries.map((_, i) => i).filter((i) => !t.noRepeats || !(t.drawn ?? []).includes(i));
+  if (!left.length) {
+    const told = sayInChat(c, { kind: "dm" }, { text: `${t.name}: every card has been drawn. Shuffle to start again.`, to: [], desc: true }, newId) ?? c;
+    return { campaign: told, entry: null };
+  }
+  const i = left[Math.min(left.length - 1, Math.floor(pick * left.length))]!;
+  const entry = t.entries[i]!;
+  const tables = (c.randomTables ?? []).map((x) => (x.id === tableId && x.noRepeats ? { ...x, drawn: [...(x.drawn ?? []), i] } : x));
+  const said = sayInChat({ ...c, randomTables: tables }, { kind: "dm" }, { text: `${t.name}: ${entry}`, to: secret ? [] : null, desc: true }, newId) ?? { ...c, randomTables: tables };
+  return { campaign: touch(said), entry };
+}
+
+/** Puts every drawn entry back. */
+export function shuffleTable(c: HostCampaign, tableId: string): HostCampaign {
+  return touch({ ...c, randomTables: (c.randomTables ?? []).map((x) => (x.id === tableId && x.noRepeats ? { ...x, drawn: [] } : x)) });
+}

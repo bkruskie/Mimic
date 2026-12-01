@@ -75,6 +75,7 @@ import { useHost } from "./useHost";
 import { CoDmNetworkJoin, CoDmScreen, endLanCoDm, type CoDmLanStart } from "./CoDm";
 import { LibraryScreen, PrepareLibrary } from "./Library";
 import { ChatBox } from "../components/ChatBox";
+import { RandomTables } from "./RandomTables";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
@@ -441,6 +442,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
         }}
       />
       <DmDice onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))} />
+      <RandomTables campaign={campaign} update={update} />
     </>
   );
   const inviteSection = (

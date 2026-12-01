@@ -11,6 +11,10 @@ import {
   inviteCoDm,
   macroLines,
   parseMacro,
+  parseRandomTable,
+  rollOnTable,
+  setRandomTables,
+  shuffleTable,
   saveMacro,
   setCampaignMacros,
   parseChatCommand,
@@ -132,5 +136,37 @@ describe("macros", () => {
     const back = importCampaign(JSON.parse(JSON.stringify(file)), content, { room: "r2", key: "k2" }).campaign;
     expect(back.macros).toEqual([{ id: "m", name: "Guard", text: "/desc A bell rings." }]);
     expect(JSON.stringify(playerView(c, new Set(["alice"]), content, "alice"))).not.toContain("bell rings");
+  });
+});
+
+describe("random tables", () => {
+  const roads = { id: "t", name: "Road", entries: ["Wolves", "A cart", "Rain"] };
+  it("are tidied and kept in backups", () => {
+    expect(parseRandomTable({ ...roads, entries: ["  Wolves ", "", "A cart"] })!.entries).toEqual(["Wolves", "A cart"]);
+    expect(parseRandomTable({ ...roads, entries: [] })).toBeNull();
+    const c = setRandomTables(table(), [roads]);
+    const back = importCampaign(JSON.parse(JSON.stringify(exportCampaign(c))), content, { room: "r", key: "k" }).campaign;
+    expect(back.randomTables).toEqual([roads]);
+  });
+  it("roll into the chat, for everyone or the DM's side only", () => {
+    const c = setRandomTables(table(), [roads]);
+    const r = rollOnTable(c, "t", 0.5, false, newId)!;
+    expect(r.entry).toBe("A cart");
+    expect(publicChat(r.campaign, "alice").at(-1)).toMatchObject({ text: "Road: A cart", desc: true });
+    const s = rollOnTable(c, "t", 0.99, true, newId)!;
+    expect(publicChat(s.campaign, "alice")).toHaveLength(0);
+    expect(dmChat(s.campaign, { kind: "dm" }).at(-1)!.text).toBe("Road: Rain");
+  });
+  it("draw like cards: nothing twice until shuffled", () => {
+    let c = setRandomTables(table(), [{ ...roads, noRepeats: true, drawn: [] }]);
+    const got: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = rollOnTable(c, "t", 0, false, newId)!;
+      got.push(r.entry!);
+      c = r.campaign;
+    }
+    expect(got.sort()).toEqual(["A cart", "Rain", "Wolves"]);
+    expect(rollOnTable(c, "t", 0, false, newId)!.entry).toBeNull();
+    expect(shuffleTable(c, "t").randomTables![0]!.drawn).toEqual([]);
   });
 });

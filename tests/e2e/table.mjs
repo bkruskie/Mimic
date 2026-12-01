@@ -249,6 +249,19 @@ try {
     await eventually(async () => /A bell tolls out on the water\./.test(await aliceChat.innerText()), "the DM's macro narrates to Alice with one tap");
     await eventually(async () => /DM: Who hears it\s*Only you/.test(await dmChat.innerText()), "and rolls its secret check on the DM's side");
     check(!/Who hears it/.test(await aliceChat.innerText()), "which Alice never sees");
+    // A deck: drawn into the chat, nothing twice until shuffled.
+    const tablesBox = dm.page.getByRole("region", { name: "Random tables" });
+    await tablesBox.getByRole("button", { name: "New random table" }).click();
+    const tableForm = tablesBox.getByRole("form", { name: "Random table" });
+    await tableForm.getByLabel("Table name").fill("Omens");
+    await tableForm.getByLabel(/Entries, one per line/).fill("A black cat\nA falling star");
+    await tableForm.getByRole("checkbox", { name: /Draw like cards/ }).check();
+    await tableForm.getByRole("button", { name: "Save table" }).click();
+    await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).click();
+    await eventually(async () => /Omens: (A black cat|A falling star)/.test(await aliceChat.innerText()), "the DM draws from a deck and the card reaches Alice's chat");
+    await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).click();
+    await eventually(async () => /Omens: A black cat[\s\S]*Omens: A falling star|Omens: A falling star[\s\S]*Omens: A black cat/.test(await aliceChat.innerText()), "and the next draw is the other card");
+    check(await tablesBox.getByRole("button", { name: "Draw from Omens", exact: true }).isDisabled(), "with the deck empty until it's shuffled");
     await shot(dm.page, "dm-chat");
     await shot(alice.page, "alice-chat");
     await openSheet(alice.page);
