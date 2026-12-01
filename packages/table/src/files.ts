@@ -90,7 +90,9 @@ function readMap(m: unknown): MapScene | null {
     revealed: (Array.isArray(m.revealed) ? m.revealed : []).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0),
     tokens: tokens.map((t) => ({ id: t.id, name: t.name.slice(0, 40), x: t.x, y: t.y, memberId: typeof t.memberId === "string" ? t.memberId : null, hidden: t.hidden === true, color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#C9973F", ...(num(t.light, 1, LIGHT_MAX) ? { light: Math.round(t.light) } : {}), ...(num(t.darkvision, 1, LIGHT_MAX) ? { darkvision: Math.round(t.darkvision) } : {}), ...(t.fight === true && typeof t.memberId !== "string" ? { fight: true as const } : {}), ...(isFigure(t.figure) ? { figure: t.figure } : {}), ...(typeof t.controller === "string" && t.controller.length <= 200 && typeof t.memberId !== "string" ? { controller: t.controller } : {}) })),
     walls: (Array.isArray(m.walls) ? m.walls : []).filter((i): i is number => Number.isInteger(i) && (i as number) >= 0),
-    doors: (Array.isArray(m.doors) ? m.doors : []).filter((d): d is { index: number; open: boolean } => isRecord(d) && Number.isInteger(d.index) && typeof d.open === "boolean"),
+    doors: (Array.isArray(m.doors) ? m.doors : [])
+      .filter((d): d is { index: number; open: boolean; locked?: unknown } => isRecord(d) && Number.isInteger(d.index) && typeof d.open === "boolean")
+      .map((d) => (d.locked === true && !d.open ? { index: d.index, open: false, locked: true as const } : { index: d.index, open: d.open })),
     explore: isRecord(m.explore) && typeof m.explore.on === "boolean" && num(m.explore.radius, 0, 60) ? { on: m.explore.on, radius: m.explore.radius } : { on: false, radius: 0 },
     pins: (Array.isArray(m.pins) ? m.pins : [])
       .filter((p): p is Pin => isRecord(p) && typeof p.id === "string" && typeof p.label === "string" && p.label.trim() !== "" && Number.isInteger(p.x) && Number.isInteger(p.y) && (PIN_LAYERS as readonly unknown[]).includes(p.layer))

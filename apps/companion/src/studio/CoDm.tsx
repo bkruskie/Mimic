@@ -649,7 +649,7 @@ function CoDmMap({ game, map, tiles, send }: { game: HostCampaign; map: MapScene
         tool={tool}
         canMove={() => tool === "move"}
         walls={walls}
-        doors={(map.doors ?? []).map((d) => ({ x: d.index % columns(map), y: Math.floor(d.index / columns(map)), open: d.open }))}
+        doors={(map.doors ?? []).map((d) => ({ x: d.index % columns(map), y: Math.floor(d.index / columns(map)), open: d.open, locked: d.locked }))}
         pins={map.pins ?? []}
         seen={seen}
         lights={map.dark ? map.lights ?? [] : undefined}

@@ -3858,3 +3858,9 @@ kbd {
   padding: 12px 14px;
   background: var(--grain) var(--lid);
 }
+/* A locked door, on the DM's side only: dark, ringed in the colour of secrets. */
+.map-overlay .door.locked {
+  fill: #2a1d14;
+  stroke: var(--veil);
+  stroke-width: 4;
+}

@@ -710,8 +710,18 @@ try {
   await eventually(async () => (await aliceMap.locator(".map-overlay .door").count()) > aliceDoorsBefore, "Alice sees the door next to her");
   const ab = await aliceMap.locator(".map-surface").boundingBox();
   const ak2 = ab.width / 1100;
+  // Locked first: Alice tries it, it holds, and the chat tells her and the DM.
+  await dm.page.getByRole("button", { name: "Lock or unlock" }).click();
+  await dm.page.mouse.click(...(await at(250, 150)));
+  check((await dm.page.getByRole("group", { name: "docks, as you see it" }).locator(".map-overlay .door.locked").count()) === 1, "the DM locks the door");
+  check((await aliceMap.locator(".map-overlay .door.locked").count()) === 0, "which looks like any closed door to Alice");
   await alice.page.mouse.click(ab.x + 250 * ak2, ab.y + 150 * ak2);
-  await eventually(async () => (await dmDoors.count()) === openBefore + 1, "Alice opens it from her sheet and the DM's map shows it open");
+  await eventually(async () => /Wren Ashdown tries the door: it's locked\./.test(await alice.page.getByRole("region", { name: "Chat", exact: true }).innerText()), "Alice tries it: it holds, and her chat says it's locked");
+  check((await dmDoors.count()) === openBefore, "the door stays shut");
+  await dm.page.mouse.click(...(await at(250, 150)));
+  await dm.page.getByRole("button", { name: "Lock or unlock" }).click();
+  await alice.page.mouse.click(ab.x + 250 * ak2, ab.y + 150 * ak2);
+  await eventually(async () => (await dmDoors.count()) === openBefore + 1, "unlocked, Alice opens it from her sheet and the DM's map shows it open");
 
   // ----- A dark map: the party sees only what light or darkvision reaches -----
   await dm.page.getByRole("button", { name: "Reveal all" }).click();

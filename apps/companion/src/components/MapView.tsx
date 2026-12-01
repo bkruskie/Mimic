@@ -38,7 +38,7 @@ interface Props {
   /** The DM's view: walls drawn on the map. */
   walls?: ReadonlySet<number>;
   /** Doors drawn on the map. With `onDoor` in the view tool, tapping one opens or closes it. */
-  doors?: { x: number; y: number; open: boolean }[];
+  doors?: { x: number; y: number; open: boolean; locked?: boolean }[];
   /** Pins to draw. Those on the DM's layer get the dashed "only you" look. */
   pins?: { id: string; x: number; y: number; label: string; layer?: "dm" | "players" }[];
   /** With the pin tool, a tap on a cell. */
@@ -350,7 +350,7 @@ export function MapView({ map, tiles, tokens, revealed, tool = "view", canMove =
     [lights, W, H, size, offsetX, offsetY, map.grid.kind], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const wallLayer = useMemo(() => walls && [...walls].map((i) => shape(i % cols, Math.floor(i / cols), "wall", `w${i}`)), [walls, cols, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
-  const doorLayer = useMemo(() => doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : "door", `d${d.x}:${d.y}`, 0.7)), [doors, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doorLayer = useMemo(() => doors?.map((d) => shape(d.x, d.y, d.open ? "door open" : d.locked ? "door locked" : "door", `d${d.x}:${d.y}`, 0.7)), [doors, hex, size, offsetX, offsetY, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
   const pinLayer = useMemo(
     () =>
       pins?.map((p) => {

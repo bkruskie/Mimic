@@ -32,6 +32,7 @@ import {
   placedByDm,
   removePin,
   clearTemplates,
+  setDoorLock,
   isUvttName,
   readUvtt,
   type UvttMap,
@@ -265,6 +266,8 @@ export function MapEditor({
   const [templateSpec, setTemplateSpec] = useState<TemplateSpec>({ shape: "sphere", size: 20 });
   const [templateSecret, setTemplateSecret] = useState(false);
   const [drawStyle, setDrawStyle] = useState<DrawStyle>(DEFAULT_DRAW_STYLE);
+  // The Doors tool locking or unlocking doors instead of opening and closing them.
+  const [locking, setLocking] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [noteHint, setNoteHint] = useState<string | null>(null);
   // Drawings and pings the DM keeps to their own side (and co-DMs'): never sent to players or the display.
@@ -397,7 +400,9 @@ export function MapEditor({
             reveal: `Drag across ${cellWord} to show them to players.`,
             hide: `Drag across ${cellWord} to hide them again.`,
             wall: `Drag across ${cellWord} that block sight. Players never see walls; they only affect exploring.`,
-            door: `Tap a ${cellOne} to add a closed door, tap again to open it, and again to close it.`,
+            door: locking
+              ? `Tap a door to lock or unlock it. Players can't open a locked door: they're told it's locked, and so are you, in the chat. You can still open it.`
+              : `Tap a ${cellOne} to add a closed door, tap again to open it, and again to close it.`,
             erase: "Drag across walls and doors to remove them.",
             light: `Tap a ${cellOne} to place a light there; tap it again to take it away. Players see what it lights, never the light's marker.`,
             pin: `Tap a ${cellOne} to place the pin there. Tap a pin's ${cellOne} again to remove it. Players see their pins once the ${cellOne} is revealed.`,
@@ -439,6 +444,11 @@ export function MapEditor({
           onClear={() => update((c) => ({ ...c, ...clearTemplates(c) }))}
           secret={{ on: templateSecret, set: setTemplateSecret, label: "Only you" }}
         />
+      )}
+      {tool === "door" && (
+        <button type="button" className="chip" aria-pressed={locking} onClick={() => setLocking(!locking)}>
+          Lock or unlock
+        </button>
       )}
       {(tool === "draw" || tool === "note") && (
         <DrawTools
@@ -487,7 +497,7 @@ export function MapEditor({
         tool={tool}
         canMove={() => tool === "move"}
         walls={show.walls ? walls : undefined}
-        doors={show.walls ? (map.doors ?? []).map((d) => ({ x: d.index % columns(map), y: Math.floor(d.index / columns(map)), open: d.open })) : undefined}
+        doors={show.walls ? (map.doors ?? []).map((d) => ({ x: d.index % columns(map), y: Math.floor(d.index / columns(map)), open: d.open, locked: d.locked })) : undefined}
         pins={(map.pins ?? []).filter((p) => show.myPins || p.layer === "players")}
         onPin={(x, y) => {
           const here = (map.pins ?? []).find((p) => p.x === x && p.y === y && p.layer === pinLayer);
@@ -514,7 +524,13 @@ export function MapEditor({
             ...(paintTool === "wall" || paintTool === "erase" ? setWalls(c, map.id, cells, paintTool === "wall") : setRevealed(c, map.id, cells, paintTool === "reveal")),
           }))
         }
-        onDoor={(x, y) => update((c) => ({ ...c, ...cycleDoor(c, map.id, x, y) }))}
+        onDoor={(x, y) =>
+          update((c) => {
+            if (!locking) return { ...c, ...cycleDoor(c, map.id, x, y) };
+            const door = (map.doors ?? []).find((d) => d.index === y * columns(map) + x);
+            return door ? { ...c, ...setDoorLock(c, map.id, x, y, !door.locked) } : { ...c, ...setDoorLock(cycleDoor(c, map.id, x, y), map.id, x, y, true) };
+          })
+        }
         templates={shownTemplates}
         drawings={drawings}
         drawStyle={drawStyle}
