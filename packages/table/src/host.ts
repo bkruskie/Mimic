@@ -12,6 +12,7 @@ import type { Encounter } from "./encounters.js";
 import type { CoDm, CoDmInvite } from "./codm.js";
 import { publicWorld, type WorldEntry } from "./world.js";
 import { placeTemplate, publicTemplates, removeTemplate, type AreaTemplate } from "./templates.js";
+import { publicChat, sayInChat, type ChatLine } from "./chat.js";
 import { clearDrawings, ping, placeDrawing, publicDrawings, publicPings, removeDrawing, type MapDrawing, type MapPing } from "./drawings.js";
 import {
   PROTOCOL_VERSION,
@@ -96,6 +97,8 @@ export interface HostCampaign {
   /** Lines and notes on the map in play, and its latest pings (drawings.ts): play state like templates. */
   drawings?: MapDrawing[];
   pings?: MapPing[];
+  /** The table chat, its latest lines (chat.ts). Whispers included: the DM's side reads every line. */
+  chat?: ChatLine[];
   /** Sessions played, with their logs and recaps. DM-only: players see a recap only when it is shared as a handout. */
   sessions?: Session[];
   /** The DM's plan, in order, and the scene being played. DM-only. */
@@ -202,6 +205,11 @@ export function handlePlayerMessage(campaign: HostCampaign, from: string, raw: u
   if (m.t === "template" || m.t === "template-remove") {
     const by = { kind: "member" as const, id: from };
     const next = m.t === "template" ? placeTemplate(campaign, by, m.template, newId) : removeTemplate(campaign, by, m.id);
+    return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
+  }
+
+  if (m.t === "chat") {
+    const next = sayInChat(campaign, { kind: "member", id: from }, { text: m.text, to: m.to, emote: m.emote }, newId);
     return { campaign: touch(remember(next ?? campaign, from, m.commandId)), replies: [{ to: from, msg: msg({ t: "ack", commandId: m.commandId }) }], changed: Boolean(next) };
   }
 
@@ -325,6 +333,7 @@ export function playerView(campaign: HostCampaign, connected: ReadonlySet<string
     msg({ t: "combat", combat: publicCombat(campaign, tokenIds(map)) }),
     msg({ t: "map", map: map ? { ...map, templates: publicTemplates(campaign, viewer), drawings: publicDrawings(campaign, viewer), pings: publicPings(campaign) } : null }),
     msg({ t: "world", entries: publicWorld(campaign) }),
+    ...(viewer ? [msg({ t: "chat", lines: publicChat(campaign, viewer) })] : []),
   ];
 }
 

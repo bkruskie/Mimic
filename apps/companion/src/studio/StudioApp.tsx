@@ -9,6 +9,8 @@ import {
   handoutImageIds,
   addToFight,
   addDmRoll,
+  dmChat,
+  sayInChat,
   inviteCoDm,
   revokeCoDm,
   setDmName,
@@ -70,6 +72,7 @@ import { WorldPanel } from "./WorldPanel";
 import { useHost } from "./useHost";
 import { CoDmNetworkJoin, CoDmScreen, endLanCoDm, type CoDmLanStart } from "./CoDm";
 import { LibraryScreen, PrepareLibrary } from "./Library";
+import { ChatBox } from "../components/ChatBox";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
@@ -404,10 +407,33 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
     </section>
   );
   const revealHandout = (id: string, revealed: boolean) => update((c) => ({ ...c, ...setHandoutRevealed(c, id, revealed) }));
+  // The table chat beside every roll, and the quick dice below it.
+  const chatPeople = members.filter((m) => m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }));
+  const npcNames = useMemo(
+    () => [...new Set([...(campaign.creatures ?? []).map((x) => x.name), ...(campaign.world ?? []).filter((e) => e.kind === "person").map((e) => e.title), ...(activeMap?.tokens ?? []).filter((t) => !t.memberId).map((t) => t.name)])].sort(),
+    [campaign.creatures, campaign.world, activeMap?.tokens],
+  );
   const dice = (
     <>
+      <ChatBox
+        lines={dmChat(campaign, { kind: "dm" })}
+        rolls={campaign.rolls}
+        people={chatPeople}
+        dmSide
+        npcNames={npcNames}
+        onSay={(line) => update((c) => ({ ...c, ...(sayInChat(c, { kind: "dm" }, line, newId) ?? c) }))}
+        onRoll={(expression, label, secret) => {
+          try {
+            const result = rollDice(expression);
+            const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
+            update((c) => ({ ...c, ...addDmRoll(c, { by: "DM", characterName: "DM", label: label || expression, expression, total: result.total, breakdown: describeRoll(result), visibility: secret ? "dm" : "public", ...(flag ? { flag } : {}) }, newId) }));
+            return null;
+          } catch (e) {
+            return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
+          }
+        }}
+      />
       <DmDice onRoll={(r) => update((c) => ({ ...c, ...addDmRoll(c, r, newId) }))} />
-      <RollLog rolls={campaign.rolls} />
     </>
   );
   const inviteSection = (
@@ -649,7 +675,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 // The newest roll stays in sight on every other tab: a stat block's attack rolled in Fight shows here.
                 footer={
                   <div role="status" className="latest-roll-box">
-                    {playTab !== "rolls" && campaign.rolls.length > 0 && <LatestRoll roll={campaign.rolls[campaign.rolls.length - 1]!} onOpen={() => setPlayTab("rolls")} />}
+                    {playTab !== "chat" && campaign.rolls.length > 0 && <LatestRoll roll={campaign.rolls[campaign.rolls.length - 1]!} onOpen={() => setPlayTab("chat")} />}
                   </div>
                 }
               >
@@ -680,7 +706,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 <div role="tabpanel" id="play-pane-sound" aria-labelledby="play-tab-sound" hidden={playTab !== "sound"}>
                   <SoundPanel campaign={campaign} update={update} remote={host.remoteSound} />
                 </div>
-                <div role="tabpanel" id="play-pane-rolls" aria-labelledby="play-tab-rolls" hidden={playTab !== "rolls"}>
+                <div role="tabpanel" id="play-pane-chat" aria-labelledby="play-tab-chat" hidden={playTab !== "chat"}>
                   {dice}
                 </div>
               </SidePanel>
@@ -705,9 +731,9 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
 
 const MODES = ["prepare", "play"] as const;
 /** Play's side panel, one tab at a time (ADR 0010). */
-const PLAY_TABS = ["session", "fight", "party", "map", "sound", "rolls"] as const;
+const PLAY_TABS = ["session", "fight", "party", "map", "sound", "chat"] as const;
 type PlayTab = (typeof PLAY_TABS)[number];
-const PLAY_NAMES: Record<PlayTab, string> = { session: "Session", fight: "Fight", party: "Party", map: "Map", sound: "Sound", rolls: "Rolls" };
+const PLAY_NAMES: Record<PlayTab, string> = { session: "Session", fight: "Fight", party: "Party", map: "Map", sound: "Sound", chat: "Chat" };
 type Mode = (typeof MODES)[number];
 const PREP_TABS = ["world", "maps", "encounters", "handouts", "scenes", "sessions", "library", "players", "campaign"] as const;
 type PrepTab = (typeof PREP_TABS)[number];
@@ -1150,7 +1176,7 @@ export function DmDice({
   );
 }
 
-/** The newest roll, one line, at the foot of Play's side panel; tapping it opens the Rolls tab. */
+/** The newest roll, one line, at the foot of Play's side panel; tapping it opens the Chat tab, where every roll is. */
 function LatestRoll({ roll, onOpen }: { roll: SharedRoll; onOpen: () => void }) {
   return (
     <button className="latest-roll" onClick={onOpen}>
@@ -1160,33 +1186,11 @@ function LatestRoll({ roll, onOpen }: { roll: SharedRoll; onOpen: () => void }) 
         {roll.visibility === "dm" ? " (only you)" : ""}
         <span className="breakdown small"> {roll.breakdown}</span>
       </span>
-      <span className="muted small">All rolls</span>
+      <span className="muted small">Open chat</span>
     </button>
   );
 }
 
-export function RollLog({ rolls, secretLabel = "Only you" }: { rolls: SharedRoll[]; secretLabel?: string }) {
-  return (
-    <section className="section">
-      <h2>Rolls</h2>
-      {rolls.length === 0 && <p className="muted">Rolls your players make on their sheets appear here.</p>}
-      <ul className="history" aria-label="Rolls">
-        {[...rolls].reverse().map((r) => (
-          <li key={r.id}>
-            <span className={`t ${r.flag ?? ""}`}>{r.total}</span>
-            <span className="grow">
-              {r.characterName === "DM" ? "DM" : `${r.characterName} (${r.by})`}: {r.label}
-              {r.visibility === "dm" && <span className="chip" style={{ marginLeft: 6, padding: "0 8px" }}>{r.sentPrivately ? "Sent privately" : secretLabel}</span>}
-              <br />
-              <span className="breakdown small">{r.breakdown}</span>
-            </span>
-            <span className="muted small">{new Date(r.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 function Handouts({
   handouts,

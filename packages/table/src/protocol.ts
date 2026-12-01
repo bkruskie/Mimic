@@ -11,6 +11,7 @@ import type { PublicMap } from "./map.js";
 import type { PublicWorldEntry } from "./world.js";
 import { parseTemplatePlacement, type TemplatePlacement } from "./templates.js";
 import { parseDrawing, parsePingPoint, type DrawingShape } from "./drawings.js";
+import { CHAT_TEXT_MAX, type PublicChatLine } from "./chat.js";
 
 /** Largest message accepted from a player: a character file with a small portrait fits comfortably. */
 export const MAX_MESSAGE_BYTES = 256 * 1024;
@@ -88,7 +89,9 @@ export type PlayerMessage =
   /** Takes one of the player's own drawings off, or with id null, all of them. */
   | { t: "draw-remove"; v: number; commandId: string; id: string | null }
   /** "Look here": a ping on the map in play. */
-  | { t: "ping"; v: number; commandId: string; x: number; y: number };
+  | { t: "ping"; v: number; commandId: string; x: number; y: number }
+  /** A line in the table chat: to everyone (to null) or whispered to these players (chat.ts). */
+  | { t: "chat"; v: number; commandId: string; text: string; to: string[] | null; emote: boolean };
 
 export type HostMessage =
   /**
@@ -104,6 +107,8 @@ export type HostMessage =
   | { t: "effect"; v: number; effectId: string; effect: Effect }
   | { t: "map"; v: number; map: PublicMap | null }
   | { t: "world"; v: number; entries: PublicWorldEntry[] }
+  /** The table chat as this player may read it. */
+  | { t: "chat"; v: number; lines: PublicChatLine[] }
   /** One map tile, already painted over where the fog is. */
   /** A picture for a revealed handout, sent once per connection. */
   | { t: "image"; v: number; id: string; data: string }
@@ -184,6 +189,14 @@ export function parsePlayerMessage(raw: unknown): PlayerMessage | null {
     }
     case "draw-remove":
       return id(raw.commandId) && (raw.id === null || id(raw.id)) ? { t: "draw-remove", v: raw.v, commandId: raw.commandId, id: raw.id as string | null } : null;
+    case "chat":
+      return id(raw.commandId) &&
+        typeof raw.text === "string" &&
+        raw.text.length <= CHAT_TEXT_MAX * 2 &&
+        typeof raw.emote === "boolean" &&
+        (raw.to === null || (Array.isArray(raw.to) && raw.to.length <= 20 && raw.to.every((x) => id(x))))
+        ? { t: "chat", v: raw.v, commandId: raw.commandId, text: raw.text, to: raw.to as string[] | null, emote: raw.emote }
+        : null;
     case "ping": {
       const p = parsePingPoint(raw);
       return id(raw.commandId) && p ? { t: "ping", v: raw.v, commandId: raw.commandId, x: p.x, y: p.y } : null;
@@ -213,6 +226,8 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       return Array.isArray(raw.handouts) ? (raw as HostMessage) : null;
     case "world":
       return Array.isArray(raw.entries) ? (raw as HostMessage) : null;
+    case "chat":
+      return Array.isArray(raw.lines) ? (raw as HostMessage) : null;
     case "map":
       return raw.map === null || (isRecord(raw.map) && Array.isArray(raw.map.tiles) && Array.isArray(raw.map.tokens)) ? (raw as HostMessage) : null;
     case "image":

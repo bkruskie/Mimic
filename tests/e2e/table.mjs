@@ -162,9 +162,9 @@ try {
   await alice.page.locator(".roll-result .total").waitFor();
   const aliceRoll = await alice.page.locator(".roll-result .total").innerText();
   await alice.page.keyboard.press("Escape");
-  await dmTo(dm.page, "play", "Rolls");
-  await playTab(dm.page, "Rolls");
-  await eventually(async () => (await dm.page.getByRole("list", { name: "Rolls" }).innerText()).includes("Wren Ashdown (Alice): Athletics"), `Alice's Athletics roll (${aliceRoll}) appears in the DM's log`);
+  await dmTo(dm.page, "play", "Chat");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => (await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()).includes("Wren Ashdown (Alice): Athletics"), `Alice's Athletics roll (${aliceRoll}) appears in the DM's log`);
 
   // ----- Secret and public DM rolls -----
   await dm.page.getByLabel("For", { exact: true }).fill("Ambush");
@@ -172,8 +172,8 @@ try {
   await dm.page.getByLabel("For", { exact: true }).fill("Ogre club");
   await dm.page.getByLabel("Dice").fill("2d8+4");
   await dm.page.getByRole("button", { name: "Roll for the table" }).click();
-  await playTab(dm.page, "Rolls");
-  check(/Ambush\s*Only you/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM's secret roll is marked Only you");
+  await playTab(dm.page, "Chat");
+  check(/Ambush\s*Only you/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "the DM's secret roll is marked Only you");
   await alice.page.locator(".chip-table").click();
   await eventually(async () => /DM: Ogre club/.test(await alice.page.getByRole("list", { name: "Table rolls" }).innerText()), "Alice sees the DM's public roll");
   check(!/Ambush/.test(await alice.page.getByRole("dialog").innerText()), "Alice never receives the secret roll");
@@ -192,15 +192,15 @@ try {
   await alice.page.locator(".roll-result .total").waitFor();
   check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Sent to the DM only", "her Perception roll says it went to the DM only");
   await alice.page.keyboard.press("Escape");
-  await playTab(dm.page, "Rolls");
-  await eventually(async () => /Wren Ashdown \(Alice\): Perception check\s*Sent privately/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM sees it, marked as sent privately");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Wren Ashdown \(Alice\): Perception check\s*Sent privately/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "the DM sees it, marked as sent privately");
   await alice.page.locator(".chip-table").click();
   await alice.page.waitForTimeout(500);
   check(!/Perception/.test(await alice.page.getByRole("list", { name: "Table rolls" }).innerText()), "it isn't among the table's rolls");
   // Then just her: nothing is sent at all.
   await rollsGoTo().getByRole("button", { name: "Just me" }).click();
   await alice.page.keyboard.press("Escape");
-  const dmRollsBefore = await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count();
+  const dmRollsBefore = await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count();
   await alice.page.locator(".roll-row", { hasText: /^Insight/ }).click();
   await alice.page.locator(".roll-result .total").waitFor();
   check((await alice.page.locator(".roll-result .sent-to").innerText()) === "Just you: not sent", "her Insight roll says it wasn't sent");
@@ -214,8 +214,35 @@ try {
   await rollsGoTo().getByRole("button", { name: "Everyone" }).click();
   await alice.page.keyboard.press("Escape");
   await dm.page.waitForTimeout(1500);
-  await playTab(dm.page, "Rolls");
-  check((await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count()) === dmRollsBefore && !/Insight/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "and the DM never receives the Insight roll");
+  await playTab(dm.page, "Chat");
+  check((await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count()) === dmRollsBefore && !/Insight/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "and the DM never receives the Insight roll");
+
+  // ----- The table chat: the DM speaks as an NPC, Alice whispers to the DM and rolls with /r -----
+  {
+    const dmChat = dm.page.getByRole("region", { name: "Chat", exact: true });
+    await dmChat.getByLabel("Speak as").fill("Harbour guard");
+    await dmChat.getByLabel("Message").fill("Who goes there?");
+    await dmChat.getByRole("button", { name: "Send" }).click();
+    await openTable(alice.page);
+    const aliceChat = alice.page.getByRole("region", { name: "Chat", exact: true });
+    await eventually(async () => /Harbour guard: Who goes there\?/.test(await aliceChat.innerText()), "the DM speaks as the harbour guard and Alice reads it");
+    check(!/\(DM\)/.test(await aliceChat.innerText()), "without learning who is behind the voice");
+    await aliceChat.getByLabel("To").selectOption({ label: "The DM only" });
+    await aliceChat.getByLabel("Message").fill("I pocket the ring");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    await eventually(async () => /To [^:]+: Wren Ashdown: I pocket the ring/.test(await dmChat.innerText()), "Alice whispers to the DM, and the DM's chat marks it a whisper");
+    await aliceChat.getByLabel("To").selectOption({ label: "Everyone" });
+    await aliceChat.getByLabel("Message").fill("/r 1d20+2 Luck");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    await eventually(async () => /Wren Ashdown \(Alice\): Luck/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Alice rolls with /r and the roll joins the DM's chat");
+    await aliceChat.getByLabel("Message").fill("/dance");
+    await aliceChat.getByRole("button", { name: "Send" }).click();
+    check(/There's no \/dance command/.test(await aliceChat.innerText()), "a command that doesn't exist says what to use instead");
+    await aliceChat.getByLabel("Message").fill("");
+    await shot(dm.page, "dm-chat");
+    await shot(alice.page, "alice-chat");
+    await openSheet(alice.page);
+  }
 
   // ----- The table display -----
   const [display] = await Promise.all([dm.page.waitForEvent("popup"), dm.page.getByRole("button", { name: "Open table display" }).click()]);
@@ -351,8 +378,8 @@ try {
   await eventually(async () => /Scimitar attack/.test(await dm.page.locator(".latest-roll").innerText()), "the attack shows at the foot of the Fight tab");
   await shot(dm.page, "dm-stat-block");
   await dm.page.keyboard.press("Escape");
-  await playTab(dm.page, "Rolls");
-  await eventually(async () => /Scimitar attack/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "tapping the Scimitar's +4 rolls the attack into the DM's log");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Scimitar attack/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "tapping the Scimitar's +4 rolls the attack into the DM's log");
   await playTab(dm.page, "Fight");
   await alice.page.waitForTimeout(800);
   check(!/Scimitar/.test(await alice.page.locator("body").innerText()), "in secret: Alice never sees it");
@@ -1085,8 +1112,8 @@ try {
   // A secret roll goes to the DM, never to players.
   await sam.page.getByLabel("For", { exact: true }).fill("Ambush check");
   await sam.page.getByRole("button", { name: "Roll in secret" }).click();
-  await playTab(dm.page, "Rolls");
-  await eventually(async () => /Co-DM \(Sam\): Ambush check/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "Sam's secret roll lands in the DM's log");
+  await playTab(dm.page, "Chat");
+  await eventually(async () => /Co-DM \(Sam\): Ambush check/.test(await dm.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Sam's secret roll lands in the DM's log");
   await alice.page.waitForTimeout(800);
   check(!/Ambush check/.test(await alice.page.locator("body").innerText()), "and never reaches Alice");
   // Reveal and hide a square on the map in play.
@@ -1251,14 +1278,14 @@ try {
   await alice.page.keyboard.press("Escape");
 
   // ----- A reconnect doesn't repeat anything -----
-  await dmTo(dm.page, "play", "Rolls");
-  const rollsBefore = await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count();
+  await dmTo(dm.page, "play", "Chat");
+  const rollsBefore = await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count();
   await alice.page.reload();
   await alice.page.getByRole("heading", { name: "Wren Ashdown" }).waitFor();
   await eventually(async () => /At The Sunken Bell/.test(await alice.page.locator(".sheet-top").innerText()), "Alice's sheet reconnects by itself after a reload");
   await dm.page.waitForTimeout(1500);
-  await playTab(dm.page, "Rolls");
-  check((await dm.page.getByRole("list", { name: "Rolls" }).locator("li").count()) === rollsBefore, "reconnecting adds no rolls");
+  await playTab(dm.page, "Chat");
+  check((await dm.page.getByRole("list", { name: "Chat and rolls" }).locator("li").count()) === rollsBefore, "reconnecting adds no rolls");
   await playTab(dm.page, "Party");
   check((await dm.page.locator(".member").count()) === 2, "and no extra party members");
   await shot(dm.page, "dm-party");
@@ -1638,8 +1665,8 @@ try {
     await eventually(async () => (await dana.page.locator(".combat-banner").count()) > 0, "and Dana's sheet shows the fight");
     await ricky.page.getByLabel("For", { exact: true }).fill("Wolves nearby");
     await ricky.page.getByRole("button", { name: "Roll in secret" }).click();
-    await playTab(cabin.page, "Rolls");
-    await eventually(async () => /Co-DM \(Ricky\): Wolves nearby/.test(await cabin.page.getByRole("list", { name: "Rolls" }).innerText()), "Ricky's secret roll lands in the DM's log");
+    await playTab(cabin.page, "Chat");
+    await eventually(async () => /Co-DM \(Ricky\): Wolves nearby/.test(await cabin.page.getByRole("list", { name: "Chat and rolls" }).innerText()), "Ricky's secret roll lands in the DM's log");
     await shot(ricky.page, "co-dm-lan-play");
     check(rickyContacted.length === 0, `Ricky's studio contacted no relay or server${rickyContacted.length ? `: ${rickyContacted.join(", ")}` : ""}`);
     await playTab(cabin.page, "Fight");

@@ -24,6 +24,7 @@ import {
   partyVision,
   liveTemplates,
   liveDrawings,
+  dmChat,
   livePings,
   tokensInTemplate,
   type TemplateSpec,
@@ -45,7 +46,9 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 import { BackIcon } from "../lib/icons";
 import { PictureSource } from "./pictures";
 import { QrCode, QrScanner } from "../components/qr";
-import { CombatPanel, DmDice, MemberCard, ReadyToReveal, RollLog } from "./StudioApp";
+import { CombatPanel, DmDice, MemberCard, ReadyToReveal } from "./StudioApp";
+import { ChatBox } from "../components/ChatBox";
+import { DiceSyntaxError, describeRoll, roll as rollDice } from "@mimicbox/dice";
 
 const NAME_SETTING = "mimicbox:co-dm-name";
 
@@ -418,7 +421,25 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
         ))}
       </section>
       <DmDice onRoll={({ label, expression, total, breakdown, flag, visibility }) => send({ c: "roll", roll: { label, expression, total, breakdown, visibility, ...(flag ? { flag } : {}) } })} secretNote={`Secret rolls go to ${dmName} and other co-DMs only. Players and the table display never receive them.`} />
-      <RollLog rolls={game.rolls} secretLabel="DMs only" />
+      <ChatBox
+        lines={dmChat(game, { kind: "codm", id: "" })}
+        rolls={game.rolls}
+        people={members.filter((m) => m.character).map((m) => ({ id: m.userId, label: m.character!.name, names: [m.character!.name, m.playerName] }))}
+        dmSide
+        npcNames={[...new Set([...(game.creatures ?? []).map((x) => x.name), ...(game.world ?? []).filter((e) => e.kind === "person").map((e) => e.title)])].sort()}
+        secretLabel="DMs only"
+        onSay={(line) => send({ c: "chat", text: line.text, to: line.to, as: line.as ?? null, emote: line.emote ?? false, desc: line.desc ?? false })}
+        onRoll={(expression, label, secret) => {
+          try {
+            const result = rollDice(expression);
+            const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
+            send({ c: "roll", roll: { label: label || expression, expression, total: result.total, breakdown: describeRoll(result), visibility: secret ? "dm" : "public", ...(flag ? { flag } : {}) } });
+            return null;
+          } catch (e) {
+            return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
+          }
+        }}
+      />
     </>
   );
 

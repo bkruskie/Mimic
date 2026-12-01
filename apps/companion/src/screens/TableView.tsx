@@ -16,10 +16,10 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 export { useWideTable };
 import { ScrollIcon } from "../lib/icons";
 import { useTable } from "../lib/table";
-import { CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
+import { ChatPanel, CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
 
 const SHORT_STATUS: Record<string, string> = { connected: "Connected", waiting: "Waiting", connecting: "Connecting", denied: "Not let in", error: "Can't connect", idle: "Not connected" };
-const PANEL_TABS = ["party", "journal"] as const;
+const PANEL_TABS = ["party", "chat", "journal"] as const;
 
 export function TableView({
   character,
@@ -56,7 +56,7 @@ export function TableView({
   const over = usePanelLayout("mimicbox:table-layout-sideways", PANEL_TABS, { open: false, width: 300, tab: "party" });
   const [layout, setLayout] = overlay ? over : beside;
   const hasJournal = table.world.length > 0;
-  const tab = layout.tab === "journal" && hasJournal ? "journal" : "party";
+  const tab = layout.tab === "journal" && hasJournal ? "journal" : layout.tab === "chat" ? "chat" : "party";
   const campaign = table.invite?.campaign ?? "the game";
   const hp = sheet.hp;
   // Condition markers: creatures' from the turn order, the party's from their summaries, and this player's own live.
@@ -210,6 +210,7 @@ export function TableView({
               <h2 className="visually-hidden">{campaign}</h2>
               <DmSoundControl />
               <PartyPanel />
+              <ChatPanel />
             </section>
           )}
         </div>
@@ -219,18 +220,21 @@ export function TableView({
           <SlideOver overlay={overlay}>
           <SidePanel width={layout.width} onWidth={(width) => setLayout((l) => ({ ...l, width }))} label="Side panel">
             {overlay && <DmSoundControl />}
-            {hasJournal && (
-              <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
-                <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
-                  Party
-                </button>
+            <div className="row table-panel-tabs" role="tablist" aria-label="Side panel">
+              <button role="tab" className="chip" aria-selected={tab === "party"} onClick={() => setLayout((l) => ({ ...l, tab: "party" }))}>
+                Party
+              </button>
+              <button role="tab" className="chip" aria-selected={tab === "chat"} onClick={() => setLayout((l) => ({ ...l, tab: "chat" }))}>
+                Chat
+              </button>
+              {hasJournal && (
                 <button role="tab" className="chip" aria-selected={tab === "journal"} onClick={() => setLayout((l) => ({ ...l, tab: "journal" }))}>
                   Journal
                 </button>
-              </div>
-            )}
-            <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>
-            {tab === "journal" ? <JournalPanel /> : <PartyPanel />}
+              )}
+            </div>
+            {tab !== "chat" && <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>}
+            {tab === "journal" ? <JournalPanel /> : tab === "chat" ? <ChatPanel /> : <PartyPanel />}
           </SidePanel>
           </SlideOver>
         )}

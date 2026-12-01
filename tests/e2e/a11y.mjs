@@ -768,7 +768,7 @@ try {
   await dmTo(dm, "play", "Session");
   await dm.getByRole("button", { name: "Start session 1" }).click();
   await dm.getByRole("button", { name: "End session" }).waitFor();
-  await playTab(dm, "Rolls");
+  await playTab(dm, "Chat");
   await dm.getByLabel("For", { exact: true }).fill("Ambush");
   await dm.getByRole("button", { name: "Roll in secret" }).click();
   await dm.getByLabel("For", { exact: true }).fill("Ogre club");
@@ -808,7 +808,7 @@ try {
   await playTab(dm, "Fight");
   await audit(dm, "play");
   // On a wide screen Play's side panel shows one tab at a time: each is audited in turn.
-  for (const tab of ["Session", "Party", "Map", "Sound", "Rolls"]) await audit(dm, `play-${tab.toLowerCase()}`, { shapes: { desktop: DESKTOP }, prepare: () => playTab(dm, tab) });
+  for (const tab of ["Session", "Party", "Map", "Sound", "Chat"]) await audit(dm, `play-${tab.toLowerCase()}`, { shapes: { desktop: DESKTOP }, prepare: () => playTab(dm, tab) });
   // The Draw tool's colours, widths and buttons, above the map.
   await audit(dm, "play-draw", { shapes: { desktop: DESKTOP }, prepare: () => dm.getByRole("button", { name: "Draw", exact: true }).click() });
   await dm.getByRole("button", { name: "Move tokens" }).click();

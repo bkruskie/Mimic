@@ -33,6 +33,8 @@ import {
   isPublicTemplate,
   isPublicDrawing,
   isPublicPing,
+  isPublicChatLine,
+  type PublicChatLine,
 } from "@mimicbox/table";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newId } from "@mimicbox/ruleset-dnd5e";
@@ -81,6 +83,10 @@ interface TableState {
   memberId: string | null;
   /** World notes the DM has revealed. */
   world: PublicWorldEntry[];
+  /** The table chat as this player may read it. */
+  chat: PublicChatLine[];
+  /** Says something in the table chat: to everyone (to null), or whispered (to the DM alone with []). */
+  say: (text: string, to: string[] | null, emote: boolean) => void;
   /** The map in play, and the tiles received for it so far. */
   map: PublicMap | null;
   mapTiles: { tx: number; ty: number; url: string }[];
@@ -155,6 +161,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const [memberId, setMemberId] = useState<string | null>(null);
   const [map, setMap] = useState<PublicMap | null>(null);
   const [world, setWorld] = useState<PublicWorldEntry[]>([]);
+  const [chat, setChat] = useState<PublicChatLine[]>([]);
   const knownWorld = useRef<Set<string> | null>(null);
   // A handout or picture the DM hides again takes the picture with it.
   useEffect(() => {
@@ -309,6 +316,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         } else if (m.t === "party") setParty(m.members);
         else if (m.t === "rolls") setRolls(m.rolls);
         else if (m.t === "combat") setCombat(m.combat);
+        else if (m.t === "chat") setChat(m.lines.filter(isPublicChatLine));
         else if (m.t === "sound") setSoundOffered(m.on);
         else if (m.t === "world") {
           const fresh = m.entries.filter((e) => knownWorld.current && !knownWorld.current.has(e.id));
@@ -376,6 +384,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
       setCombat(null);
       setMap(null);
       setWorld([]);
+      setChat([]);
       setTileStore(new Map());
       await vault?.setSetting(SEAT_SETTING, next);
       setSeat(next);
@@ -417,6 +426,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
     setCombat(null);
     setMap(null);
     setWorld([]);
+    setChat([]);
     setTileStore(new Map());
   }, [vault]);
 
@@ -479,6 +489,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
     },
     [enqueue],
   );
+  const say = useCallback((text: string, to: string[] | null, emote: boolean) => enqueue({ t: "chat", v: PROTOCOL_VERSION, commandId: newId(), text, to, emote }), [enqueue]);
   const pingMap = useCallback((p: Point) => enqueue({ t: "ping", v: PROTOCOL_VERSION, commandId: newId(), x: p.x, y: p.y }), [enqueue]);
 
   // Follow the DM's stream as its track comes and goes (the DM stops all sound, or turns sending off).
@@ -561,8 +572,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<TableState>(
-    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
-    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
+    () => ({ seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound }),
+    [seat, invite, status, problem, party, rolls, handouts, pictures, combat, memberId, world, chat, say, map, mapTiles, moveToken, toggleDoor, placeTemplate, removeTemplate, draw, removeDrawing, pingMap, join, joinOnNetwork, leave, shareCharacter, rollAudience, setRollAudience, privateRolls, rollGoesTo, shareRoll, setEffectHandler, dmSound],
   );
   return (
     <TableContext.Provider value={value}>
