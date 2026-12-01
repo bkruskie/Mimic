@@ -8,7 +8,8 @@
  *   pnpm --filter @mimicbox/companion build && node tests/e2e/demo.mjs
  */
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
@@ -299,6 +300,29 @@ try {
   check((await maker.getByRole("group", { name: "Round table, selected" }).count()) === 1, "the map opens again in the maker with what was placed on it");
   await maker.getByRole("button", { name: "Cancel" }).click();
   await shot(dm.page, "dm-made-map");
+
+  // ----- A Universal VTT map: its walls and doors come with it -----
+  {
+    const png = readFileSync(resolve("tests/e2e/fixtures/docks.png")).toString("base64");
+    const vtt = {
+      format: 0.3,
+      resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 11, y: 6 }, pixels_per_grid: 100 },
+      // A wall down the line x = 5, with a door in it, and a lantern.
+      line_of_sight: [[{ x: 5, y: 0 }, { x: 5, y: 6 }]],
+      portals: [{ position: { x: 5, y: 3.5 }, closed: true }],
+      lights: [{ position: { x: 2.5, y: 2.5 }, range: 6 }],
+      image: png,
+    };
+    const dir = mkdtempSync(join(tmpdir(), "mimicbox-vtt-"));
+    const path = join(dir, "Old warehouse.dd2vtt");
+    writeFileSync(path, JSON.stringify(vtt));
+    await dmTo(dm.page, "maps");
+    await dm.page.getByLabel("Map image").setInputFiles(path);
+    const warehouse = dm.page.getByRole("group", { name: "Old warehouse, as you see it" });
+    await eventually(async () => warehouse.locator(".map-surface > img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)), "a Universal VTT file adds its map");
+    check((await warehouse.locator(".map-overlay .wall").count()) === 5 && (await warehouse.locator(".map-overlay .door").count()) === 1, "with its wall as squares beside the line, and its door");
+    check(/came with 5 wall squares, 1 door and 1 light/.test(await dm.page.locator("main").innerText()), "and says what came with it, and how walls on grid lines are read");
+  }
 
   // ----- Secrets stay secret: nothing the DM kept back is on the player's device -----
   const known = await playerKnows(ana.page);
