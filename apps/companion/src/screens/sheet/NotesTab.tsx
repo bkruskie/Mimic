@@ -7,6 +7,7 @@ import { Markdown } from "../../lib/markdown";
 import { content, useApp } from "../../lib/state";
 import { PortraitButton } from "../VaultScreen";
 import { Drawer, type SheetProps } from "../SheetScreen";
+import { DICE_CREDIT } from "../../dice3d/credit";
 
 const NOTE_FIELDS: { key: keyof Character["notes"]; label: string }[] = [
   { key: "personality", label: "Personality, ideals and bonds" },
@@ -288,6 +289,7 @@ export function NotesTab({ character, sheet, update, onHistory, part = "all" }: 
           </section>
 
           <p className="footer-note">{content.pack.attribution}</p>
+          <p className="footer-note">{DICE_CREDIT}</p>
 
           {confirmDelete && (
             <Drawer title={`Delete ${character.name}?`} onClose={() => setConfirmDelete(false)}>

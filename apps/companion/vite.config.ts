@@ -67,8 +67,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache everything, including the spell list, so the sheet works fully offline after the first visit.
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2,json}"],
+        // Precache everything, including the spell list and the 3D dice (three.js and dice/*.bin), so the sheet works fully
+        // offline after the first visit.
+        globPatterns: ["**/*.{js,css,html,svg,png,woff2,json,bin}"],
         // Except the DM's bestiary and the demo campaign: players never need them. The studio fetches them when it's
         // online, and this keeps them on the DM's device for play without internet.
         // And PDF.js, which only the studio uses, to turn a DM's PDF handouts into pictures: the studio fetches it

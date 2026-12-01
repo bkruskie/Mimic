@@ -3,6 +3,7 @@
  * Characters autosave to the vault a moment after every change.
  */
 import { describeRoll, roll as rollDice, type RollResult } from "@mimicbox/dice";
+import { shouldTumble } from "../dice3d/settings";
 import { Vault, requestPersistence, type RollEntry, type RollSentTo, type StorageStatus, type VaultEntry } from "@mimicbox/local-store";
 import { derive, newId, srdContent, type Character, type Content, type DerivedSheet } from "@mimicbox/ruleset-dnd5e";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -198,6 +199,8 @@ export function useCharacter(id: string) {
 export function useRoller(characterId: string | null) {
   const { vault } = useApp();
   const [shown, setShown] = useState<ShownRoll | null>(null);
+  // A roll still tumbling as 3D dice: it is made and saved, and shows once the dice settle.
+  const [tumbling, setTumbling] = useState<RollResult | null>(null);
   const [history, setHistory] = useState<RollEntry[]>([]);
 
   const loadHistory = useCallback(async () => {
@@ -214,6 +217,7 @@ export function useRoller(characterId: string | null) {
       const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
       const shownRoll: ShownRoll = { label: req.label, result, breakdown: describeRoll(result), ...(flag ? { flag } : {}), ...(req.sentTo ? { sentTo: req.sentTo } : {}) };
       setShown(shownRoll);
+      setTumbling(shouldTumble(result) ? result : null);
       if (vault && characterId) {
         const entry: RollEntry = {
           id: newId(),
@@ -234,5 +238,6 @@ export function useRoller(characterId: string | null) {
     [vault, characterId, loadHistory],
   );
 
-  return { roll, shown, close: () => setShown(null), history, reopen: setShown };
+  const endTumble = useCallback(() => setTumbling(null), []);
+  return { roll, shown, close: () => setShown(null), history, reopen: setShown, tumbling, endTumble };
 }

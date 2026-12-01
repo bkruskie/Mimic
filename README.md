@@ -74,6 +74,7 @@ packages/ruleset-dnd5e/  D&D 5e (2024) rules engine and the SRD 5.2.1 content pa
 packages/local-store/    On-device vault (IndexedDB)
 tools/srd-import/        Converts a Markdown copy of the SRD into the content pack
 tools/icons/             Renders the app icon to PNG
+tools/dice/              Converts the 3D dice models into the app's compact meshes
 tests/e2e/               Browser tests: the character flow, and a hosted game
 docs/                    Architecture plan, interface design rules (design.md) and decision records
 ```
@@ -81,6 +82,8 @@ docs/                    Architecture plan, interface design rules (design.md) a
 ## Content and licences
 
 This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. See [NOTICE.md](NOTICE.md).
+
+3D dice: "Polyhedral Dice Set for DnD" by bronkula (https://www.thingiverse.com/thing:3472349), remixed from Tim Edwards' "OpenSCAD Polyhedral Dice" (https://www.thingiverse.com/thing:1043661), licensed under Creative Commons Attribution. Converted for the app by `tools/dice/convert.mjs`; see [NOTICE.md](NOTICE.md).
 
 Fonts: Fraunces and Atkinson Hyperlegible, both under the SIL Open Font Licence. The app icon and interface icons were drawn for this project.
 

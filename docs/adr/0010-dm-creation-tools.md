@@ -19,6 +19,7 @@ Today the DM's studio is two places. Prepare is a row of tabs with a form page e
   5. a **campaign creator**: calendars and timelines, quests with objectives, factions and their relations, random tables, a quick NPC builder and a prep checklist per session;
   6. a **desktop app** for the DM (Windows and macOS), keeping large maps and art on disk and letting players on the same Wi-Fi join without swapping codes.
 - **Built-in art is original, drawn by code.** Floor and terrain textures, objects (furniture, crates, trees, rocks, boats…) and map stamps are generated or drawn by Mimic Box's own code, like the demo maps and token figures, so there is no licence to track. DMs can always import their own pictures as floors, objects and maps. Public-domain (CC0) packs may be added later, each with its licence recorded, only if the owner asks.
+  - The owner chose to add one attributed set on Nov 30, 2026: the 3D dice are "Polyhedral Dice Set for DnD" by bronkula (https://www.thingiverse.com/thing:3472349), remixed from Tim Edwards' "OpenSCAD Polyhedral Dice" (https://www.thingiverse.com/thing:1043661), under Creative Commons Attribution (CC BY; the set's LICENSE.txt names no version). The credit is recorded in NOTICE.md and the README, and shown in the app beside the SRD's (the vault, a character's Notes tab, and the studio's Prepare → Campaign). Only meshes converted by `tools/dice/convert.mjs` are shipped, in `apps/companion/public/dice/`.
 
 ## Consequences
 
