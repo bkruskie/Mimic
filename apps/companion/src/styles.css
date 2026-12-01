@@ -3864,3 +3864,14 @@ kbd {
   stroke: var(--veil);
   stroke-width: 4;
 }
+/* The X-card alert: hard to miss, at the top of the studio, and nothing else moves. */
+.xcard-alert {
+  position: sticky;
+  top: var(--studio-bar, 58px);
+  z-index: 5;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-left-color: var(--veil);
+}

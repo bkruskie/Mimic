@@ -450,3 +450,42 @@ export function ChatPanel() {
     />
   );
 }
+
+/** The table's lines and veils, and the X-card: a player taps it and the DM is told someone did, never who. */
+export function SafetyPanel() {
+  const table = useTable();
+  const [tapped, setTapped] = useState(false);
+  const s = table.safety;
+  if (!s || (!s.lines && !s.veils && !s.xcard)) return null;
+  return (
+    <section className="section" aria-label="Safety">
+      <h2>Safety</h2>
+      {s.lines && (
+        <p>
+          <b>Lines, never in the game:</b> {s.lines}
+        </p>
+      )}
+      {s.veils && (
+        <p>
+          <b>Veils, off screen:</b> {s.veils}
+        </p>
+      )}
+      {s.xcard && (
+        <>
+          <button
+            className="btn"
+            onClick={() => {
+              table.xcard();
+              setTapped(true);
+            }}
+          >
+            Tap the X-card
+          </button>
+          <p className="muted small" role="status">
+            {tapped ? "Done. The DM is told someone tapped it, not who, and will change course." : "If something in the game isn't okay for you, tap it. Nobody is told it was you, and you don't need to say why."}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

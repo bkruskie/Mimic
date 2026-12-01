@@ -16,7 +16,7 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 export { useWideTable };
 import { ScrollIcon } from "../lib/icons";
 import { useTable } from "../lib/table";
-import { ChatPanel, CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
+import { ChatPanel, SafetyPanel, CombatBanner, DmSoundControl, JournalPanel, PartyPanel, tableStatusText } from "./TablePanels";
 
 const SHORT_STATUS: Record<string, string> = { connected: "Connected", waiting: "Waiting", connecting: "Connecting", denied: "Not let in", error: "Can't connect", idle: "Not connected" };
 const PANEL_TABS = ["party", "chat", "journal"] as const;
@@ -211,6 +211,7 @@ export function TableView({
               <DmSoundControl />
               <PartyPanel />
               <ChatPanel />
+              <SafetyPanel />
             </section>
           )}
         </div>
@@ -234,7 +235,16 @@ export function TableView({
               )}
             </div>
             {tab !== "chat" && <h2 className="table-panel-title">{tab === "journal" ? "Journal" : campaign}</h2>}
-            {tab === "journal" ? <JournalPanel /> : tab === "chat" ? <ChatPanel /> : <PartyPanel />}
+            {tab === "journal" ? (
+              <JournalPanel />
+            ) : tab === "chat" ? (
+              <ChatPanel />
+            ) : (
+              <>
+                <PartyPanel />
+                <SafetyPanel />
+              </>
+            )}
           </SidePanel>
           </SlideOver>
         )}

@@ -91,7 +91,9 @@ export type PlayerMessage =
   /** "Look here": a ping on the map in play. */
   | { t: "ping"; v: number; commandId: string; x: number; y: number }
   /** A line in the table chat: to everyone (to null) or whispered to these players (chat.ts). */
-  | { t: "chat"; v: number; commandId: string; text: string; to: string[] | null; emote: boolean };
+  | { t: "chat"; v: number; commandId: string; text: string; to: string[] | null; emote: boolean }
+  /** The X-card: the DM's side is told someone tapped it, never who (safety.ts). */
+  | { t: "xcard"; v: number; commandId: string };
 
 export type HostMessage =
   /**
@@ -109,6 +111,8 @@ export type HostMessage =
   | { t: "world"; v: number; entries: PublicWorldEntry[] }
   /** The table chat as this player may read it. */
   | { t: "chat"; v: number; lines: PublicChatLine[] }
+  /** The table's lines and veils, and whether the X-card is on. */
+  | { t: "safety"; v: number; lines: string; veils: string; xcard: boolean }
   /** One map tile, already painted over where the fog is. */
   /** A picture for a revealed handout, sent once per connection. */
   | { t: "image"; v: number; id: string; data: string }
@@ -197,6 +201,8 @@ export function parsePlayerMessage(raw: unknown): PlayerMessage | null {
         (raw.to === null || (Array.isArray(raw.to) && raw.to.length <= 20 && raw.to.every((x) => id(x))))
         ? { t: "chat", v: raw.v, commandId: raw.commandId, text: raw.text, to: raw.to as string[] | null, emote: raw.emote }
         : null;
+    case "xcard":
+      return id(raw.commandId) ? { t: "xcard", v: raw.v, commandId: raw.commandId } : null;
     case "ping": {
       const p = parsePingPoint(raw);
       return id(raw.commandId) && p ? { t: "ping", v: raw.v, commandId: raw.commandId, x: p.x, y: p.y } : null;
@@ -228,6 +234,8 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       return Array.isArray(raw.entries) ? (raw as HostMessage) : null;
     case "chat":
       return Array.isArray(raw.lines) ? (raw as HostMessage) : null;
+    case "safety":
+      return typeof raw.lines === "string" && typeof raw.veils === "string" && typeof raw.xcard === "boolean" ? (raw as HostMessage) : null;
     case "map":
       return raw.map === null || (isRecord(raw.map) && Array.isArray(raw.map.tiles) && Array.isArray(raw.map.tokens)) ? (raw as HostMessage) : null;
     case "image":

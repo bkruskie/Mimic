@@ -50,6 +50,7 @@ import { QrCode, QrScanner } from "../components/qr";
 import { CombatPanel, DmDice, MemberCard, ReadyToReveal } from "./StudioApp";
 import { TOOL_ICONS, TOOL_SHORT } from "./MapsPanel";
 import { ChatBox } from "../components/ChatBox";
+import { XCardAlert } from "./SafetyTools";
 import { DiceSyntaxError, describeRoll, roll as rollDice } from "@mimicbox/dice";
 
 const NAME_SETTING = "mimicbox:co-dm-name";
@@ -500,6 +501,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
           </span>
           {wide && game && <PanelToggle open={panel.open} onToggle={() => setPanel((l) => ({ ...l, open: !l.open }))} />}
         </header>
+        <XCardAlert at={game?.xcardAt} />
         {!game ? (
           <main className="screen empty">
             <h2>{status === "connected" ? "Opening the game…" : `Waiting for the DM of ${invite.campaign}`}</h2>
