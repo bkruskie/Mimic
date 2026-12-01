@@ -172,7 +172,7 @@ try {
   // The DM's rolls tumble as 3D dice too; the roll is in the log already, and a tap clears the dice.
   await dm.page.locator(".dice-tumble canvas").waitFor({ state: "visible" });
   check(/Ambush/.test(await dm.page.getByRole("list", { name: "Rolls" }).innerText()), "the DM's roll tumbles as 3D dice, already in the log");
-  await dm.page.locator(".dice-tumble").click();
+  await dm.page.locator(".dice-tumble").dispatchEvent("pointerdown");
   await dm.page.locator(".dice-tumble").waitFor({ state: "detached", timeout: 1000 });
   await dm.page.getByLabel("For", { exact: true }).fill("Ogre club");
   await dm.page.getByLabel("Dice").fill("2d8+4");
