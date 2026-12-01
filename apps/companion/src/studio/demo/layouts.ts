@@ -13,8 +13,8 @@
  */
 import type { Light, Pin } from "@mimicbox/table";
 
-export type Terrain = "#" | "o" | "D" | "=" | "p" | "q" | "c" | "a" | "~" | "." | "," | "S";
-export const TERRAINS: readonly Terrain[] = ["#", "o", "D", "=", "p", "q", "c", "a", "~", ".", ",", "S"];
+export type Terrain = "#" | "o" | "D" | "=" | "p" | "q" | "c" | "a" | "~" | "." | "," | "S" | "g" | "s" | "n" | "l";
+export const TERRAINS: readonly Terrain[] = ["#", "o", "D", "=", "p", "q", "c", "a", "~", ".", ",", "S", "g", "s", "n", "l"];
 /** Squares that block sight. Doors block too, but only while closed. */
 export const BLOCKS_SIGHT: readonly Terrain[] = ["#", "o"];
 /** Squares a creature can stand on. */
@@ -42,10 +42,21 @@ export type DecorKind =
   | "lens"
   | "rubble"
   | "sacks"
-  | "glow";
+  | "glow"
+  | "tree"
+  | "pine"
+  | "bush"
+  | "boulder"
+  | "campfire"
+  | "tent"
+  | "well"
+  | "fence"
+  | "cart"
+  | "statue"
+  | "grave";
 
 /** Every kind of thing the maps can show, in the map maker's order. */
-export const DECOR_KINDS: readonly DecorKind[] = ["crate", "barrel", "sacks", "chest", "table", "stool", "desk", "counter", "shelf", "bed", "rug", "hearth", "brazier", "lamppost", "trapdoor", "rubble", "bollard", "rope", "net", "boat", "lens", "glow"];
+export const DECOR_KINDS: readonly DecorKind[] = ["crate", "barrel", "sacks", "chest", "table", "stool", "desk", "counter", "shelf", "bed", "rug", "hearth", "brazier", "lamppost", "trapdoor", "rubble", "bollard", "rope", "net", "boat", "lens", "glow", "tree", "pine", "bush", "boulder", "campfire", "tent", "well", "fence", "cart", "statue", "grave"];
 
 /** Something drawn on the map, in squares from the top left: w and h in squares too (default 1). */
 export interface Decor {

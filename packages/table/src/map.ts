@@ -119,7 +119,7 @@ export interface MapScene {
 }
 
 /** Plan letters (the map maker's terrain, as in the demo maps): see the studio's maker for their names. */
-export const PLAN_LETTERS = "#oD=pqca~.,S";
+export const PLAN_LETTERS = "#oD=pqca~.,Sgsnl";
 export const PLAN_SIZE_MAX = 80;
 export const PLAN_DECOR_MAX = 600;
 

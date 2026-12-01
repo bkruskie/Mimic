@@ -31,6 +31,10 @@ const TERRAIN_NAMES: [Terrain, string][] = [
   ["p", "Pier planks"],
   ["~", "Water"],
   ["S", "Stairs"],
+  ["g", "Grass"],
+  ["s", "Sand"],
+  ["n", "Snow"],
+  ["l", "Lava"],
 ];
 const DECOR_NAMES: Record<DecorKind, string> = {
   crate: "Crate",
@@ -55,9 +59,22 @@ const DECOR_NAMES: Record<DecorKind, string> = {
   boat: "Rowing boat",
   lens: "Great lens",
   glow: "Eerie glow",
+  tree: "Tree",
+  pine: "Pine",
+  bush: "Bush",
+  boulder: "Boulder",
+  campfire: "Campfire",
+  tent: "Tent",
+  well: "Well",
+  fence: "Fence",
+  cart: "Cart",
+  statue: "Statue",
+  grave: "Grave",
 };
+/** Things that give light: on a dark map they become its lights, with this reach in squares. */
+const LIGHT_FROM: Partial<Record<DecorKind, number>> = { lamppost: 4, brazier: 4, campfire: 6, hearth: 3, lens: 8, glow: 2 };
 /** How big a new one is, in squares. */
-const DECOR_SIZE: Partial<Record<DecorKind, [number, number]>> = { desk: [2, 1], counter: [3, 1], shelf: [1, 3], bed: [1, 2], rug: [3, 2], hearth: [2, 1], net: [3, 1], boat: [4, 2], lens: [2, 2] };
+const DECOR_SIZE: Partial<Record<DecorKind, [number, number]>> = { desk: [2, 1], counter: [3, 1], shelf: [1, 3], bed: [1, 2], rug: [3, 2], hearth: [2, 1], net: [3, 1], boat: [4, 2], lens: [2, 2], tree: [2, 2], tent: [2, 2], fence: [3, 1], cart: [2, 1] };
 const BLOCKING: readonly Terrain[] = ["#", "o"];
 
 type Tool = { kind: "terrain"; t: Terrain } | { kind: "decor"; k: DecorKind } | { kind: "select" };
@@ -105,6 +122,7 @@ export default function MapMaker({
 }) {
   const [name, setName] = useState(map?.name ?? "New map");
   const [look, setLook] = useState<"town" | "under">(map?.made?.look ?? "town");
+  const [dark, setDark] = useState(map?.dark ?? false);
   const [draft, setDraft] = useState<Draft>(() => (map?.made ? { plan: map.made.plan, decor: map.made.decor as Decor[] } : { plan: blankPlan(24, 16, "town"), decor: [] }));
   const cols = draft.plan[0]!.length;
   const rows = draft.plan.length;
@@ -215,6 +233,8 @@ export default function MapMaker({
       await saveTiles(id, tiles);
       const walls = wallCells(l);
       const made = { look, plan: draft.plan, decor: draft.decor };
+      // Lamps, braziers, fires and glows light a dark map; lights placed by hand in play are kept.
+      const madeLights = draft.decor.flatMap((d, i) => (LIGHT_FROM[d.kind] ? [{ id: `made-light-${i}`, x: d.x + Math.floor(((d.w ?? 1) - 1) / 2), y: d.y + Math.floor(((d.h ?? 1) - 1) / 2), radius: LIGHT_FROM[d.kind]! }] : []));
       const grid = { size: CELL * scale, offsetX: 0, offsetY: 0, kind: "square" as const };
       const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < cols && y < rows;
       if (map) {
@@ -236,13 +256,14 @@ export default function MapMaker({
                   doors: doorCells(l).map((d) => ({ ...d, open: Boolean(sameSize && wasOpen.has(d.index)) })),
                   tokens: m.tokens.map((t) => ({ ...t, x: Math.min(t.x, cols - 1), y: Math.min(t.y, rows - 1) })),
                   pins: (m.pins ?? []).filter((p) => inside(p.x, p.y)),
-                  lights: (m.lights ?? []).filter((p) => inside(p.x, p.y)),
+                  lights: [...(m.lights ?? []).filter((p) => !p.id.startsWith("made-light-") && inside(p.x, p.y)), ...madeLights],
+                  dark,
                   made,
                 },
           ),
         }));
       } else {
-        const scene: MapScene = { id, name: name.trim().slice(0, 60) || "Map", width, height, grid, revealed: [], tokens: [], walls, doors: doorCells(l), made };
+        const scene: MapScene = { id, name: name.trim().slice(0, 60) || "Map", width, height, grid, revealed: [], tokens: [], walls, doors: doorCells(l), lights: madeLights, dark, made };
         update((c) => ({ ...c, ...addMap(c, scene) }));
       }
       onTilesChanged(id);
@@ -292,6 +313,10 @@ export default function MapMaker({
               Rock
             </button>
           </div>
+          <label className="row" style={{ alignItems: "center", gap: 8, minHeight: 44 }}>
+            <input type="checkbox" checked={dark} onChange={(e) => setDark(e.target.checked)} />
+            <span>A dark map: the party sees only what light reaches. Lamps, braziers, fires and glows give light.</span>
+          </label>
           <div className="row" style={{ alignItems: "end", gap: 6 }}>
             <label className="field" style={{ width: 80 }}>
               <span>Across</span>

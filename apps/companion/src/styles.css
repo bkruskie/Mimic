@@ -3849,3 +3849,12 @@ kbd {
   font: inherit;
   font-size: var(--t-xs);
 }
+/* The maker's name and Save stay in reach while the tools scroll. */
+.map-maker > .spread {
+  position: sticky;
+  top: var(--studio-bar, 58px);
+  z-index: 3;
+  margin: -12px -14px 0;
+  padding: 12px 14px;
+  background: var(--grain) var(--lid);
+}
