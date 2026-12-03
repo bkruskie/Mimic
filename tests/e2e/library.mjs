@@ -247,6 +247,11 @@ try {
   const dmg = Number(/Claws damage: (\d+)/.exec(await block.getByRole("status").innerText())?.[1]);
   check(dmg >= 5 && dmg <= 15, `and its damage rolls 2d6+3 (${dmg})`);
   await shot(dm.page, "fight-stat-block");
+  // The roll tumbles as 3D dice; a tap clears them, then Escape closes the stat block.
+  if (await dm.page.locator(".dice-tumble").count()) {
+    await dm.page.locator(".dice-tumble").dispatchEvent("pointerdown");
+    await dm.page.locator(".dice-tumble").waitFor({ state: "detached" });
+  }
   await dm.page.keyboard.press("Escape");
   await playTab(dm.page, "Chat");
   await eventually(async () => /Claws attack/.test(await dm.page.locator("body").innerText()), "the DM's roll log keeps the secret rolls");

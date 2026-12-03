@@ -1,7 +1,7 @@
 /**
  * The DM's page: campaigns kept on this device, and hosting one so players can join from their sheets.
  */
-import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice, type RollResult } from "@mimicbox/dice";
+import { DiceSyntaxError, describeRoll, formatModifier, parseDice, roll as rollDice } from "@mimicbox/dice";
 import { ABILITIES, ABILITY_NAMES, CONDITIONS, SKILLS, SKILL_IDS, creatureMonster, derive, homebrewCreatureId, newId, srdContent as content, type HomebrewCreature } from "@mimicbox/ruleset-dnd5e";
 import {
   CampaignImportError,
@@ -64,8 +64,7 @@ import { SessionPlay, SessionsPanel } from "./Sessions";
 import { ThemePicker } from "../components/ThemePicker";
 import { DICE_CREDIT } from "../dice3d/credit";
 import { DiceSettings } from "../dice3d/DiceSettings";
-import { DiceTumble } from "../dice3d/DiceTumble";
-import { shouldTumble } from "../dice3d/settings";
+import { TumbleHost, tumbleDice } from "../dice3d/tumble";
 import { ScenePlay, ScenesPanel } from "./Scenes";
 import { useSceneEvents } from "./SceneEvents";
 import { TableArt } from "./TableArt";
@@ -441,6 +440,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
             const result = rollDice(expression);
             const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
             update((c) => ({ ...c, ...addDmRoll(c, { by: "DM", characterName: "DM", label: label || expression, expression, total: result.total, breakdown: describeRoll(result), visibility: secret ? "dm" : "public", ...(flag ? { flag } : {}) }, newId) }));
+            tumbleDice(result);
             return null;
           } catch (e) {
             return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
@@ -540,6 +540,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
         </button>
       </header>
       <XCardAlert at={campaign.xcardAt} />
+      <TumbleHost />
       {host.status === "offline" && <p className="notice studio-notice">You're offline. Keep preparing: everything saves on this computer. Players on this Wi-Fi can join with Add a player without internet, and co-DMs with Add a co-DM without internet.</p>}
       {host.status === "error" && <p className="notice studio-notice">Couldn't reach the signalling networks. Check this device is online, then reload the page.</p>}
       {importProblems && <p className="notice studio-notice">{importProblems}</p>}
@@ -1175,8 +1176,6 @@ export function DmDice({
 }) {
   const [label, setLabel] = useState("");
   const [expression, setExpression] = useState("1d20");
-  // A roll tumbling as 3D dice. It is already in the log; the dice only show it.
-  const [tumbling, setTumbling] = useState<RollResult | null>(null);
   let problem: string | null = null;
   try {
     parseDice(expression);
@@ -1187,7 +1186,7 @@ export function DmDice({
     const result = rollDice(expression);
     const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
     onRoll({ by: "DM", characterName: "DM", label: label.trim() || expression, expression, total: result.total, breakdown: describeRoll(result), visibility, ...(flag ? { flag } : {}) });
-    if (shouldTumble(result)) setTumbling(result);
+    tumbleDice(result);
   };
   return (
     <section className="section panel">
@@ -1212,7 +1211,6 @@ export function DmDice({
         </button>
       </div>
       <p className="muted small">{secretNote}</p>
-      {tumbling && <DiceTumble result={tumbling} onDone={() => setTumbling(null)} />}
     </section>
   );
 }

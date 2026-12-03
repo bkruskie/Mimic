@@ -47,6 +47,7 @@ import { PanelToggle, SidePanel, usePanelLayout, useWideTable } from "../compone
 import { BackIcon } from "../lib/icons";
 import { PictureSource } from "./pictures";
 import { QrCode, QrScanner } from "../components/qr";
+import { TumbleHost, tumbleDice } from "../dice3d/tumble";
 import { CombatPanel, DmDice, MemberCard, ReadyToReveal } from "./StudioApp";
 import { TOOL_ICONS, TOOL_SHORT } from "./MapsPanel";
 import { ChatBox } from "../components/ChatBox";
@@ -444,6 +445,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
             const result = rollDice(expression);
             const flag = result.naturalD20 === 20 ? "crit" : result.naturalD20 === 1 ? "fumble" : undefined;
             send({ c: "roll", roll: { label: label || expression, expression, total: result.total, breakdown: describeRoll(result), visibility: secret ? "dm" : "public", ...(flag ? { flag } : {}) } });
+            tumbleDice(result);
             return null;
           } catch (e) {
             return e instanceof DiceSyntaxError ? e.message : "That isn't a dice roll.";
@@ -488,6 +490,7 @@ function CoDmTable({ invite, name, lan }: { invite: Invite; name: string; lan?: 
   return (
     <PictureSource.Provider value={images}>
       <div className={`studio play${wide && game ? " fill" : ""}`}>
+        <TumbleHost />
         <header className="studio-bar">
           <a className="btn btn-quiet table-bar-btn" href="#/" aria-label="Back to your campaigns">
             <BackIcon width={22} height={22} />
