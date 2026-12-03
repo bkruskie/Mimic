@@ -273,6 +273,17 @@ try {
     await eventually(async () => (await alert.count()) === 1, "Alice taps the X-card and the DM is told someone did");
     check(!/Wren|Alice/.test(await alert.innerText()), "never who");
     await alert.getByRole("button", { name: "Done" }).click();
+    // The game clock: the DM moves time on and shows it; Alice sees the time.
+    await playTab(dm.page, "Session");
+    const clockBox = dm.page.getByRole("region", { name: "Game clock" });
+    await clockBox.getByRole("button", { name: "+1 hour" }).click();
+    check(/Day 1, 9:00 am \(morning\)/.test(await clockBox.innerText()), "the DM moves the clock on an hour");
+    check(!/Day 1/.test(await alice.page.locator("body").innerText()), "which players don't see until it's shown");
+    await clockBox.getByRole("checkbox", { name: "Players see the time" }).check();
+    await eventually(async () => /Day 1, 9:00 am \(morning\)/.test(await alice.page.locator("body").innerText()), "the DM shows the clock and Alice sees the time");
+    await clockBox.getByRole("button", { name: "Next morning (7 am)" }).click();
+    await eventually(async () => /Day 2, 7:00 am \(morning\)/.test(await alice.page.locator("body").innerText()), "and the next morning reaches her too");
+    await playTab(dm.page, "Chat");
     await shot(dm.page, "dm-chat");
     await shot(alice.page, "alice-chat");
     await openSheet(alice.page);

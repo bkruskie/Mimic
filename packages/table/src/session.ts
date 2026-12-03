@@ -7,6 +7,7 @@
  * The log is DM-only. It records only what players could see, so a recap built from it never names a hidden
  * creature, a DM-only roll or an unrevealed page.
  */
+import { describeClock, describeSpan } from "./clock.js";
 import { CONDITIONS } from "@mimicbox/ruleset-dnd5e";
 import { saveHandout, setHandoutRevealed, type HostCampaign } from "./host.js";
 
@@ -239,6 +240,11 @@ export function describeChanges(before: HostCampaign, after: HostCampaign, now: 
       add("reveal", e.questStatus === "done" ? `Quest completed: ${e.title}.` : `Quest failed: ${e.title}.`);
     }
   }
+
+  // Time passing in the world.
+  const clockWas = before.clock?.minutes ?? null;
+  const clockIs = after.clock?.minutes ?? null;
+  if (clockIs !== null && clockWas !== null && clockIs !== clockWas) add("note", clockIs > clockWas ? `Time passes: ${describeSpan(clockIs - clockWas)}. It's ${describeClock(clockIs)}.` : `The clock is set to ${describeClock(clockIs)}.`);
 
   // Public rolls. DM-only rolls stay out of the log, because the recap may be shared.
   const rolled = new Set(before.rolls.map((r) => r.id));

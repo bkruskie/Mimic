@@ -12,6 +12,9 @@ import {
   describeEvent,
   describeWhen,
   eventsEntered,
+  eventsDue,
+  DAY,
+  clockOf,
   fireEvent,
   resetEvents,
   rows,
@@ -94,6 +97,12 @@ export function useSceneEvents(campaign: StudioCampaign, update: Update) {
     const scene = (campaign.scenes ?? []).find((s) => s.id === sceneId);
     if (scene) for (const e of startEvents(scene)) fire(scene.id, e.id);
   }, [sceneId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The game clock reaching an event's time.
+  const minutes = campaign.clock?.minutes;
+  useEffect(() => {
+    if (!sceneId) return;
+    for (const e of eventsDue(campaign)) fire(sceneId, e.id);
+  }, [minutes, sceneId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The party walking into a spot.
   const map = (campaign.maps ?? []).find((m) => m.id === campaign.activeMapId);
   useEffect(() => {
@@ -379,13 +388,22 @@ function EventForm({
           value={w.kind}
           onChange={(e) => {
             const k = e.target.value as EventWhen["kind"];
-            setWhen(k === "after" ? { kind: "after", eventId: others[0]?.id ?? "", seconds: 0 } : k === "enter" ? { kind: "enter", mapId: maps[0]?.id ?? "", x: 0, y: 0, reach: 1 } : { kind: k });
+            setWhen(
+              k === "after"
+                ? { kind: "after", eventId: others[0]?.id ?? "", seconds: 0 }
+                : k === "enter"
+                  ? { kind: "enter", mapId: maps[0]?.id ?? "", x: 0, y: 0, reach: 1 }
+                  : k === "time"
+                    ? { kind: "time", minutes: clockOf(campaign).minutes + 60 }
+                    : { kind: k },
+            );
           }}
         >
           <option value="tap">When you tap it</option>
           <option value="start">When the scene begins</option>
           {others.length > 0 && <option value="after">After another event</option>}
           {maps.length > 0 && <option value="enter">When the party reaches a spot</option>}
+          <option value="time">When the game clock reaches a time</option>
         </select>
       </label>
       {w.kind === "after" && (
@@ -417,6 +435,22 @@ function EventForm({
                 </option>
               ))}
             </select>
+          </label>
+        </div>
+      )}
+      {w.kind === "time" && (
+        <div className="row" style={{ alignItems: "end" }}>
+          <label className="field" style={{ width: 90 }}>
+            <span>Day</span>
+            <input className="input" inputMode="numeric" value={String(Math.floor(w.minutes / DAY) + 1)} onChange={(e) => setWhen({ kind: "time", minutes: (Math.max(1, Math.round(Number(e.target.value)) || 1) - 1) * DAY + (w.minutes % DAY) })} />
+          </label>
+          <label className="field" style={{ width: 90 }}>
+            <span>Hour (0–23)</span>
+            <input className="input" inputMode="numeric" value={String(Math.floor((w.minutes % DAY) / 60))} onChange={(e) => setWhen({ kind: "time", minutes: Math.floor(w.minutes / DAY) * DAY + Math.max(0, Math.min(23, Math.round(Number(e.target.value)) || 0)) * 60 + (w.minutes % 60) })} />
+          </label>
+          <label className="field" style={{ width: 90 }}>
+            <span>Minute</span>
+            <input className="input" inputMode="numeric" value={String(w.minutes % 60)} onChange={(e) => setWhen({ kind: "time", minutes: w.minutes - (w.minutes % 60) + Math.max(0, Math.min(59, Math.round(Number(e.target.value)) || 0)) })} />
           </label>
         </div>
       )}

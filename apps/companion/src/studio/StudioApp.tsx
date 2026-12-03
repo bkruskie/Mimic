@@ -81,6 +81,7 @@ import { LibraryScreen, PrepareLibrary } from "./Library";
 import { ChatBox } from "../components/ChatBox";
 import { RandomTables } from "./RandomTables";
 import { SafetySettings, XCardAlert } from "./SafetyTools";
+import { GameClockPlay } from "./GameClock";
 
 const route = () => (location.hash === "#/library" ? "library" : (/^#\/c\/([\w-]+)$/.exec(location.hash)?.[1] ?? null));
 /** A co-DM's invite: studio.html#/co-dm/<code> (ADR 0009). */
@@ -723,6 +724,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
                 {/* Every tab stays mounted, so a half-typed form or a playing sound survives switching tabs. */}
                 <div role="tabpanel" id="play-pane-session" aria-labelledby="play-tab-session" hidden={playTab !== "session"}>
                   {sessionPlay}
+                  <GameClockPlay campaign={campaign} update={update} />
                   <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
                   <ReadyToReveal handouts={campaign.handouts ?? []} onReveal={revealHandout} />
                   <TableArt campaign={campaign} update={update} />
@@ -747,6 +749,7 @@ function CampaignScreen({ initial }: { initial: StudioCampaign }) {
             ) : (
               <aside className="play-below" aria-label="Play panel">
                 {sessionPlay}
+                <GameClockPlay campaign={campaign} update={update} />
                 <ScenePlay campaign={campaign} update={update} onFire={fireSceneEvent} />
                 {combatPanel}
                 <RunEncounters campaign={campaign} update={update} />

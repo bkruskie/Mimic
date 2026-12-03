@@ -3920,3 +3920,9 @@ kbd {
   border-radius: var(--r-sm);
   background: var(--lid);
 }
+
+/* The game clock, when the DM shows it to players. */
+.table-clock {
+  margin: 0 0 8px;
+  font-weight: 600;
+}

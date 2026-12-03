@@ -16,6 +16,7 @@ import { tokenCell } from "./grid.js";
 import { setHandoutRevealed } from "./host.js";
 import { setEntryRevealed } from "./world.js";
 import { sayInChat } from "./chat.js";
+import { CLOCK_MAX, describeClock } from "./clock.js";
 import type { Scene } from "./scenes.js";
 
 export const EVENT_KINDS = ["narrate", "handout", "entry", "map", "fight", "token", "door", "sound"] as const;
@@ -48,6 +49,8 @@ export type EventWhen =
   | { kind: "start" }
   /** Another event of the scene has happened: at once, or this many seconds later. */
   | { kind: "after"; eventId: string; seconds: number }
+  /** The game clock reaches this time (clock.ts): in minutes since day 1 began. */
+  | { kind: "time"; minutes: number }
   /** A party token comes within `reach` squares of a square on a map (reach 0: onto it). */
   | { kind: "enter"; mapId: string; x: number; y: number; reach: number };
 
@@ -112,6 +115,7 @@ export function describeWhen(c: HostCampaign, scene: Scene, e: SceneEvent): stri
   const w = e.when;
   if (w.kind === "tap") return "When you tap it";
   if (w.kind === "start") return "When the scene begins";
+  if (w.kind === "time") return `When the clock reaches ${describeClock(w.minutes)}`;
   if (w.kind === "after") {
     const before = (scene.events ?? []).find((x) => x.id === w.eventId)?.title ?? "(gone)";
     return w.seconds ? `${w.seconds >= 60 && w.seconds % 60 === 0 ? `${w.seconds / 60} min` : `${w.seconds} s`} after ${before}` : `Right after ${before}`;
@@ -202,6 +206,14 @@ export function eventsEntered(c: HostCampaign): SceneEvent[] {
   });
 }
 
+/** Events of the scene being played whose time on the game clock has come. */
+export function eventsDue(c: HostCampaign): SceneEvent[] {
+  const scene = (c.scenes ?? []).find((s) => s.id === c.currentSceneId);
+  const now = c.clock?.minutes;
+  if (!scene || now === undefined) return [];
+  return (scene.events ?? []).filter((e) => !e.state && e.when.kind === "time" && e.when.minutes <= now);
+}
+
 /** The scene's events that happen as it begins, not yet set off. */
 export function startEvents(scene: Scene): SceneEvent[] {
   return (scene.events ?? []).filter((e) => e.when.kind === "start" && !e.state);
@@ -239,6 +251,7 @@ export function readEvents(raw: unknown): SceneEvent[] {
     let when: EventWhen | null = null;
     if (w.kind === "tap") when = { kind: "tap" };
     else if (w.kind === "start") when = { kind: "start" };
+    else if (w.kind === "time" && int(w.minutes, 0, CLOCK_MAX)) when = { kind: "time", minutes: w.minutes };
     else if (w.kind === "after" && str(w.eventId, 64) && int(w.seconds, 0, EVENT_DELAY_MAX)) when = { kind: "after", eventId: w.eventId, seconds: w.seconds };
     else if (w.kind === "enter" && str(w.mapId, 64) && int(w.x, 0, 1000) && int(w.y, 0, 1000) && int(w.reach, 0, EVENT_REACH_MAX)) when = { kind: "enter", mapId: w.mapId, x: w.x, y: w.y, reach: w.reach };
     if (!what || !when) continue;

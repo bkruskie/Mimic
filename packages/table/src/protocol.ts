@@ -113,6 +113,8 @@ export type HostMessage =
   | { t: "chat"; v: number; lines: PublicChatLine[] }
   /** The table's lines and veils, and whether the X-card is on. */
   | { t: "safety"; v: number; lines: string; veils: string; xcard: boolean }
+  /** The time in the world, when the DM shows it; null when hidden. */
+  | { t: "clock"; v: number; text: string | null }
   /** One map tile, already painted over where the fog is. */
   /** A picture for a revealed handout, sent once per connection. */
   | { t: "image"; v: number; id: string; data: string }
@@ -234,6 +236,8 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       return Array.isArray(raw.entries) ? (raw as HostMessage) : null;
     case "chat":
       return Array.isArray(raw.lines) ? (raw as HostMessage) : null;
+    case "clock":
+      return raw.text === null || (typeof raw.text === "string" && raw.text.length < 100) ? (raw as HostMessage) : null;
     case "safety":
       return typeof raw.lines === "string" && typeof raw.veils === "string" && typeof raw.xcard === "boolean" ? (raw as HostMessage) : null;
     case "map":
